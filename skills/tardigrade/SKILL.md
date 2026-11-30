@@ -30,21 +30,33 @@ If neither file exists, this skill was installed without its plugin. Get the scr
 | Have the trust question answered after a restart | `trust on` (see below) |
 | Switch it off | `uninstall` |
 
+Type each option exactly as it stands here: until 0.1.11 the tool passes over a word it does not read and runs
+the command without it, so a mistyped `--dry-run` acts for real, `trust on --dry-run` switches it on (trust has
+no dry run), and `revive --only` wants the name as its next word.
+
 ## Setup
 
 1. Run `setup --dry-run` and tell the person what it will install: a boot service and a 5-minute timer for their own
    user. No administrator rights.
 2. Run `setup`. If tmux is missing it says so and stops: give the person the install line and wait. Setup says
-   "is set up" only after reading the boot service, the timer and the copy themselves. "NOT set up" (exit 1) names
-   what is missing; "Setup could not read whether it is set up" (exit 3) means systemctl or launchctl gave no
-   answer: it is neither set up nor not. Show its words and its one next step; never call it set up.
+   "is set up" only after reading the boot service, the timer and the copy themselves, and the start line the
+   service manager holds for each service, word for word. "NOT set up" (exit 1) names what is missing or what
+   differs; "Setup could not read whether it is set up" (exit 3) means systemctl, launchctl or the manager's own
+   list gave no answer: it is neither set up nor not. Show its words and its one next step; never call it set up.
+   A line that begins "Yours, not Tardigrade's" names a setting of the person's own on a service: show the line
+   and the tool's own step, change and remove nothing yourself, and never suggest removing a setting the tool only
+   named as theirs. Where the tool's own step says to look at a drop-in file, pass that step on as printed.
 3. Show the last lines it prints, word for word. They say who has to log in after a restart before sessions can
    come back (lingering on Linux, FileVault on a Mac).
 4. If lingering is off, give the person the one command it prints. **Do not run it yourself.** It needs `sudo`, and
    it decides that their processes keep running when they are logged out. That is their call.
 5. Run `census` and show it.
 
-After the plugin is updated, run `setup` again so the installed copy matches.
+After the plugin is updated, run `setup` again so the installed copy matches: while the person's sessions are
+running, or after `revive`. Never run it between a restart and the sessions' return: until 0.1.11, setup typed in
+that gap with one session already running lets the others go, and neither the boot run nor `revive` brings them
+back. If the machine has just restarted, run `census` first, and run `setup` only once the sessions are back: by
+themselves, or by `revive` as below.
 
 ## Census
 
@@ -54,6 +66,9 @@ and have been quiet for days, and sessions that are down.
 If the census says it **cannot tell** (the process list or tmux could not be read), show that line and nothing more:
 do not call any session down, do not run `revive` and do not start any session by hand on the strength of it. Run
 `census` again in a minute; if it still cannot tell, say so to the user and let them look with `tmux ls`.
+
+If the census says **not known** after "Comes back after a reboot", say exactly that, neither yes nor no; show the
+line and the step on the line after it as printed.
 
 Do not end, restart or change any session because of what the census shows. List them and ask. A hidden session may
 be doing exactly what its owner wants.
@@ -94,7 +109,7 @@ restart such a session waits at that question, and the census marks it `trust?`.
 `trust on` makes Tardigrade answer Yes for a session it brings back, in the folder that session was already running
 in. Run `trust on` only when the person asks for it in their own words. Before you run it, tell them what it does in
 one sentence, as above. Never switch it on because it would be convenient. `trust off` undoes it, and `trust` alone
-says which it is.
+says which it is. There is no dry run of `trust`: `trust` alone says which it is and changes nothing.
 
 ## Switch it off
 
