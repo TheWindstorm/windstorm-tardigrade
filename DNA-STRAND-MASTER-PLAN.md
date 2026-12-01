@@ -362,6 +362,8 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G5.41 | Due in 0.1.11 (T157). A log that cannot be written never stops the work. | Not built yet. |
 | G5.43 | An agent that its person reaches through OpenClaw, Hermes or another gateway or chat app is told so before it installs or sets up: step 0 of the README's install section and of the skill's setup part, with one exact sentence. It never holds census, trust off or uninstall. Words only; nothing detects such an agent. | `test_G5_43_an_agent_of_another_kind_is_told_so_before_it_installs_or_sets_up` |
 | G5.42 | Due in 0.1.12 (T164). Setup and uninstall force what they wrote and removed to the disk before they say so. | Not built yet. |
+| G5.44 | Due in 0.1.12 (T166). At an upgrade with a settings file that cannot be read, the copy that a restart runs has the cure before setup stops. | Not built yet. |
+| G5.45 | T167. What an older installed copy starts is said only where the settings file could not be read; where it reads, the version, the condition and that the rest is not known, and setup says it only where it ended without replacing that copy. | `test_G5_45_what_an_older_installed_copy_starts_is_said_only_where_the_settings_file_could_not_be_read` |
 | G5.4 | `uninstall` removes the service and the timer and touches no running session and no record. | Not verified by a test. |
 
 ### G7 Tests

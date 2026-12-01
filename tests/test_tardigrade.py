@@ -8918,6 +8918,116 @@ end(0)
                 self.assertEqual(line[0].endswith("brought back after the next restart. (That holds only once the settings file is "
                                                   "mended.)"), said, line[0])
 
+    def test_G5_45_what_an_older_installed_copy_starts_is_said_only_where_the_settings_file_could_not_be_read(self):
+        """T167: a file that reads and one of the five settings of the wrong kind: the line on an older copy gives the version
+        and its condition, and nothing of what it starts; setup says it only where it ended without replacing that copy"""
+        self.stand_in_services()
+        self.stand_ins_on_the_default_path()
+        self.start_lane("alpha", "Alpha Lane")
+        cfgf, _ = self.settings_paths()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        inst = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        good, text = jload(cfgf), fread(inst)
+        olds = {v: re.sub(r'(?m)^VERSION = "[^"]*"', f'VERSION = "{v}"', text).replace("starts_nothing", "x7313")
+                for v in ("0.1.10.4", "0.1.9")}
+        news = re.sub(r'(?m)^VERSION = "[^"]*"', 'VERSION = "99.0"', text).replace("starts_nothing", "x7313")
+
+        def place(copy, **kw):
+            with open(inst, "w", encoding="utf-8") as f:
+                f.write(copy)
+            jdump(dict(good, **kw), cfgf)
+
+        for v, k in [("0.1.10.4", x) for x in ("claude_command", "account_command", "start_command", "server_command",
+                                                "on_done")] + [("0.1.9", "claude_command")]:
+            line = (f"The copy installed on this computer is version {v}: if its boot service is on, a restart runs that copy, "
+                    "not this version, and whether that brings your sessions back is not known.")
+            with self.subTest(key=k, installed=v):
+                place(olds[v], **{k: 7313})
+                self.census_does_not_know(line, f"not known: the installed copy is version {v}, not this version (mend {cfgf}, "
+                                                "then run setup again)")
+                rc, out = self.tg("setup", "--dry-run")
+                self.assertEqual(rc, 0, out)
+                self.assertEqual([x for x in out.splitlines() if "copy installed on this computer" in x],
+                                 ["That is what this version does. " + line], out)
+                self.assertNotIn("it ships with", out)
+                self.assertEqual(fread(inst), olds[v])
+                rc, out = self.tg("setup")      # this version goes in that copy's place in the same run
+                self.assertEqual(rc, 0, out)
+                self.assertNotIn("copy installed on this computer", out)
+                self.assertNotIn("it ships with", out)
+                self.assertEqual(fread(inst), text)
+        # every stop before the copy: the line stands in the stop's own paragraph, once, and the stop's other words and its
+        # last ones are those of the same stop with a file that holds nothing wrong
+        unit = os.path.join(self.home, ".config", "systemd", "user", "windstorm-tardigrade-revive.service")
+        kept_unit, odd = fread(unit), self.python_at("a$b")
+        owned = self.python_at("h", ".pyenv", "versions", "3.12.1", "bin")
+        no_tmux = os.path.join(self.home, "no-tmux.py")
+        with open(no_tmux, "w", encoding="utf-8") as f:
+            f.write(fread(SCRIPT).replace('    if not CFG["tmux"]:\n        print("tmux is not installed. Tardigrade starts',
+                                          '    if True:\n        print("tmux is not installed. Tardigrade starts'))
+        systemctl = fread(os.path.join(self.bin, "systemctl"))
+        stops = {"NOT set up: the installed copy is version 99.0": (news, "99.0", {}),
+                 "NOT set up: the `python` setting names": (olds["0.1.10.4"], "0.1.10.4", {"python": "/no/such/python3"}),
+                 "cannot carry the path of the Python": (olds["0.1.10.4"], "0.1.10.4", {"python": odd}),
+                 "Tardigrade found no other Python": (olds["0.1.10.4"], "0.1.10.4", {}),
+                 "tmux is not installed": (olds["0.1.10.4"], "0.1.10.4", {}),
+                 "they are yours, and setup does not write over them": (olds["0.1.10.4"], "0.1.10.4", {}),
+                 "cannot reach a systemd user manager": (olds["0.1.10.4"], "0.1.10.4", {})}
+
+        def stopped(stop, copy, **kw):
+            place(copy, **kw)
+            try:
+                if stop.startswith("they are"):
+                    with open(unit, "w", encoding="utf-8") as f:
+                        f.write("[Unit]\nDescription=a person's own\n")
+                if stop.startswith("cannot reach"):
+                    self.script("systemctl", '#!/bin/sh\necho "Failed to connect to bus: No medium found" >&2\nexit 1\n')
+                r = subprocess.run([owned if "no other" in stop else sys.executable, "-I", no_tmux if stop.startswith("tmux") else SCRIPT, "setup"],
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=240,
+                                   env=dict(self.env, TARDIGRADE_FAKE_SYSTEM_PYTHON=os.path.join(self.tmp, "no-such", "python3")))
+                return r.returncode, r.stdout
+            finally:
+                with open(unit, "w", encoding="utf-8") as f:
+                    f.write(kept_unit)
+                self.script("systemctl", systemctl)
+
+        for stop, (copy, v, more) in stops.items():
+            with self.subTest(stop=stop):
+                rc, plain = stopped(stop, copy, **more)
+                self.assertEqual(rc, 1, plain)
+                self.assertIn(stop, plain)
+                self.assertNotIn("copy installed on this computer", plain)
+                rc, out = stopped(stop, copy, claude_command=7313, **more)
+                self.assertEqual(rc, 1, out)
+                line = (f"Until {cfgf} is mended this version brings nothing back. The copy installed on this computer is version "
+                        f"{v}: if its boot service is on, a restart runs that copy, not this version, and whether that brings "
+                        "your sessions back is not known.")
+                self.assertEqual(out.count(line), 1, out)
+                self.assertEqual(out.count("copy installed on this computer"), 1, out)
+                first, rest = out.split("\n", 1)
+                self.assertTrue(first.startswith("Nothing will be brought back until "), out)
+                if stop.startswith("they are"):     # its step stands before "Nothing was installed"; with the line, after it
+                    a, b = "Move them out of the way, then run setup again. ", "Nothing was installed, and no file or folder was made."
+                    self.assertEqual(plain.count(a + b), 1, plain)
+                    plain = plain.replace(a + b, b + " Move the files named above out of the way, then run setup again.")
+                self.assertEqual(rest.replace(line, "").split(), plain.split(), out)
+                self.assertEqual(rest.splitlines()[-1].split()[-6:], plain.splitlines()[-1].split()[-6:], out)
+                self.assertEqual(fread(inst), copy)
+        with self.subTest(copy="could not be read"):        # said first as before, also by setup, and once
+            place(olds["0.1.10.4"], claude_command=7313)
+            os.chmod(inst, 0)
+            rc, out = self.tg("setup")
+            os.chmod(inst, 0o644)
+            self.assertEqual(rc, 1, out)
+            self.assertEqual([x for x in out.splitlines() if "copy installed on this computer" in x],
+                             [f"That is what this version does. The copy installed on this computer, {inst}, could not be read: "
+                              "Permission denied."], out)
+        with self.subTest(file="reads and is whole"):
+            place(olds["0.1.10.4"])
+            self.assertNotIn("copy installed on this computer", self.tg("setup", "--dry-run")[1])
+            self.assertNotIn("copy installed on this computer", self.tg("setup")[1])
+
     def test_G5_36_an_installed_copy_that_could_not_be_read_is_neither_this_version_nor_an_older_one(self):
         self.stand_in_services()
         self.stand_ins_on_the_default_path()

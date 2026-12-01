@@ -610,7 +610,7 @@ writes nothing and nothing is brought back until the file is mended. That holds 
 that could not be read already before the upgrade to 0.1.11 waits the same way. Nothing is lost: the record waits for a
 revive. All of this holds from the first `setup` of 0.1.11 that completes. Until then, if an older copy is installed and
 its boot service is on, a restart runs that copy, and it does what it did: 0.1.10.4 starts your sessions with the command
-line it ships with, whatever your settings file holds. When the file cannot be read, `setup`,
+line it ships with, while that file cannot be read. When the file cannot be read, `setup`,
 `setup --dry-run` and `trust on` / `trust off` change nothing and end with exit code 4, and where nothing is brought back,
 setup's last words say so; where the installed copy cannot be read either, setup and its dry run stop at that copy
 instead, with exit code 1, and the first lines say the rest.
@@ -763,7 +763,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 270 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 271 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

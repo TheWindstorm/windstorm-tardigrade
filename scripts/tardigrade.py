@@ -452,7 +452,7 @@ def settings_lines():
                    "Nothing of it is used.")
     if starts_nothing():
         out.append(starts_nothing())
-        out += ["That is what this version does. " + copy_line()] if copy_line() else []
+        out += ["That is what this version does. " + copy_line()] if copy_line() and not COPY_LATER[0] else []
     for k, places in CFG_READ["wrong"].items():
         if k in CFG_LINES:          # named with the kind wanted in the line above
             continue
@@ -513,10 +513,29 @@ def copy_line():
         return f"The copy installed on this computer, {os.path.join(INSTALL_DIR, 'tardigrade.py')}, could not be read: {what}."
     if said != "older":
         return ""
+    if CFG_READ["raw"] is not None:     # G5.45 (T167): the file reads, so what an older copy does with it was not seen whole
+        return (f"The copy installed on this computer is version {what}: if its boot service is on, a restart runs that copy, "
+                "not this version, and whether that brings your sessions back is not known.")
     does, seen = ("starts", "") if what == "0.1.10.4" else ("may start", " (seen with version 0.1.10.4)")
     return (f"The copy installed on this computer is version {what}: if its boot service is on, a restart runs that copy, "
             f"not this version, and it {does} your sessions with the command line it ships with, whatever your settings "
             f"file holds{seen}.")
+
+
+COPY_LATER = [False]        # setup left the line on an older copy out of its first lines: it is about to replace that copy
+
+
+def to_replace():
+    """setup, and no dry run of it, with a settings file it does not stop at: it is about to put this version in an
+    older copy's place, so it says nothing of that copy before it has stopped without doing so (G5.45)"""
+    return (sys.argv[1:2] == ["setup"] and not DRY and "--print-units" not in ARGS
+            and CFG_READ["state"] != "unread" and CFG_READ["raw"] is not None and installed_copy()[0] == "older")
+
+
+def of_the_copy():
+    """for a stop of setup, beside "Nothing was installed": what was left out of its first lines, read now; else "" """
+    line = copy_line() if COPY_LATER[0] else ""
+    return f" Until {CFG_FILE} is mended this version brings nothing back. {line}" if line else ""
 
 
 # in a line of the census: a step or a promise that is not true while nothing is started
@@ -528,6 +547,7 @@ ONCE_MENDED = " (That holds only once the settings file is mended.)"
 def settings_first(cmd):
     """say it first, before anything else of the command: on the screen, and in the log where the command acts. With
     --json the words go to stderr, so the output stays whole."""
+    COPY_LATER[0] = bool(starts_nothing()) and to_replace()
     for line in settings_lines():
         if cmd in ("record", "revive", "wait", "open") and not READS[0]:
             log(line)
@@ -4967,7 +4987,7 @@ def shown(path):
 def cannot_carry(py, script):
     """the one line for a path that this machine's service file cannot carry as one value, or '' (before any write)"""
     tail = (" Nothing was installed and no file was written (only Tardigrade's own settings and state folders, "
-            "which every command makes, empty if they were not there).")
+            "which every command makes, empty if they were not there)." + of_the_copy())
 
     def text(v):
         try:
@@ -5141,7 +5161,7 @@ def stored_python():
         if meets_floor(want):
             return ran, want, "", ""
         return ran, "", "", (f"NOT set up: the `python` setting names {want}, and that did not answer as a Python "
-                             f"{floor} or newer. {NOTHING_MADE} Next step: correct `python` in {cfgf} or take it out, "
+                             f"{floor} or newer. {NOTHING_MADE}{of_the_copy()} Next step: correct `python` in {cfgf} or take it out, "
                              "then run setup again.")
     own = updater_owned(ran) or (updater_owned(os.path.realpath(ran)) if MAC else "")
     if MAC and not own:
@@ -5171,7 +5191,7 @@ def stored_python():
                            f"runs this setup: that one is in {own}, which goes when it is updated or removed."), ""
     return ran, "", "", (f"NOT set up: the python that runs this setup, {ran}, is in {own}, which goes when it is "
                          "updated or removed; the boot service would then stop without a word. Tardigrade found no "
-                         f"other Python {floor} or newer to name ({SYSTEM_PY} is not there or is older). {NOTHING_MADE} "
+                         f"other Python {floor} or newer to name ({SYSTEM_PY} is not there or is older). {NOTHING_MADE}{of_the_copy()} "
                          f"Next step: put {{\"python\": \"/whole/path/to/python3\"}} into {cfgf} (make the file if it "
                          f"is not there), naming a Python {floor} or newer that stays where it is, then run setup "
                          "again.")
@@ -5253,7 +5273,7 @@ def setup():
             print(f"### {name}\n{text}")
         return 0
     if not CFG["tmux"]:
-        print("tmux is not installed. Tardigrade starts sessions inside tmux, so they outlive their windows.\n"
+        print("tmux is not installed. Tardigrade starts sessions inside tmux, so they outlive their windows." + of_the_copy() + "\n"
               "Install it (apt install tmux, dnf install tmux or brew install tmux), then run setup again.")
         return 1
     bad = note_problem(str(CFG.get("wake_text") or ""))
@@ -5266,12 +5286,13 @@ def setup():
         print("NOT set up: Tardigrade did not write these, so they are yours, and setup does not write over them:")
         for p in theirs:
             print(f"  {p}")
-        print("Move them out of the way, then run setup again. " + NOTHING_MADE)
+        print("Move them out of the way, then run setup again. " + NOTHING_MADE if not of_the_copy() else
+              NOTHING_MADE + of_the_copy() + " Move the files named above out of the way, then run setup again.")
         return 1
     refused = will_refuse()
     if refused:         # G5.17 (a), G5.22: the stop comes before the first write, and a dry run says it too
         step = unread_step()
-        print(refused + " " + NOTHING_MADE + " " + step[0].upper() + step[1:] + ".")
+        print(refused + " " + NOTHING_MADE + of_the_copy() + " " + step[0].upper() + step[1:] + ".")
         return 1
     if CFG_READ["state"] == "unread":       # G5.36 (T143): the person's file is not written over, and nothing else is either
         until = ("" if not starts_nothing() else
@@ -5287,7 +5308,7 @@ def setup():
     was = version_of(script) if had else ""
     if was and vkey(was) > vkey(VERSION) and "--downgrade" not in ARGS:
         print(f"NOT set up: the installed copy is version {was}, and this script is the older version {VERSION}. Setup "
-              f"from it would move this computer back, so it stopped. {NOTHING_MADE} To go on with {was}, run setup from "
+              f"from it would move this computer back, so it stopped. {NOTHING_MADE}{of_the_copy()} To go on with {was}, run setup from "
               f"version {was} or newer. To move back to {VERSION} on purpose: setup --downgrade. That word is the "
               "person's choice: an agent does not give it for them unasked.")
         return 1
