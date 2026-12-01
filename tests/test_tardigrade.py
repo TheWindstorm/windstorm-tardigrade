@@ -10307,18 +10307,62 @@ class Invariants(unittest.TestCase):
                             f"{m.group(1)} read without the two keys: {line.strip()}")
 
 
+def filed(row):
+    """the gate's one question about a filed row: does its 'filed' hold text? What is not text counts as held, so that
+    filed_problems refuses it"""
+    f = row.get("filed")
+    return bool(f.strip()) if isinstance(f, str) else f is not None
+
+
 def proof_missing(rows, version):
     """G7.13 (T111): the rows that shipped before `version` and are not proven on a real machine, as (id, why). A
     row is proven when its 'proven' says where it was seen and its 'proof_owed' holds nothing. A proven line that
     covers only part says what was seen, and the rest stands in 'proof_owed'; it is never decided by words found in
-    the proven line."""
+    the proven line. A filed row is not asked."""
     out = []
     for r in rows:
-        if Promises.v(r["ship_in"]) < version:
+        if Promises.v(r["ship_in"]) < version and not filed(r):
             if not r.get("proven"):
                 out.append((r["id"], f"shipped in {r['ship_in']} and no real machine has proven it yet"))
             elif (r.get("proof_owed") or "").strip():
                 out.append((r["id"], f"shipped in {r['ship_in']} and part is still owed: {r['proof_owed'].strip()}"))
+    return out
+
+
+def due_missing(rows, version, tests, plan):
+    """why each row due in `version` or before it would hold that version: no test the runner collects, or a test
+    the plan does not name. A filed row that names no test is due in no version; one that names a test is read as
+    any built row"""
+    out = []
+    for r in rows:
+        if filed(r) and not r.get("test"):
+            continue
+        if Promises.v(r["ship_in"]) <= version:
+            if r.get("test") not in tests:
+                out.append(f"{r['id']} ({r['promise'][:60]}...) is due in {r['ship_in']} and has no test. "
+                           "Build it, or have its date moved (see how_to_use in PROMISES.json).")
+            elif f"`{r['test']}`" not in plan:
+                out.append(f"{r['id']}: its test is not named in the plan")
+    return out
+
+
+def filed_problems(rows):
+    """why a row's 'filed' is not one the gate takes: text that begins with whose word it was and a real date; a row
+    whose owner is 'person' only by the owner's word. Blanks alone, or no field, is not filed."""
+    import datetime, re
+    out = []
+    for r in rows:
+        if not filed(r):
+            continue
+        m = re.match(r"By the (maintainer|owner)'s word, ([0-9]{4})-([0-9]{2})-([0-9]{2}): ", r["filed"]) if isinstance(r["filed"], str) else None
+        try:
+            datetime.date(*map(int, m.groups()[1:])) if m else None
+        except ValueError:
+            m = None
+        if not m:
+            out.append(f"{r['id']}: 'filed' does not begin with whose word it was and a date (see how_to_use in PROMISES.json)")
+        elif r["owner"] == "person" and m.group(1) != "owner":
+            out.append(f"{r['id']}: a row whose owner is 'person' is filed only by the owner's word")
     return out
 
 
@@ -10352,12 +10396,7 @@ class Promises(unittest.TestCase):
             self.assertTrue(d.get("heard") and d.get("why"), "a declined lesson needs what was heard and why it was not taken")
 
     def test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built(self):
-        for r in self.rows:
-            if self.v(r["ship_in"]) <= self.version:
-                self.assertIn(r.get("test"), self.tests,
-                              f"{r['id']} ({r['promise'][:60]}...) is due in {r['ship_in']} and has no test. "
-                              "Build it, or have its date moved (see how_to_use in PROMISES.json).")
-                self.assertIn(f"`{r['test']}`", self.plan, f"{r['id']}: its test is not named in the plan")
+        self.assertEqual(due_missing(self.rows, self.version, self.tests, self.plan), [])
 
     def test_PROMISES_the_version_after_needs_proof_on_a_real_machine(self):
         self.assertEqual(proof_missing(self.rows, self.version), [],
@@ -10388,6 +10427,66 @@ class Promises(unittest.TestCase):
         self.assertEqual(proof_missing(made, (0, 1, 0)), [], "a row is looked at only from the version after its own")
         for r in self.rows:                     # the field is words or it is not there
             self.assertIsInstance(r.get("proof_owed", ""), str, r["id"])
+
+    # ---- a filed row: kept, due in no version, waits for a real report (the sentence in how_to_use) ----
+    FILED = "By the maintainer's word, 2026-12-01: waits for a real report. A what-if from reading; no machine has shown it."
+    FILED_OWNER = "By the owner's word, 2026-12-01: waits for a real report. Seen by no one."
+
+    @staticmethod
+    def made_row(i="A", **more):
+        return {"id": i, "promise": "a promise", "owner": "maintainer", "ship_in": "0.1.0", "test": "", "proven": "", **more}
+
+    def test_PROMISES_filed_1_the_text_begins_with_whose_word_and_a_date(self):
+        ok = [self.made_row(filed=self.FILED), self.made_row(filed=self.FILED_OWNER), self.made_row(), self.made_row(filed="")]
+        self.assertEqual(filed_problems(ok), [])
+        for bad in ("waits for a real report.", "By the maintainer's word: waits for a real report.",
+                    "By the maintainer's word, 1 December: waits", "By the maintainer's word, 2026-13-41: waits",
+                    "By a lane's word, 2026-12-01: waits", " " + self.FILED, "x" + self.FILED, 5, ["x"], True):
+            self.assertEqual(len(filed_problems([self.made_row(filed=bad)])), 1, bad)
+        self.assertEqual(filed_problems(self.rows), [], "this file's own rows")
+
+    def test_PROMISES_filed_2_a_persons_row_is_filed_only_by_the_owners_word(self):
+        self.assertEqual(len(filed_problems([self.made_row(owner="person", filed=self.FILED)])), 1)
+        self.assertEqual(filed_problems([self.made_row(owner="person", filed=self.FILED_OWNER)]), [])
+
+    def test_PROMISES_filed_3_an_unbuilt_filed_row_is_due_in_no_version(self):
+        due = lambda **m: due_missing([self.made_row(**m)], (0, 2, 0), {"test_a"}, "`test_a`")
+        self.assertEqual(len(due()), 1)
+        self.assertEqual(len(due(filed="   ")), 1, "only blanks is not filed")
+        self.assertEqual(due(filed=self.FILED), [])
+        self.assertEqual(proof_missing([self.made_row(filed=self.FILED)], (0, 2, 0)), [], "nor is proof asked of it later")
+
+    def test_PROMISES_filed_4_a_built_filed_rows_test_is_read_as_any_built_rows(self):
+        def why(test, src, passed=(), skipped=None, **m):
+            rows = [self.made_row(test=test, **m)]
+            found = set(gate_collected(src)[0])
+            named = gate_named(rows, "")
+            return (due_missing(rows, (0, 1, 0), found, f"`{test}`") + gate_problems(src, named)
+                    + runner_problems(named, set(passed), skipped or {})[0])
+        head = "class C(unittest.TestCase):\n"
+        body = "    def test_a(self):\n        self.assertTrue(x)\n"
+        srcs = {"missing": head + "    def test_b(self):\n        self.assertTrue(x)\n", "twice": head + body + body,
+                "skipped whatever the machine": head + '    @unittest.skip("planted")\n' + body,
+                "not passed": head + body}
+        for what, src in srcs.items():
+            for filed in ("", self.FILED):
+                passed = () if what in ("missing", "not passed") else ("test_a",)
+                self.assertNotEqual(why("test_a", src, passed, filed=filed), [], (what, filed))
+        for filed in ("", self.FILED):          # the due check alone: no such test, or one the plan does not name
+            row = [self.made_row(test="test_a", filed=filed)]
+            self.assertEqual(len(due_missing(row, (0, 1, 0), {"test_b"}, "`test_a`")), 1, filed)
+            self.assertEqual(len(due_missing(row, (0, 1, 0), {"test_a"}, "`test_b`")), 1, filed)
+        for filed in ("", self.FILED):          # whole, passed; and an honest skip, as the gate takes it for any row
+            self.assertEqual(why("test_a", head + body, ("test_a",), filed=filed), [])
+            honest = head + '    @unittest.skipUnless(sys.platform == "plan9", "needs Plan 9")\n' + body
+            self.assertEqual(why("test_a", honest, (), {"test_a": "needs Plan 9"}, filed=filed), [])
+
+    def test_PROMISES_filed_5_proven_is_not_asked_of_a_built_filed_row(self):
+        miss = lambda **m: [i for i, _ in proof_missing([self.made_row(test="test_a", **m)], (0, 2, 0))]
+        self.assertEqual(miss(), ["A"])
+        self.assertEqual(miss(filed=" "), ["A"], "only blanks is not filed")
+        self.assertEqual(miss(filed=self.FILED), [])
+        self.assertEqual(miss(filed=self.FILED, proof_owed="part"), [])   # G7.13's own read refuses a real row with both
 
     def test_PROMISES_a_date_moves_only_with_a_reason_and_a_persons_row_only_by_his_word(self):
         for r in self.rows:
@@ -10683,11 +10782,12 @@ def clone_tags(text):
 
 
 # ---------- the gate: a test named for a claim must be one the runner runs (G7.3, T49) ----------
-def gate_named():
-    """every test the plan or PROMISES.json names, at any version: built rows count whenever they are due"""
+def gate_named(rows=None, plan=None):
+    """every test the plan or PROMISES.json names, at any version: built rows count whenever they are due, filed or
+    not"""
     import re
-    plan = fread(os.path.join(ROOT, "DNA-STRAND-MASTER-PLAN.md"))
-    rows = json.loads(fread(os.path.join(ROOT, "PROMISES.json")))["rows"]
+    plan = fread(os.path.join(ROOT, "DNA-STRAND-MASTER-PLAN.md")) if plan is None else plan
+    rows = json.loads(fread(os.path.join(ROOT, "PROMISES.json")))["rows"] if rows is None else rows
     return set(re.findall(r"`(test_[A-Za-z0-9_]+)`", plan)) | {r["test"] for r in rows if r.get("test")}
 
 

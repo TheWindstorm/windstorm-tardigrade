@@ -297,6 +297,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G3.41 | Due in 0.1.11 (T150). Where the record job is being skipped because this boot's revive has not run and the boot run does nothing any more, the census's header says so: since when the record has stood still, why, and the one step that ends it. | Not built yet. |
 | G3.42 | Due in 0.1.11 (T158). The census and setup say yes and "is set up" for what the next start will read, not for what the service manager took at its last load. | Not built yet. |
 | G3.43 | Due in 0.1.11 (T159). The census does not say yes where the boot service's last run failed, or where the record service's last run ended in an error; it says when, and the one step. | Not built yet. |
+| G3.44 | Due in 0.1.12 (T163). The field names of census --json are a promise with a format number; a test holds the names. | Not built yet. |
 
 ### G4 Windows and tabs
 
@@ -358,6 +359,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G5.39 | Due in 0.1.11 (T151). The gap between two record runs is what the words say, or the words say what is seen. | Not built yet. |
 | G5.40 | Due in 0.1.11 (T153; a direction, the one design makes it final). Setup typed between a restart and the sessions' return does not keep the boot run from bringing them back, and does not let them go. | Not built yet. |
 | G5.41 | Due in 0.1.11 (T157). A log that cannot be written never stops the work. | Not built yet. |
+| G5.42 | Due in 0.1.12 (T164). Setup and uninstall force what they wrote and removed to the disk before they say so. | Not built yet. |
 | G5.4 | `uninstall` removes the service and the timer and touches no running session and no record. | Not verified by a test. |
 
 ### G7 Tests

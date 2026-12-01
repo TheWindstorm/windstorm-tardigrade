@@ -4,7 +4,9 @@
   "A new lesson gets a row the day it is learned: what was seen, the promise, a codon in DNA-STRAND-MASTER-PLAN.md, the version it is due in, and a tracking issue.",
   "When it is built: put the name of its test in 'test'. The test must exist and be named in the plan next to the codon.",
   "When it has been seen to work on a real machine: say which machine, which version and when in 'proven'.",
+  "A row's issue is closed when the row is built, proven, and in a tagged version; until then it is open, and nothing else is written on it.",
   "While part of it is still to be seen on a real machine: say what in 'proof_owed', a field right after 'proven'. A row that holds anything there is not proven for the version after it (T111, read by the gate from 0.1.11 on); when the part is seen, 'proven' gains it and 'proof_owed' is emptied.",
+  "'filed' holds text only by the maintainer's word or the owner's, beginning \"By the maintainer's word, \" or \"By the owner's word, \" with the date: the row waits for a real report. A filed row is kept and is due in no version, whatever 'ship_in' says; if it names a test, the test must still pass, and 'proven' is not asked of it. When a real report or a real sighting comes, 'filed' is emptied in the commit that gives the row its version or its 'proven' line.",
   "'ship_in' moves only with a reason in 'moved_why'. A row whose owner is 'person' was seen by the person the skill is for, on his own machine: its date moves only by his word, restated in 'moved_by_person'.",
   "A row is never deleted. A promise that turns out wrong is closed by a row that says why.",
   "A lesson that was heard and not taken goes under 'declined' with the reason, so that nothing is dropped without a word."
@@ -713,7 +715,7 @@
   },
   {
    "id": "T51",
-   "seen": "2026-11-22, read in the code: setup copies whatever script it is run from, older or newer, with no version compare and no word about it; an agent running setup from an old clone would move a machine backwards in silence. 2026-11-23: test machines had the plugin installed at 0.1.6 and 0.1.7 beside an installed copy of 0.1.8.1; the skill an agent loads there runs the plugin's older script, so a setup asked for there would have moved the machine back.",
+   "seen": "2026-11-22, read in the code: setup copies whatever script it is run from, older or newer, with no version compare and no word about it; an agent running setup from an old clone would move a machine backwards in silence. 2026-11-23: test machines had the plugin installed at 0.1.6 and 0.1.7 beside an installed copy of 0.1.8.1; the skill an agent loads there runs the plugin's older script, so a setup asked for there would have moved the machine back. 2026-12-01, read by the maintainer on a machine nobody had typed at: the plugin's label had moved to the newer version by itself hours before, while the installed copy that the boot service runs was still the older one, and the tool of that day says nothing of it.",
    "promise": "setup run from a script older than the installed copy stops, names both versions and has changed nothing; it moves a machine down only on an explicit word (`setup --downgrade`), and the stop line says that word is the person's choice: an agent does not give it for them unasked. From the same or a newer script it says which version was installed and which is now. The census and the boot report name a Claude Code plugin whose version differs from the installed copy's, with three answers: the same, differs (both versions named), or could not be read.",
    "codon": "G5.10",
    "owner": "maintainer",
@@ -763,6 +765,7 @@
    "ship_in": "0.1.11",
    "test": "test_G1_17_a_session_whose_own_file_cannot_be_read_keeps_its_row_and_the_rest_is_written",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a session file that cannot be read was made to fail by a probe.",
    "issue": 59,
    "moved_why": "0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
    "moved_by_person": ""
@@ -819,6 +822,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_11_below_python_3_9_every_command_stops_first_names_the_version_and_makes_nothing",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: the floor of the Python versions is held by the continuous run, which is where it was seen.",
    "issue": 64,
    "moved_why": "0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
    "moved_by_person": ""
@@ -862,6 +866,7 @@
    "ship_in": "0.1.11",
    "test": "test_G7_5_the_workflow_names_its_runner_images_and_runs_every_pushed_head_once",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: it is a promise about the continuous run, not about a person's road.",
    "issue": 67,
    "moved_why": "0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
    "moved_by_person": ""
@@ -876,6 +881,7 @@
    "ship_in": "0.1.11",
    "test": "test_G7_6_the_validator_step_fails_when_it_cannot_run",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: it is a step of the continuous run.",
    "issue": 68,
    "moved_why": "0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
    "moved_by_person": ""
@@ -890,6 +896,7 @@
    "ship_in": "0.1.11",
    "test": "test_G7_4_every_place_that_states_the_version_says_the_same_one",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a check of a line of the README, not a fault a person meets.",
    "issue": 69,
    "moved_why": "0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
    "moved_by_person": ""
@@ -975,6 +982,7 @@
    "ship_in": "0.1.11",
    "test": "test_G2_52_setup_and_each_boot_run_make_every_marker_they_keep_private",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: old markers with a wider mode, on a machine nobody has reported.",
    "issue": 75,
    "moved_why": "0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
    "moved_by_person": ""
@@ -1199,6 +1207,7 @@
    "ship_in": "0.1.11",
    "test": "test_G2_53_a_revive_after_one_stopped_part_way_starts_each_session_at_most_once",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a stopped restart of sessions; the guards held in the trial.",
    "issue": 92,
    "moved_why": "",
    "moved_by_person": ""
@@ -1213,6 +1222,7 @@
    "ship_in": "0.1.11",
    "test": "test_G7_11_the_suite_signals_a_remembered_pid_only_after_showing_it_is_still_the_tests",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: the suite's own signals, on a contributor's machine nobody has reported.",
    "issue": 93,
    "moved_why": "",
    "moved_by_person": ""
@@ -1227,6 +1237,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_18_the_guard_catches_each_kind_in_a_planted_test_and_only_the_gate_can_take_it_out",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a guard of the suite.",
    "issue": 94,
    "moved_why": "",
    "moved_by_person": ""
@@ -1241,6 +1252,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_19_what_the_tool_starts_gets_an_environment_it_built_and_a_lived_in_machine_gets_its_session_back",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a round on a lived-in home in which nothing of ours failed.",
    "issue": 95,
    "moved_why": "",
    "moved_by_person": ""
@@ -1269,6 +1281,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_20_the_readme_says_beside_every_clone_line_that_gits_not_a_commit_warning_is_only_a_warning",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a sentence of the README about another program's warning.",
    "issue": 97,
    "moved_why": "",
    "moved_by_person": ""
@@ -1283,6 +1296,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_21_setup_after_an_uninstall_whole_or_cut_half_way_puts_everything_back_and_a_revive_works",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a fault seen in another tool and read across to this one.",
    "issue": 98,
    "moved_why": "",
    "moved_by_person": ""
@@ -1297,6 +1311,7 @@
    "ship_in": "0.1.11",
    "test": "test_G3_32_what_uninstall_and_the_census_say_of_the_kept_things_is_what_setup_then_does",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: closing words read across from another tool.",
    "issue": 99,
    "moved_why": "",
    "moved_by_person": ""
@@ -1395,6 +1410,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_24_the_plugin_line_reads_every_row_claude_code_keeps_for_the_plugin",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a catalog that does not list this tool yet was played by a stand-in.",
    "issue": 106,
    "moved_why": "moved earlier, from 0.1.12, on the maintainer's ruling of 2026-11-24: the line this row corrects ships in 0.1.11 (T51), and it would say \"same\" beside an enabled older plugin from the day it ships; two rows can be made today by anyone with a second catalog and the plugin's bare name.",
    "moved_by_person": ""
@@ -1409,6 +1425,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_25_nothing_setup_writes_on_linux_names_a_path_inside_a_plugin_cache_version_folder",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a cache path in setup's list of folders, found by reading.",
    "issue": 108,
    "moved_why": "",
    "moved_by_person": ""
@@ -1493,6 +1510,7 @@
    "ship_in": "0.1.11",
    "test": "test_G2_56_a_start_line_that_is_printed_shows_a_value_before_the_program_as_set_and_the_start_keeps_it",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a value set in a settings file and shown by a dry run.",
    "issue": 114,
    "moved_why": "",
    "moved_by_person": ""
@@ -1522,6 +1540,7 @@
    "ship_in": "0.1.11",
    "test": "test_G7_12_a_run_that_ends_early_or_writes_its_own_summary_is_not_green",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a decision of the gate.",
    "issue": 116,
    "moved_why": "",
    "moved_by_person": ""
@@ -1551,6 +1570,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A tmux name or value made to print more than its own line; no machine has shown it.",
    "issue": 118,
    "moved_why": "",
    "moved_by_person": ""
@@ -1565,6 +1585,7 @@
    "ship_in": "0.1.11",
    "test": "test_G7_13_a_proven_line_that_still_owes_part_is_not_proof_for_the_gate_after_a_release",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a field the gate reads.",
    "issue": 119,
    "moved_why": "",
    "moved_by_person": ""
@@ -1593,6 +1614,7 @@
    "ship_in": "0.1.11",
    "test": "test_G7_14_a_process_that_ends_at_any_read_of_the_signal_guard_is_gone_and_is_not_written_down",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a guard of the suite.",
    "issue": 121,
    "moved_why": "",
    "moved_by_person": ""
@@ -1607,6 +1629,7 @@
    "ship_in": "0.1.11",
    "test": "test_G2_57_a_folder_whose_name_is_not_utf8_ends_no_run_and_every_session_comes_back",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a folder name that is not UTF-8 was planted.",
    "issue": 122,
    "moved_why": "",
    "moved_by_person": ""
@@ -1635,6 +1658,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A tmux name with a backslash or a leading dollar sign, planted; no machine has shown it.",
    "issue": 124,
    "moved_why": "",
    "moved_by_person": ""
@@ -1649,6 +1673,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A Latin-1 locale made for the trial; no machine has shown it.",
    "issue": 125,
    "moved_why": "",
    "moved_by_person": ""
@@ -1691,6 +1716,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Found by reading the suite; no machine has shown it.",
    "issue": 130,
    "moved_why": "",
    "moved_by_person": ""
@@ -1719,6 +1745,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. About the suite's own tmux names; no machine has shown it.",
    "issue": 132,
    "moved_why": "",
    "moved_by_person": ""
@@ -1747,6 +1774,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A double quote in a name, planted; no machine has shown it.",
    "issue": 134,
    "moved_why": "",
    "moved_by_person": ""
@@ -1775,6 +1803,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A session id of another shape, which Claude Code was not seen to write; no machine has shown it.",
    "issue": 136,
    "moved_why": "",
    "moved_by_person": ""
@@ -1789,6 +1818,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A login shell with other rules for quoting; no machine has shown it.",
    "issue": 137,
    "moved_why": "",
    "moved_by_person": ""
@@ -1803,6 +1833,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. About tests only; no person meets it.",
    "issue": 138,
    "moved_why": "",
    "moved_by_person": ""
@@ -1817,6 +1848,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. White space at the ends of a name, planted; no machine has shown it.",
    "issue": 139,
    "moved_why": "",
    "moved_by_person": ""
@@ -1845,6 +1877,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A tmux name ending in a semicolon, planted; no machine has shown it.",
    "issue": 141,
    "moved_why": "",
    "moved_by_person": ""
@@ -1887,6 +1920,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A step not yet walked on a machine; it is a what-if.",
    "issue": 144,
    "moved_why": "",
    "moved_by_person": ""
@@ -1901,6 +1935,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A home path with a backtick, planted; no machine has shown it.",
    "issue": 145,
    "moved_why": "",
    "moved_by_person": ""
@@ -1915,6 +1950,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A state of a service file made by hand; no machine has shown it.",
    "issue": 146,
    "moved_why": "",
    "moved_by_person": ""
@@ -1957,6 +1993,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A test name defined twice in the suite; no person meets it.",
    "issue": 153,
    "moved_why": "",
    "moved_by_person": ""
@@ -1971,6 +2008,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A record's row damaged by hand; no machine has shown it.",
    "issue": 154,
    "moved_why": "",
    "moved_by_person": ""
@@ -1985,13 +2023,14 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Found by reading; no machine has shown it.",
    "issue": 155,
    "moved_why": "",
    "moved_by_person": ""
   },
   {
    "id": "T142",
-   "seen": "2026-11-25, a stand-in trial with the 0.1.10.4 work (commit ee77f7c) and the suite's stand-ins, not on a machine. Two sessions were recorded, a restart was played, and the record file was then changed by my hand; its copy (.prev) held both names each time. As 0 bytes, as the first half of its own text, and as a JSON list: the census said \"down: 0\" and \"Last record: never\", with no word that the file could not be read; the boot run said \"0 to look at\", started nothing and wrote this boot's marker; the next record wrote a new record with no session in it and copied the unreadable file over .prev; the record after that left both files without either session. With its mode set so that it cannot be opened: the census and the boot run as above; record ended in a traceback at the copy to .prev, and both files stayed as they were. In a later trial on the merged 0.1.11 work, the older copy itself set so that it cannot be opened: record ended in a traceback at the same place, and the record was not written. With \"lanes\" set to null: the census, the boot run and record each ended in a traceback, and nothing was written. Read in the code: the file is written under another name and renamed, with nothing that waits for the disk before the rename, and .prev is a plain copy made just before. Seen on a machine, 2026-11-26: a stock Ubuntu 24.04.5 virtual machine (its home on ext4 mounted with commit=30; systemd 255) with the 0.1.10.4 work, lingering on, two stand-in sessions on the record, was ended at once from outside five times, 0, 1, 2, 4 and 7 s after a record run's write, and both files were read after each start, before the boot run. Each time the record was whole and was the one of before that write (the write of the seconds before the end was not on the disk), the copy was whole, neither was 0 bytes or cut short, and the boot run brought both sessions back. At every record run the copy kept its inode and got a new written time, while the record came under a new inode: the copy is written in place, so of the two files it is the one with a moment in which it is neither form. After each start the copy had its old written time: the trial did not land in that moment. In this trial the record the machine came back with was 5 to 28 minutes old; that is the trial's own timing (each end came seconds after that start's first record), not what a power cut does. Not seen: an end between 7 s and the file system's next commit (30 s on that mount), the moment a rename reaches the disk [A SECOND SIGHTING TO COME, by the note of Tue 12-01 noon: more ends spread between 8 and 35 s, and a round in which the copy's two forms differ]; the copy's two forms apart (in every round they were the same bytes, so the trial shows only that the copy was whole); a record file left empty or cut short by a power cut on a real machine (a virtual machine ended at once from outside is not a power cut on a real machine: what it had handed to its virtual disk stays; read, not tried on a real machine); another file system or other mount options; a person this happened to. THE LIMIT IN 0.1.10.4 (T138, seen in its test and not on a machine): in a start whose boot run did nothing, a whole revive by hand over a record file that is not whole writes no marker and says so in its last line, and the record job stays skipped; the census's step there is still revive (read in the code), so over such a file that step does not end the standstill until this row is built.",
+   "seen": "2026-11-25, a stand-in trial with the 0.1.10.4 work (commit ee77f7c) and the suite's stand-ins, not on a machine. Two sessions were recorded, a restart was played, and the record file was then changed by my hand; its copy (.prev) held both names each time. As 0 bytes, as the first half of its own text, and as a JSON list: the census said \"down: 0\" and \"Last record: never\", with no word that the file could not be read; the boot run said \"0 to look at\", started nothing and wrote this boot's marker; the next record wrote a new record with no session in it and copied the unreadable file over .prev; the record after that left both files without either session. With its mode set so that it cannot be opened: the census and the boot run as above; record ended in a traceback at the copy to .prev, and both files stayed as they were. In a later trial on the merged 0.1.11 work, the older copy itself set so that it cannot be opened: record ended in a traceback at the same place, and the record was not written. With \"lanes\" set to null: the census, the boot run and record each ended in a traceback, and nothing was written. Read in the code: the file is written under another name and renamed, with nothing that waits for the disk before the rename, and .prev is a plain copy made just before. Seen on a machine, 2026-11-26: a stock Ubuntu 24.04.5 virtual machine (its home on ext4 mounted with commit=30; systemd 255) with the 0.1.10.4 work, lingering on, two stand-in sessions on the record, was ended at once from outside five times, 0, 1, 2, 4 and 7 s after a record run's write, and both files were read after each start, before the boot run. Each time the record was whole and was the one of before that write (the write of the seconds before the end was not on the disk), the copy was whole, neither was 0 bytes or cut short, and the boot run brought both sessions back. At every record run the copy kept its inode and got a new written time, while the record came under a new inode: the copy is written in place, so of the two files it is the one with a moment in which it is neither form. After each start the copy had its old written time: the trial did not land in that moment. In this trial the record the machine came back with was 5 to 28 minutes old; that is the trial's own timing (each end came seconds after that start's first record), not what a power cut does. Seen again on 2026-12-01, the same system on a fresh virtual machine with 0.1.10.4: thirteen more ends, 8 to 35 s after a record run's write, and both files read after each start, before the boot run. In all thirteen each file was byte for byte one of the two forms it had before the end, and read as a record; none was empty or cut short. The record came back as the one of before that write in three (8, 12 and 20 s) and as the newer one in ten. In eleven the copy's two forms were different bytes, so the read tells them apart, and there it was the older in two and the newer in nine. Not seen: the moment in which the copy is neither form (in none of the eighteen ends); a record file left empty or cut short by a power cut on a real machine (a virtual machine ended at once from outside is not a power cut on a real machine: what it had handed to its virtual disk stays; read, not tried on a real machine); another file system or other mount options; a person this happened to. THE LIMIT IN 0.1.10.4 (T138, seen in its test and not on a machine): in a start whose boot run did nothing, a whole revive by hand over a record file that is not whole writes no marker and says so in its last line, and the record job stays skipped; the census's step there is still revive (read in the code), so over such a file that step does not end the standstill until this row is built.",
    "promise": "the read of the record has three answers: read, not there, could not be read. \"Could not be read\" has two kinds, and the tool says which. (i) The file was opened and what it holds is no record: 0 bytes, not JSON, no object, or its list of sessions or its down list is no list. (ii) The file could not be opened (its mode, the disk). Neither is ever taken as \"nothing recorded\", and no command ends in a traceback over the record file. THE BOOT RUN, where the record could not be read and .prev can: it brings back .prev's sessions, and its first line says which file it read and from when that file is. .prev passes the same checks as the record (T140's check of each row too), and never a second copy: a session of .prev that runs is not started. Where .prev cannot be read either, the boot run starts nothing and says so. WHICH OF THESE STARTS COUNT AS REVIVED (this start's marker, which lets record write; a whole revive by hand, T138, reads the two files as the boot run does and counts by the same rule): a run that reached its report writes the marker, EXCEPT where a file that could not be opened may hold sessions the run did not look at. That is two cases: the record itself could not be opened, whatever the older copy gave; and the record was opened and holds no record while the older copy could not be opened. So: the record read: the marker. The record not there: the marker, as today. The record opened and no record, the older copy read: its sessions come back, and the marker. Both opened and no record in either (an older copy that is not there counts with them): the marker, so that record's mending is reached; a run that reached its report with nothing to bring back is a revive that ran, as with an empty record today. In the two cases: no marker; record stays skipped and says why in its own line (bounded as T140's line is), and the census gives the one step (make the file readable, then revive), so that the person's whole revive looks at every session on the record and becomes this start's revive, and no session is let go without a revive having looked at it. Where the record could not be opened and the older copy was read, the older copy's sessions are still brought back and the run's first line says which file it read and from when; only the marker is withheld, and a second boot run in that start (a second login on a Mac) finds them running and starts none twice. RECORD, kind (i): record sets the file aside under a name with the date (never removed, its bytes unchanged, named in the log and the census) and writes anew: with .prev's rows as the record before, where .prev is good; else from what runs now, and the census then says that the sessions the old record held are not known and names the file set aside. RECORD, kind (ii): nothing is moved and nothing is written; the record job says so, bounded as T140's line is (when it began, when it changed), and the census gives the one next step. THE OLDER COPY AT A WRITE is a kept file with the three answers too: one that could not be opened is never renamed over and never changed; record then writes nothing and says so, as for the record's own kind (ii). Either of the two files that was opened and holds no record is set aside whole before it is written anew, under the same bound: one rule for both files, and the bytes of neither are ever lost. Files set aside are bounded by time, and the bound counts record runs that set something aside, not files (a run that sets both files aside is one): where a run within the last hour set one aside and either file is again no record, record sets nothing more aside and writes nothing, says that the mending has stopped and why, and the census gives the step. That holds also where the record itself is good and only the older copy is again no record: the record then stands still, with words. The census says how many files stand set aside and names the newest. The tool never removes one. THE WRITE ORDER: .prev is made whole first (written under another name, waited for on the disk, renamed), then the new record the same way; so a power cut at any moment leaves each of the two files either as it was or as it was meant, never a part. The record that could not be read is never removed and never changed: it is set aside whole. THE NEXT STEP: the census prints the commands by name, each on a line of its own, and the tool never runs them; a path it prints is written so that a shell takes it as one value whole. A test plants each kind (0 bytes; half its text; a list; \"lanes\" null; \"down\" a word; a file that cannot be opened) with a good .prev and with none, and reads the census, the boot run, two records and every file after them; and it plants the pairs, each state of the record (read; not there; opened and no record; cannot be opened) against each state of the older copy (the same four), and reads for each what came back, marker or none, what the next two records did and every file after, and, where the record cannot be opened and the older copy is read, that a second boot run in that start starts none twice, and, wherever the older copy is opened and no record, that the file set aside is byte for byte what was planted, as for the record: the boot run brings back .prev's sessions once and names the file; the file set aside is byte for byte what was planted; .prev is never the unreadable file; a second unreadable record within the hour is not set aside and the words say so; and a write cut between its steps (the test ends the tool there) leaves both files whole. Seen red first.",
    "codon": "G1.23",
    "owner": "maintainer",
@@ -1999,6 +2038,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Thirteen more ends of a virtual machine at once from outside left both files whole; no machine has shown an unreadable record.",
    "issue": 156,
    "moved_why": "",
    "moved_by_person": ""
@@ -2027,6 +2067,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Control characters planted in names; no machine has shown it.",
    "issue": 160,
    "moved_why": "",
    "moved_by_person": ""
@@ -2041,6 +2082,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A log that grows; no loss and no false word comes of it.",
    "issue": 161,
    "moved_why": "",
    "moved_by_person": ""
@@ -2055,6 +2097,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. State files made unreadable by hand; no machine has shown it.",
    "issue": 162,
    "moved_why": "",
    "moved_by_person": ""
@@ -2069,6 +2112,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A lock's owner file damaged by hand; no machine has shown it.",
    "issue": 158,
    "moved_why": "",
    "moved_by_person": ""
@@ -2083,6 +2127,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A window title lost; no loss and no false word comes of it.",
    "issue": 159,
    "moved_why": "",
    "moved_by_person": ""
@@ -2125,6 +2170,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A number of minutes in a sentence that is one minute off; a person is not told to do anything else.",
    "issue": 149,
    "moved_why": "",
    "moved_by_person": ""
@@ -2207,6 +2253,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A log that is a folder, unreadable or a link, planted; no machine has shown it.",
    "issue": 168,
    "moved_why": "",
    "moved_by_person": "",
@@ -2221,6 +2268,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Service files cut by hand after they were loaded; no machine has shown it.",
    "issue": 169,
    "moved_why": "",
    "moved_by_person": "",
@@ -2263,6 +2311,7 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A step of this tool's own release, not a person's road.",
    "issue": 171,
    "moved_why": "",
    "moved_by_person": "",
@@ -2277,11 +2326,40 @@
    "ship_in": "0.1.11",
    "test": "",
    "proven": "",
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Row numbers named in this tree's own texts; no person meets them.",
    "issue": 172,
    "moved_why": "",
    "moved_by_person": "",
    "seen": "2026-11-27, at the 0.1.10.4 work: a count by hand of every row number the tree's own texts name, against its rows file, found eight row numbers named that were no row in that tree. Seven of them were named already on the release branch as pushed (in the plan, the tool and the tests), and one more came with that day's words; the rows brought in for those eight named two more, so ten rows came into that tree's rows file. It was found by a count, by no test: no test of this repository ties a named row number to the tree. The maintainers' rule of 2026-11-25 asks it: every row number that a tagged tree's texts name is a row in that same tree's rows file, a row due in a later version included.",
    "promise": "a test reads the tree's own texts (the README, the changelog with every entry, the plan, the rows' own words, the skill, and the comments and messages of the tool and of the tests) and fails where a row number named there is no row in the tree's rows file, naming the number and the file. Row numbers only, not issue numbers and not codons. It asks that the rows be there, not that they be built. Seen red first on a planted number."
+  },
+  {
+   "id": "T163",
+   "codon": "G3.44",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 176,
+   "moved_why": "",
+   "moved_by_person": "",
+   "seen": "2026-12-01, read in the tool (0.1.10.4 and the 0.1.11 work): `census --json` prints a set of fields whose names no document of ours lists whole and no test holds as a list (single names are read by single tests), and the output carries no format number. A program that reads them (a chart or a count over several machines) takes a field that was renamed or left out for zero or for nothing, and says so to a person. Asked by the maintainer, whose own reads lean on these names. Not seen: a field that was renamed in a release; a program of another maker that reads them. Counted with 0.1.10.2 on one machine: 30 names at the top, and the rows of a session in two shapes (a running one and a down one).",
+   "promise": "The field names of `census --json` are a promise. The output carries \"format\": N, a whole number, first in the list of its names. A name is renamed, moved or taken away only together with N raised by one, with the change and the old number said in the CHANGELOG; a name may be added without raising it, and a program that reads the output must pass by names it does not know. The names the promise covers are the top-level ones and those of a row of each kind (a running session, a down one, one that comes back, a waiting one that stopped), listed in the README and in the tool's own list. A test prints the output of a census run on the stand-ins with every kind of row present and holds each name against the list, both ways (a name the list does not have fails it, and a name the output does not have fails it), and fails where a name changed and the number did not. Values and their meaning are not part of this promise."
+  },
+  {
+   "id": "T164",
+   "codon": "G5.42",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 177,
+   "moved_why": "",
+   "moved_by_person": "",
+   "seen": "Seen once, 2026-12-01, on a stock Ubuntu 24.04.5 virtual machine (systemd 255; the home on ext4 as its image mounts it: rw,relatime,discard,errors=remount-ro,commit=30) with 0.1.10.4. Setup ended with exit 0 and its last lines, and the boot service read enabled and the timer active; about 14 s later the machine was ended at once from outside (its qemu by SIGKILL). It was started again, this start's marker was not there, and it was shut down in order; its disk was then read from a copy, with nothing running: of what setup had written nothing was there (the folder of the installed copy, the two folders of the settings and the state, and the folder of the user's service files with the units in it), and files a script had laid beside them a moment earlier were there with 0 bytes. The tool calls nothing that waits for the disk (read in the code of 0.1.10.4 and of the 0.1.11 work). In a second machine of the same kind, where one `sync` was run after setup, the sessions came back by themselves after thirteen such ends. Not seen: a real machine's power cut; a drive's own lost cache; another file system or mount options; a Mac; setup's files there in part (a unit cut short, or a link with no unit behind it).",
+   "promise": "Setup does not say it is set up before it has asked the system to put on the disk everything it wrote. After its last write and before its last read, setup forces to the disk each file it wrote (the installed copy, the unit files or the launchd files, the settings and state files it wrote) and then each folder that holds one of them or one of the links `systemctl --user enable` made, and the parent of each folder it made itself, up to the first folder that was there before; where the machine is a Mac, by the stronger call the system offers (F_FULLFSYNC), and by the plain one where that is refused. A force that is not carried out is never silent, and there are two kinds. NOT OFFERED: the file system does not offer the call for that file or folder. Setup says so in one line that names the file or folder and the system's answer, and goes on. The answers that count as not offered are these, from the system's own pages: EINVAL (Linux fsync(2): the descriptor is of something \"which does not support synchronization\"; POSIX fsync: the descriptor \"does not refer to a file on which this operation is possible\") and EROFS (Linux fsync(2), named with it), and by their own meaning in the system's errno page (\"Function not implemented\", \"Operation not supported\") ENOSYS and ENOTSUP (with EOPNOTSUPP where the system keeps it apart); these two come from the answer's own meaning and were not seen from any file system by us. No other answer counts. FAILED: every other answer of the call (an input or output error, no space, any answer not in that list): setup names the file or folder and the answer, does not say it is set up, and ends with exit 3; nothing it wrote is taken back for it. On a Mac: where the stronger call answers with an error other than an input or output error or no space, the plain call is made on the same file, and its answer decides, by the same two kinds; the system's page for that stronger call names no answers of its own, so the first run in a Mac test account reads which it gives, and the row names them then. A folder that cannot be opened for the force because of its mode is neither kind: one line names it, and setup goes on (the folder was written to a moment before); for uninstall the same. Uninstall does the same with what it removed: each folder a file or a link was taken from is forced to the disk before it says Tardigrade is off this computer (a unit that a power cut brings back would start what the person had switched off), with the same two kinds: a folder for which the call is not offered is said in one line, and uninstall goes on; a force that failed is said in a line of its own, with the folder's name, and \"is off this computer\" is then not said. A dry run forces nothing. No other command is in this promise (the record's write order is T142's). A test holds the list of what is forced and its order (files, then folders, then the parents; before the read back) with a stand-in for the call, makes one call fail with EIO and one answer with EINVAL, for setup and for uninstall, reads the words and the exit of each, and checks that a setup with that call left out is red."
   }
  ],
  "declined": [
