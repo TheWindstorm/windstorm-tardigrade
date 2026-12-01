@@ -45,7 +45,9 @@ no dry run), and `revive --only` wants the name as its next word.
    "is set up" only after reading the boot service, the timer and the copy themselves, and the start line the
    service manager holds for each service, word for word. "NOT set up" (exit 1) names what is missing or what
    differs; "Setup could not read whether it is set up" (exit 3) means systemctl, launchctl or the manager's own
-   list gave no answer: it is neither set up nor not. Show its words and its one next step; never call it set up.
+   list gave no answer: it is neither set up nor not. "Setup did nothing" (exit 4) means the person's settings file
+   could not be read: show the line with the place, and leave the mending of that file to them unless they ask.
+   Show its words and its one next step; never call it set up.
    A line that begins "Yours, not Tardigrade's" names a setting of the person's own on a service: show the line
    and the tool's own step, change and remove nothing yourself, and never suggest removing a setting the tool only
    named as theirs. Where the tool's own step says to look at a drop-in file, pass that step on as printed.
@@ -68,6 +70,12 @@ and when Claude Code removed the plugin while what setup installed still runs: s
 either plugin yourself: which one stays is the person's to say.
 
 ## Census
+
+A line that begins "Nothing will be brought back until" means the tool does not know the person's own start command
+any more (their settings file cannot be read, or that key holds no text). Show it first, with its one step. Mending
+that file is theirs: do not write it, and do not start any session by hand in place of it. Show the line about the
+installed copy with it when one is printed. A hint that ends "(That holds only once the settings file is mended.)" is
+no step to take now.
 
 Run `census` and show the table as it is. Then say, in one or two lines, what stands out: sessions that are hidden
 and have been quiet for days, and sessions that are down.

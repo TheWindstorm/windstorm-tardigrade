@@ -587,7 +587,36 @@ Setup tells you this for your machine. It never changes it for you.
 
 ## Settings
 
-`~/.config/windstorm-tardigrade/config.json`, all optional:
+`~/.config/windstorm-tardigrade/config.json`, all optional. If that file is there and cannot be read (a comma left out,
+a mode that keeps it closed, no table of keys), no command writes over it. Each command first says where the read
+stopped, and that the settings last read whole are in use: Tardigrade keeps its own copy of them,
+`~/.local/state/windstorm-tardigrade/settings-last-read.json` (mode 600), your own wake note (`wake_text`) and every
+other setting it knows, as they were. The copy holds no command line of your own: of
+`claude_command`, `account_command`, `start_command`, `server_command` and `on_done` it keeps only the names of those
+that held one, never what they held. So while the file cannot be read and it held a command line of your own, nothing
+is brought back after a restart until the file is mended, and `census` and `revive --dry-run` say so before the
+restart, with the step. With none of the five set, sessions come back as before the edit. With no copy (none was kept
+yet, or it cannot be read either), Tardigrade does not know whether you had a command line of your own, so `record`
+writes nothing and nothing is brought back until the file is mended. That holds too if you set none of the five: a file
+that could not be read already before the upgrade to 0.1.11 waits the same way. Nothing is lost: the record waits for a
+revive. All of this holds from the first `setup` of 0.1.11 that completes. Until then, if an older copy is installed and
+its boot service is on, a restart runs that copy, and it does what it did: 0.1.10.4 starts your sessions with the command
+line it ships with, whatever your settings file holds. When the file cannot be read, `setup`,
+`setup --dry-run` and `trust on` / `trust off` change nothing and end with exit code 4, and where nothing is brought back,
+setup's last words say so; where the installed copy cannot be read either, setup and its dry run stop at that copy
+instead, with exit code 1, and the first lines say the rest.
+
+A key set to `null` is not set: the tool's own value is used (in the four settings of what to leave alone, and in
+`wake` and `tsv_socket`, `null` is a value of the wrong kind). An empty text in one of the five command lines above is
+not set either. One of them that holds anything but a text is named, and nothing is brought back until it is mended.
+
+A key with a value of the wrong kind is named and left out, and every other key is used; in a list, only the entry of
+the wrong kind is left out. `wake` and `tsv_socket` of the wrong kind stay at their value last read whole; with none,
+no wake note is typed (but to the names in `wake_names`) and no table is written. A setting of what to leave alone
+(`skip_cwd_prefix`, `skip_tmux_sockets`, `loose_skip`, `wake_skip`) that holds no list, or a list in which no entry
+reads, stays at its value last read whole. With no such value, `record` writes nothing, no wake note is typed, no
+trust question is answered, and `setup`, `setup --dry-run` and `trust on` / `trust off` end with exit code 4; the
+file's other keys are used.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -725,7 +754,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 252 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 267 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

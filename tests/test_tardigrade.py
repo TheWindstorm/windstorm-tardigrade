@@ -4,6 +4,7 @@ They run a stand-in `claude` (tests/fake_claude.py) inside a private tmux folder
 real session, no real tmux server and no service is touched. Linux only. Run: python3 -m unittest -v
 """
 import ast
+import glob
 import hashlib
 import importlib.util
 import json
@@ -12,6 +13,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -8529,6 +8531,897 @@ end(0)
         rc, out = self.tg("trust", "off")
         self.assertIn("Trust answering is OFF", out)
         self.assertFalse(jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json"))["answer_trust"])
+
+    # ----- G5.36 (T143): the settings file has three answers, and nothing writes over one that could not be read -----
+    def settings_paths(self):
+        d = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        return os.path.join(d, "config.json"), self.state("settings-last-read.json")
+
+    def stand_ins_on_the_default_path(self):
+        """with no settings in use the tool looks for tmux and claude in its default places: in this home the suite's
+        own stand first there, so that this machine's claude is never reached"""
+        self.script("tmux", f'#!/bin/sh\nexec {TMUX} "$@"\n')
+        d = os.path.join(self.home, ".local", "bin")
+        os.makedirs(d, exist_ok=True)
+        shutil.copy2(os.path.join(self.bin, "claude"), os.path.join(d, "claude"))
+        self.assertTrue(os.access(os.path.join(d, "claude"), os.X_OK))
+
+    def raw(self, path):
+        """a file's bytes, also one whose mode keeps it closed"""
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        os.chmod(path, 0o600)
+        with open(path, "rb") as f:
+            got = f.read()
+        os.chmod(path, mode)
+        return got
+
+    def plant_settings(self, how, good):
+        """the settings file as a person's slip leaves it: one comma too many, closed to its owner, or a list"""
+        cfgf, _ = self.settings_paths()
+        text = {"comma": json.dumps(good)[:-1] + ",}\n", "closed": json.dumps(good), "list": json.dumps([good])}[how]
+        with open(cfgf, "w") as f:
+            f.write(text)
+        os.chmod(cfgf, 0o000 if how == "closed" else 0o600)
+        return text.encode()
+
+    def agent_in_a_folder_left_alone(self):
+        agents = os.path.join(self.tmp, "agents")
+        os.makedirs(agents, exist_ok=True)
+        n = len(self.launches())
+        rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", "agent1", "-c", agents,
+                          f"FAKE_SID={uuid.uuid4()} FAKE_NAME='Agent One' claude")
+        self.assertEqual(rc, 0)
+        self.wait_launches(n + 1)
+        return agents
+
+    def test_G5_36_a_settings_file_that_cannot_be_read_stays_as_it_is_and_each_command_says_so_first(self):
+        self.stand_in_services()
+        self.start_lane("alpha", "Alpha Lane")
+        self.stand_ins_on_the_default_path()
+        agents = self.agent_in_a_folder_left_alone()
+        cfgf, copyf = self.settings_paths()
+        base = dict(jload(cfgf), skip_cwd_prefix=[agents], wake="idle", down_keep_days=9)
+        for how in ("comma", "list") + (("closed",) if os.geteuid() else ()):
+            for with_copy in (True, False):
+                with self.subTest(how=how, with_copy=with_copy):
+                    if os.path.exists(cfgf):
+                        os.chmod(cfgf, 0o600)
+                        os.remove(cfgf)
+                    jdump(base, cfgf)
+                    rc, out = self.tg("setup")
+                    self.assertEqual(rc, 0, out)
+                    rc, out = self.tg("record", "--force")
+                    self.assertEqual([r["name"] for r in self.table()["lanes"]], ["Alpha Lane"], out)
+                    table = self.table()
+                    whole = jload(cfgf)
+                    starts = len(self.launches())
+                    for cmd in (["census"], ["record", "--force"], ["revive", "--dry-run", "--all"], ["revive", "--boot"],
+                                ["trust", "on"], ["trust", "off"], ["setup", "--dry-run"], ["setup"], ["uninstall"]):
+                        with self.subTest(cmd=" ".join(cmd)):       # each judged by itself, on a file planted anew
+                            if os.path.exists(copyf) and not with_copy:
+                                os.remove(copyf)
+                            if os.path.exists(cfgf):
+                                os.chmod(cfgf, 0o600)
+                            left = self.plant_settings(how, whole)
+                            jdump(table, os.path.join(os.path.dirname(cfgf), "lanes.json"))
+                            rc, out = self.tg(*cmd)
+                            # the damage first: the file is the person's, and the folder left alone stays left alone
+                            self.assertTrue(os.path.exists(cfgf), out)
+                            self.assertEqual(self.raw(cfgf), left, out)
+                            self.assertEqual([r["name"] for r in self.table()["lanes"]], ["Alpha Lane"], out)
+                            if cmd[0] == "revive":
+                                self.assertNotIn("Agent One", "\n".join(x for x in out.splitlines() if "start" in x))
+                            if cmd[0] in ("trust", "setup"):
+                                self.assertEqual(rc, 4, out)
+                                self.assertIn("Setup did nothing." if cmd[0] == "setup" else "Nothing was changed.", out)
+                                self.assertIn(f"1. Mend {cfgf}", out)
+                            # then the words, before anything else the command says
+                            first = out.splitlines()[0]
+                            self.assertIn(f"Your settings file {cfgf} could not be read: ", first)
+                            self.assertIn("line 1, column" if how == "comma" else "it is not a table of keys"
+                                          if how == "list" else "it cannot be opened (Permission denied)", first)
+                            self.assertIn("The settings last read on 2" if with_copy else
+                                          f"There is no copy of settings read before ({copyf} is not there), so the "
+                                          "settings that do least are in use", first)
+                            self.assertNotIn("Traceback", out)
+                            if cmd[0] == "record" and not with_copy:
+                                self.assertIn("record: skipped (the settings file could not be read", out)
+                                self.assertEqual(self.table(), table)
+                            if with_copy:
+                                self.assertEqual(stat.S_IMODE(os.stat(copyf).st_mode), 0o600)
+                                self.assertEqual(jload(copyf)["settings"], whole)
+                            if cmd[0] == "uninstall":
+                                self.assertEqual(rc, 0, out)
+                                self.assertIn("so uninstall left it as it is", out)
+                                self.assertEqual(os.path.exists(copyf), with_copy, out)
+                                if with_copy:
+                                    self.assertIn(f"  your settings as last read whole, without your own command lines: {copyf} (2", out)
+                    self.assertEqual(len(self.launches()), starts)
+        os.chmod(cfgf, 0o600)
+
+    def test_G5_36_with_no_copy_a_revive_starts_nothing_and_the_record_waits_until_the_file_is_mended(self):
+        self.stand_in_services()
+        self.stand_ins_on_the_default_path()
+        a = self.start_lane("alpha", "Alpha Lane")
+        rc, out = self.tg("record", "--force")
+        self.assertEqual([r["name"] for r in self.table()["lanes"]], ["Alpha Lane"], out)
+        cfgf, copyf = self.settings_paths()
+        good = dict(jload(cfgf), auto_revive=True, wake="note", answer_trust=True)
+        self.reboot()
+        left = self.plant_settings("comma", good)
+        for how in ("no copy", "a copy that could not be read", "a copy with no list of the command lines"):
+            with self.subTest(how=how):
+                if how == "no copy":
+                    if os.path.exists(copyf):
+                        os.remove(copyf)
+                elif how == "a copy that could not be read":
+                    with open(copyf, "w") as f:
+                        f.write("{")
+                else:
+                    jdump({"date": "2026-01-01 00:00 +0000", "settings": {}}, copyf)
+                self.starts_nothing(cfgf, "it could not be read, and with no copy of it that reads, whether it held a "
+                                          "command line of your own is not known.")
+                rc, out = self.tg("revive")
+                self.assertIn(f"Your settings file {cfgf} could not be read: ", out.splitlines()[0])
+                self.assertIn("no wake note is typed and no trust question is answered", out.splitlines()[0])
+                self.assertEqual(self.typed(), [], out)
+                self.assertEqual(self.raw(cfgf), left)
+        self.assertIn("could not be read", fread(self.state("tardigrade.log")))
+        jdump(dict(good, wake="idle"), cfgf)                 # mended: the record waited, and the revive takes it up
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        self.wait_launches(n + 1)
+        self.assertEqual([x["sid"] for x in self.launches()[n:]], [a], out)
+
+    def test_G5_36_every_line_census_prints_while_nothing_is_started_says_that_its_step_waits_for_the_mending(self):
+        """an agent that reads a hint acts on it: "revive brings them back" is false while revive starts nothing. Every
+        print of the census is reached here (a new one that is not reached fails), and every line of it is read."""
+        import ast
+        import contextlib
+        import io
+        self.stand_in_services()
+        cfgf, copyf = self.settings_paths()
+        tool = self.load_tool()
+        if os.path.exists(copyf):
+            os.remove(copyf)
+        self.plant_settings("comma", jload(cfgf))
+        tool.read_settings()
+        self.assertIn("Nothing will be brought back until", "\n".join(tool.settings_lines()))
+        now = int(time.time())
+        row = {"name": "Alpha", "session_id": "a" * 8, "tmux_socket": "default", "tmux_session": "alpha", "cwd": "/x",
+               "status": "idle", "updated_at": now, "host": "tmux", "last_seen": now}
+        who = {"name": "Alpha", "session_id": "a" * 8, "why": "why", "since": now, "at": now, "was": "w", "now": "n",
+               "recorded": "r", "fault": "f", "who": "tardigrade"}
+        full = {"at": now, "uptime_s": 9, "running": 1, "with_window": 1, "hidden": 1, "down": 1, "other_users": 1,
+                "helpers": 1, "left_alone": 1, "waiting": 1, "trust": 1, "lost": 1, "not_started": 1, "ended": 0,
+                "record_not_written": {"since": now - 9000, "why": "why"}, "down_list": 1, "auto_revive": True,
+                "recorded_at": now, "on_record": 1, "last_revive": {"at": now, "failed_why": {"Alpha": "why"}},
+                "not_kept": [{"name": "Alpha", "why": "not on the record: run `tardigrade record`"},
+                             {"name": "Beta", "why": "started after the last record: the next record takes it"},
+                             {"name": "Gamma", "why": "not on the record" + tool.RECORD_WAITS}],
+                "replaced": [{"name": "Alpha", "was": "w" * 8, "now": "n" * 8}], "coming_back": 1, "waiting_stopped": 1,
+                "restore": {"back": 1, "total": 2, "began": now, "starts_done": now, "boot_run": True,
+                            "uptime_at_start": 60, "user_up_s": 9, "boot_wait_s": 45},
+                "same_name": {"Alpha": ["a", "b"]}, "herdr_not_running": {"asked": True, "tabs": 1, "running": False, "since": now},
+                "unread": [who], "unread_no_row": 1, "login_differs": [who], "login_changed": [who],
+                "cannot_tell_running": [row], "down_during_restore": [who],
+                "by_hand": [{"name": "Alpha", "session_id": "a" * 8, "in_place_of": "b" * 8}],
+                "sessions": {"hidden": [row], "with_window": [row], "down": [dict(row, not_started_since=now)],
+                             "coming_back": [row], "waiting_stopped": [row]}}
+        seen = set()
+
+        def trace(frame, event, arg):
+            if frame.f_code.co_name not in ("census", "census_lines", "table"):
+                return None
+
+            def lines(fr, ev, ar):
+                seen.add(fr.f_lineno)
+                return lines
+            seen.add(frame.f_lineno)
+            return lines
+
+        def census(data, *args):
+            tool.ARGS[:] = args
+            with mock.patch.object(tool, "census_data", lambda: json.loads(json.dumps(data))), \
+                    mock.patch.object(tool, "plugin_facts", lambda: {"answer": "", "installed": "", "plugin": "", "rows": [],
+                                                                     "line": "The plugin is newer: run setup again."}), \
+                    mock.patch.object(tool, "setup_places", lambda: (["/l"], ["/f"])), \
+                    mock.patch.object(tool, "open_folder_lines", lambda: ["A folder is open:", "  chmod g-w /x"]), \
+                    mock.patch.object(tool, "after_uninstall_lines", lambda: ["An uninstall left it: run setup again."]), \
+                    mock.patch.object(tool, "down_why", lambda *a: ("start it", "its place is taken. Next step: end it, then "
+                                                                    "run `tardigrade revive` again.")), \
+                    mock.patch.object(tool, "YOURS", ["A drop-in of yours: run setup."]), \
+                    mock.patch.dict(os.environ, TMUX_TMPDIR="/x"):
+                out, was = io.StringIO(), sys.gettrace()
+                sys.settrace(trace)
+                try:
+                    with contextlib.redirect_stdout(out):
+                        tool.census()
+                finally:
+                    sys.settrace(was)
+                    tool.ARGS[:] = []
+            return out.getvalue()
+
+        from unittest import mock
+        texts = [census(full), census(full, "--save"),
+                 census(dict(full, restore={}, herdr_not_running={"asked": False, "tabs": 1, "running": False, "since": now})),
+                 census({"cannot_tell": "why", "record_not_written": full["record_not_written"]})]
+        with mock.patch.object(tool, "STEP_LINE", [""]), mock.patch.object(tool, "comes_back", lambda: (
+                tool.STEP_LINE.__setitem__(0, "run setup: the line of a step"), "NO (run setup)")[1]):
+            texts.append(census(full))
+        tree = ast.parse(fread(SCRIPT))
+        not_read = []
+        for f in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in ("census", "census_lines")):
+            for n in ast.walk(f):
+                if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and getattr(n.value.func, "id", "") == "print" \
+                        and "json.dumps" not in ast.dump(n) and "attr='dumps'" not in ast.dump(n) \
+                        and not seen & set(range(n.lineno, n.end_lineno + 1)):
+                    not_read.append(n.lineno)
+        self.assertEqual(not_read, [], "prints of the census that this test does not reach")
+        said = "(That holds only once the settings file is mended.)"
+        hint = re.compile(r"reviv|bring|brought|comes? back|come back|\bsetup\b|\brecord\b|trust on|restart now|attaches", re.I)
+        plain = [r"^saved ", r"^Comes back after a reboot: ",
+                 r"^DOWN: on the record, not running now", r"^RUNNING, BUT WILL NOT COME BACK after a reboot",
+                 r"^Helper sessions started by other sessions: 1 \(not brought back after a reboot\)\.$",
+                 r"^Left alone in a skip_cwd_prefix folder: .*not brought back\.$",
+                 r"^Setup also put here: ", r"^COMING BACK: a waiting screen holds its place", r"^Last revive: ",
+                 r"^CANNOT TELL \(1\): .*revive does not start them beside it\.$",
+                 r"^Login differs: .* Its row keeps the recorded one\..*\(That holds",
+                 r"^Session file could not be read: .* Its row on the record is kept as it was; it is not taken as gone\.$",
+                 r"^A RESTORE IS RUNNING: ", r"^Down during the restore: ",
+                 r"^Alpha \(aaaaaaaa\) was started by hand while the restore was bringing back "]
+        n = 0
+        for text in texts:
+            for line in text.splitlines():
+                if not hint.search(line):
+                    self.assertFalse(line.endswith(said), line)
+                elif not any(re.search(p, line) for p in plain):
+                    n += 1
+                    self.assertTrue(line.endswith(said), line)
+        self.assertGreater(n, 30)
+        for text in texts[:1]:      # each hint by its own words, so that a word of it that changes is seen here
+            for words in ("Run `tardigrade revive` to bring them back.", "`tardigrade revive` brings them back.",
+                          "To bring one back: `tardigrade revive --only NAME`", "`tardigrade revive` tries them again.",
+                          "have it answered after a restart: tardigrade trust on", "A restart now brings back the sessions",
+                          "then `tardigrade revive --only NAME` attaches one.", "and a revive starts it that way.",
+                          "run `tardigrade revive` again."):
+                got = [x for x in text.splitlines() if words in x]
+                self.assertTrue(got and all(x.endswith(said) for x in got), words)
+        # and not a word of it where the settings file reads
+        jdump({}, cfgf)
+        tool.read_settings()
+        self.assertNotIn(said, census(full))
+
+    def test_G5_36_setup_says_at_its_end_that_nothing_is_brought_back_and_what_an_older_installed_copy_does(self):
+        self.stand_in_services()
+        self.stand_ins_on_the_default_path()
+        self.start_lane("alpha", "Alpha Lane")
+        cfgf, copyf = self.settings_paths()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        inst = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        good = jload(cfgf)
+        os.remove(copyf)
+        self.plant_settings("comma", good)
+        mend = re.escape(f"1. Mend {cfgf}, so that it reads as JSON, then run this again.") + r"\s*\Z"
+        older = {v: (f"The copy installed on this computer is version {v}: if its boot service is on, a restart runs that "
+                     f"copy, not this version, and it {'starts' if v == '0.1.10.4' else 'may start'} your sessions with the "
+                     "command line it ships with, whatever your settings file holds"
+                     + ("." if v == "0.1.10.4" else " (seen with version 0.1.10.4).")) for v in ("0.1.10.4", "0.1.9")}
+        for cmd in (["setup"], ["setup", "--dry-run"]):
+            with self.subTest(cmd=cmd, installed="this version"):
+                rc, out = self.tg(*cmd)
+                self.assertEqual(rc, 4, out)
+                self.assertRegex(out, r"The file is as you left it\. Until it is mended nothing is brought back, by a "
+                                      r"restart or by a revive\.\n" + mend)
+                self.assertNotIn("The copy installed on this computer", out)
+        text = fread(inst)
+        for v, line in older.items():
+            with open(inst, "w", encoding="utf-8") as f:
+                f.write(re.sub(r'(?m)^VERSION = "[^"]*"', f'VERSION = "{v}"', text).replace("starts_nothing", "x7313"))
+            for cmd in (["setup"], ["setup", "--dry-run"]):
+                with self.subTest(cmd=cmd, installed=v):
+                    rc, out = self.tg(*cmd)
+                    self.assertEqual(rc, 4, out)
+                    self.assertRegex(out, r"Until it is mended this version brings nothing back\. " + re.escape(line) + r"\n" + mend)
+                    self.assertNotIn("by a restart or by a revive", out)
+            with self.subTest(installed=v):
+                self.census_does_not_know(line, f"not known: the installed copy is version {v}, not this version (mend {cfgf}, "
+                                                "then run setup again)")
+                rc, out = self.tg("revive", "--dry-run")      # this version's own revive starts nothing all the same
+                self.assertEqual(rc, 1, out)
+                self.assertIn("revive: started nothing.", out)
+                self.assertEqual(len([x for x in out.splitlines() if line in x]), 1, out)
+        # a file that reads: not a word of it, whatever copy is installed
+        jdump(good, cfgf)
+        self.assertNotIn("The copy installed on this computer", self.tg("census")[1])
+        with open(inst, "w", encoding="utf-8") as f:
+            f.write(text)
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Until it is mended", out)
+
+    def census_does_not_know(self, line, word):
+        """the census and its JSON while the installed copy is not known to start nothing: never a plain no"""
+        out = self.tg("census")[1]
+        self.assertEqual([x for x in out.splitlines() if line in x], ["That is what this version does. " + line], out)
+        self.assertEqual([x[:len("Comes back after a reboot: " + word + "   ")] for x in out.splitlines()
+                          if x.startswith("Comes back after a reboot")], ["Comes back after a reboot: " + word + "   "], out)
+        r = subprocess.run([sys.executable, "-I", SCRIPT, "census", "--json"], capture_output=True, text=True, env=self.env,
+                           timeout=240)
+        d = json.loads(r.stdout)
+        self.assertEqual(d["comes_back"], word)
+        self.assertIn("That is what this version does. " + line, d["settings_said"])
+
+    def test_G5_36_a_setup_that_goes_on_says_at_its_end_too_that_nothing_is_brought_back_until_the_file_is_mended(self):
+        """a command line of the wrong kind leaves the file readable, so setup goes on: its last words said that the
+        sessions come back by themselves, under a first line that says nothing will be brought back"""
+        self.stand_in_services()
+        self.stand_ins_on_the_default_path()
+        self.start_lane("alpha", "Alpha Lane")
+        cfgf, copyf = self.settings_paths()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        good, plain = jload(cfgf), "Windstorm Tardigrade is set up. After a restart, your sessions come back by themselves.\n"
+        self.assertIn(plain, out)
+        for k in ("claude_command", "account_command", "start_command", "server_command", "on_done"):
+            with self.subTest(key=k):
+                jdump(dict(good, **{k: 7313}), cfgf)
+                rc, out = self.tg("setup")
+                self.assertEqual(rc, 0, out)
+                self.assertIn(f"Windstorm Tardigrade is set up. Until {cfgf} is mended, so that {k} holds a text, nothing is brought "
+                              "back, by a restart or by a revive. Once it is, your sessions come back by themselves after a restart:\n", out)
+                self.assertNotIn("is set up. After a restart", out)
+                self.assertNotIn("7313", out)
+        with self.subTest(keys="two"):
+            jdump(dict(good, claude_command=7313, on_done=["7313"]), cfgf)
+            out = self.tg("setup")[1]
+            self.assertIn("so that claude_command holds a text and on_done holds a text, nothing is brought back", out)
+        jdump(good, cfgf)
+        rc, out = self.tg("setup")
+        self.assertIn(plain, out)
+        # and uninstall's line on the record, which a setup after it keeps: the same condition, in each of the states
+        for how, said in (("comma", True), ("wrong kind", True), ("leave-out", True), ("reads", False)):
+            with self.subTest(uninstall=how):
+                jdump(good, cfgf)
+                self.assertEqual(self.tg("setup")[0], 0)
+                if how == "comma":
+                    self.plant_settings("comma", good)
+                else:
+                    jdump(dict(good, **{"wrong kind": {"claude_command": 7313}, "leave-out": {"wake_skip": 7313}, "reads": {}}[how]), cfgf)
+                if how == "leave-out":
+                    os.remove(copyf)
+                rc, out = self.tg("uninstall")
+                self.assertEqual(rc, 0, out)
+                line = [x for x in out.splitlines() if x.startswith("  your record: ")]
+                self.assertEqual(len(line), 1, out)
+                self.assertEqual(line[0].endswith("brought back after the next restart. (That holds only once the settings file is "
+                                                  "mended.)"), said, line[0])
+
+    def test_G5_36_an_installed_copy_that_could_not_be_read_is_neither_this_version_nor_an_older_one(self):
+        self.stand_in_services()
+        self.stand_ins_on_the_default_path()
+        self.start_lane("alpha", "Alpha Lane")
+        cfgf, copyf = self.settings_paths()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        inst = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        good, text = jload(cfgf), fread(inst)
+        os.remove(copyf)
+        self.plant_settings("comma", good)
+        head = text[:text.index("VERSION = ")]
+        for how in ("no right to read it", "0 bytes", "cut short before its version", "a folder", "a pipe"):
+            with self.subTest(how=how):
+                if how == "no right to read it":
+                    os.chmod(inst, 0)
+                else:
+                    os.remove(inst)
+                    if how == "a folder":
+                        os.mkdir(inst)
+                    elif how == "a pipe":
+                        os.mkfifo(inst)
+                    else:
+                        with open(inst, "w", encoding="utf-8") as f:
+                            f.write("" if how == "0 bytes" else head)
+                why = {"no right to read it": "Permission denied", "a folder": "it is not a file", "a pipe": "it is not a file"}.get(
+                    how, "it does not say which version it is")
+                self.census_does_not_know(f"The copy installed on this computer, {inst}, could not be read: {why}.",
+                                          f"not known: the installed copy could not be read (mend {cfgf}, then run setup again)")
+                for cmd in (["census"], ["setup"], ["setup", "--dry-run"], ["revive", "--dry-run"]):
+                    rc, out = self.tg(*cmd)
+                    self.assertNotIn("installed on this computer is version", out, cmd)
+                    self.assertNotIn("installed copy is version", out, cmd)
+                    self.assertNotIn("a restart runs that copy", out, cmd)
+                    self.assertNotIn("by a restart or by a revive", out, cmd)
+                    self.assertNotIn("Comes back after a reboot: NO", out, cmd)
+                    self.assertNotIn("Traceback", out, cmd)
+                os.rmdir(inst) if how == "a folder" else os.remove(inst)
+                with open(inst, "w", encoding="utf-8") as f:
+                    f.write(text)
+        os.remove(inst)                                       # none at all: no restart runs one, and the plain no is true
+        out = self.tg("census")[1]
+        self.assertIn("Comes back after a reboot: NO: the settings file has to be mended first", out)
+        self.assertNotIn("The copy installed on this computer", out)
+
+    def test_G5_36_the_copy_is_written_only_by_a_command_that_acts_and_goes_at_an_uninstall(self):
+        self.stand_in_services()
+        cfgf, copyf = self.settings_paths()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(os.path.isfile(copyf), "no copy of the settings is kept after a setup")
+        self.assertEqual(jload(copyf)["settings"], jload(cfgf), out)
+        was = fread(copyf)
+        self.cfg({"down_keep_days": 9})
+        for cmd in (["census"], ["report"], ["revive", "--dry-run"], ["setup", "--dry-run"], ["trust"]):
+            self.tg(*cmd)
+            self.assertEqual(fread(copyf), was, cmd)
+        self.tg("record")
+        self.assertEqual(jload(copyf)["settings"], jload(cfgf))
+        rc, out = self.tg("uninstall")
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(os.path.exists(copyf), out)
+        self.assertIn("  " + copyf, out[out.index("Removed:"):out.index("Kept")])
+
+    def test_G5_36_the_copy_is_a_kept_file_too_set_aside_whole_once_in_an_hour_and_said(self):
+        self.stand_in_services()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        cfgf, copyf = self.settings_paths()
+        good = jload(cfgf)
+        whole = json.dumps({"date": "2026-01-01 00:00 +0000", "settings": good, "lines": []})
+        kinds = {"not there": None, "0 bytes": "", "cut short": whole[:len(whole) // 2], "not the format": "[1]\n",
+                 "a wrong kind": json.dumps({"date": "2026-01-01 00:00 +0000", "settings": {"wake": ["COPY-VALUE-5521"]}, "lines": []}),
+                 "no names": json.dumps({"date": "2026-01-01 00:00 +0000", "settings": good})}
+        if os.geteuid():
+            kinds["cannot be opened"] = whole
+        for kind, text in kinds.items():
+            with self.subTest(kind=kind):
+                for x in glob.glob(copyf + "*"):
+                    os.remove(x)
+                if text is not None:
+                    with open(copyf, "w") as f:
+                        f.write(text)
+                    os.chmod(copyf, 0o000 if kind == "cannot be opened" else 0o600)
+                self.plant_settings("comma", good)
+                for cmd in (["census"], ["record", "--force"], ["revive", "--dry-run"], ["trust", "on"], ["setup"]):
+                    rc, out = self.tg(*cmd)
+                    self.assertIn(f"There is no copy of settings read before ({copyf} "
+                                  + ("is not there" if text is None else "could not be read: "), out.splitlines()[0], cmd)
+                    self.assertNotIn("Traceback", out)
+                    self.assertNotIn("COPY-VALUE-5521", out)
+                    self.assertEqual(glob.glob(copyf + ".unread-*"), [], cmd)
+                    if text is not None:
+                        self.assertEqual(self.raw(copyf), text.encode(), cmd)
+                jdump(good, cfgf)
+                for cmd in (["census"], ["revive", "--dry-run"]):
+                    rc, out = self.tg(*cmd)
+                    self.assertEqual(f"Tardigrade's own copy of your settings, {copyf}, could not be read: "
+                                     in out.splitlines()[0], text is not None, cmd)
+                    self.assertEqual(glob.glob(copyf + ".unread-*"), [], cmd)
+                rc, out = self.tg("record", "--force")
+                self.assertTrue(os.path.isfile(copyf), out)
+                self.assertEqual(jload(copyf)["settings"], good, out)
+                aside = glob.glob(copyf + ".unread-*")
+                self.assertEqual(len(aside), 0 if text is None else 1, out)
+                if text is not None:
+                    self.assertEqual(self.raw(aside[0]), text.encode())
+                    self.assertIn(f"{copyf} could not be read: set aside whole as {aside[0]}", out)
+                    with open(copyf, "w") as f:
+                        f.write("")
+                    rc, out = self.tg("record", "--force")
+                    self.assertIn("one was set aside within the last hour (" + os.path.basename(aside[0]), out)
+                    self.assertEqual(self.raw(copyf), b"")
+                    self.assertEqual(glob.glob(copyf + ".unread-*"), aside)
+
+    def test_G5_36_a_slip_in_a_setting_of_what_to_leave_alone_never_widens_what_the_tool_acts_on(self):
+        self.stand_in_services()
+        a = self.start_lane("alpha", "Alpha Lane")
+        agents = self.agent_in_a_folder_left_alone()
+        cfgf, copyf = self.settings_paths()
+        base = jload(cfgf)
+        table = os.path.join(os.path.dirname(cfgf), "lanes.json")
+        jdump(dict(base, skip_cwd_prefix=[agents]), cfgf)
+        rc, out = self.tg("record", "--force")
+        self.assertEqual([r["name"] for r in self.table()["lanes"]], ["Alpha Lane"], out)
+        good = self.table()
+        kept = fread(copyf) if os.path.exists(copyf) else ""
+        # an entry that is no text is named by its place and left out; the entries that read stay in force
+        for value in ([agents, 7313], [7313, agents], [["WRONG-VALUE-7313"], agents, None]):
+            with self.subTest(entries=len(value)):
+                jdump(dict(base, skip_cwd_prefix=value), cfgf)
+                rc, out = self.tg("record", "--force")
+                self.assertEqual([r["name"] for r in self.table()["lanes"]], ["Alpha Lane"], out)
+                for n, x in enumerate(value, 1):
+                    self.assertEqual(f"The setting skip_cwd_prefix in {cfgf}: entry {n} of its list is not a text, so that "
+                                     "entry is left out; the entries that read stay in force." in out, x != agents, out)
+                self.assertNotIn("7313", out)
+        # a value that is no list: the value from before stays; with none, what to leave alone is not known
+        for copy in ("holds the key", "does not hold it", "is not there"):
+            for key, value in (("skip_cwd_prefix", agents), ("skip_cwd_prefix", {agents: True}), ("skip_cwd_prefix", 7313),
+                               ("skip_cwd_prefix", None), ("skip_cwd_prefix", [7313]), ("skip_cwd_prefix", [[agents], None]),
+                               ("loose_skip", ["("]), ("skip_tmux_sockets", None), ("loose_skip", 7313),
+                               ("wake_skip", False)):
+                if copy == "holds the key" and key != "skip_cwd_prefix":
+                    continue
+                with self.subTest(copy=copy, key=key, value=type(value).__name__):
+                    jdump(good, table)
+                    if copy == "is not there":
+                        if os.path.exists(copyf):
+                            os.remove(copyf)
+                    else:
+                        with open(copyf, "w") as f:
+                            f.write(kept if copy == "holds the key" else
+                                    json.dumps({"date": "2026-01-01 00:00 +0000", "settings": base, "lines": []}))
+                    jdump(dict(base, **{key: value}), cfgf)
+                    left = self.raw(cfgf)
+                    rc, out = self.tg("record", "--force")
+                    self.assertEqual([r["name"] for r in self.table()["lanes"]], ["Alpha Lane"], out)
+                    rc, out = self.tg("revive", "--dry-run", "--all")
+                    self.assertNotIn("Agent One", out)
+                    if copy == "holds the key":
+                        self.assertIn(f"The setting {key} in {cfgf} does not hold a list of texts, so it is left out: it "
+                                      "stays at the value last read whole.", out)
+                        continue
+                    for cmd in (["census"], ["record", "--force"], ["revive", "--dry-run"], ["revive", "--boot"],
+                                ["setup", "--dry-run"], ["setup"], ["trust", "on"], ["trust", "off"]):
+                        rc, out = self.tg(*cmd)
+                        self.assertEqual(self.raw(cfgf), left, (cmd, out))
+                        self.assertEqual(self.table(), good, (cmd, out))
+                        self.assertIn(f"Your settings file {cfgf} could not be read whole: the setting {key} in it does "
+                                      "not hold a list of ", out.splitlines()[0], cmd)
+                        self.assertNotIn("Traceback", out)
+                        self.assertNotIn("7313", out)
+                        if cmd[0] in ("setup", "trust"):
+                            self.assertEqual(rc, 4, out)
+                            self.assertIn(f"1. Mend {cfgf}, so that {key} holds a list of ", out)
+        # a list written empty is an empty list: nothing is left alone, and no word is said of it
+        jdump(dict(base, skip_cwd_prefix=[]), cfgf)
+        rc, out = self.tg("record", "--force")
+        self.assertEqual(sorted(r["name"] for r in self.table()["lanes"]), ["Agent One", "Alpha Lane"], out)
+        self.assertNotIn("skip_cwd_prefix", out)
+        # and what is typed: "wake" of the wrong kind with no value from before is the one that does least
+        jdump(dict(base, skip_cwd_prefix=[agents]), cfgf)
+        self.tg("record", "--force")
+        self.reboot()
+        if os.path.exists(copyf):
+            os.remove(copyf)
+        jdump(dict(base, skip_cwd_prefix=[agents], wake=["idle"], tsv_path=os.path.join(self.tmp, "t.tsv"), tsv_socket=[1]), cfgf)
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        self.wait_launches(n + 1)
+        self.assertEqual([x["sid"] for x in self.launches()[n:]], [a], out)
+        self.assertEqual(self.typed(), [], out)
+        self.tg("record", "--force")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "t.tsv")))
+        self.assertIn(f"The setting wake in {cfgf} does not hold a text, so it is left out: it has no value from before, so "
+                      "no wake note is typed but to the names in wake_names.", out)
+        self.assertIn("so no table is written.", out)
+
+    def test_G5_36_a_value_of_the_wrong_kind_is_named_left_out_and_ends_no_command(self):
+        self.stand_in_services()
+        tool = self.load_tool()
+        self.start_lane("alpha", "Alpha Lane")
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        cfgf, copyf = self.settings_paths()
+        good = jload(cfgf)
+        mark = "WRONG-VALUE-7313"
+        wrong = {k: ([mark] if isinstance(v, str) or v is None else mark) for k, v in tool.CFG.items()}
+        self.assertGreater(len(wrong), 40)
+        leaves = ("skip_cwd_prefix", "skip_tmux_sockets", "loose_skip", "wake_skip")
+        want = lambda v: ("true or false" if isinstance(v, bool) else "a number from 0 to 1000000000" if isinstance(v, (int, float))
+                          else "a text" if isinstance(v, str) or v is None else "a list of ")
+        for k in sorted(wrong):
+            with self.subTest(key=k):
+                jdump(dict(good, **{k: wrong[k]}), cfgf)
+                for cmd in (["census"], ["record", "--force"], ["revive", "--dry-run", "--all"]):
+                    rc, out = self.tg(*cmd)
+                    self.assertNotIn("Traceback", out, cmd)
+                    self.assertNotIn(mark, out, cmd)
+                    self.assertIn(f"The setting {k} in {cfgf} does not hold {want(tool.CFG[k])}" if k not in leaves + self.LINES else
+                                  f"the setting {k} in it does not hold {want(tool.CFG[k])}" if k in leaves else
+                                  f"Nothing will be brought back until {cfgf} is mended: {k} in it does not hold a text", out, cmd)
+                    self.assertIn("Alpha Lane", out, cmd) if cmd[0] != "record" else None
+        # every key at once, and every command; then the values that are of the kind and cannot be used
+        for bad in (wrong, {"stagger_s": -5, "settle_s": 1e300, "wake_names": ["("], "loose_skip": ["["], "shell": "a\0b",
+                            "path": "\0", "boot_window_min": True, "carry_env": [1], "down_keep_days": float("nan")}):
+            with self.subTest(many=len(bad)):
+                jdump(dict(good, **bad), cfgf)
+                text = fread(cfgf)
+                for cmd in (["census"], ["report"], ["record", "--force"], ["revive", "--dry-run", "--all"], ["trust"],
+                            ["revive", "--boot"], ["open"], ["setup", "--dry-run"]):
+                    rc, out = self.tg(*cmd)
+                    self.assertNotIn("Traceback", out, cmd)
+                    self.assertNotIn(mark, out, cmd)
+                    for k in bad:
+                        self.assertRegex(out, rf"is mended: (\w+ and )*{k}( and \w+)* in it does not hold a text" if k in self.LINES
+                                         else f"he setting {k} in ", cmd)
+                self.assertEqual(fread(cfgf), text)
+        self.assertNotIn(mark, fread(self.state("tardigrade.log")))
+        self.assertNotIn(mark, fread(copyf) if os.path.exists(copyf) else "")
+        # the one key keeps its value as last read whole; every other is taken from the file
+        jdump(dict(good, down_keep_days=9), cfgf)
+        self.tg("record", "--force")
+        jdump(dict(good, down_keep_days=mark, lost_keep_h=3), cfgf)
+        rc, out = self.tg("record", "--force")
+        self.assertIn(f"The setting down_keep_days in {cfgf} does not hold a number from 0 to 1000000000, so it is left out: it stays "
+                      "at the value last read whole.", out)
+        self.assertTrue(os.path.isfile(copyf), out)
+        kept = jload(copyf)["settings"]
+        self.assertEqual((kept["down_keep_days"], kept["lost_keep_h"]), (9, 3))
+
+    # ----- G5.36: a command line of the person's own is in no file of the tool's, and null means "not set" -----
+    LINES = ("claude_command", "account_command", "start_command", "server_command", "on_done")
+    LEAVES_AND_LEAST = ("skip_cwd_prefix", "skip_tmux_sockets", "loose_skip", "wake_skip", "wake", "tsv_socket")
+
+    def holders(self, secret):
+        """every file of this home that holds the secret, but the person's own settings file"""
+        out = []
+        for d, _, files in os.walk(self.home):
+            for n in files:
+                f = os.path.join(d, n)
+                if os.path.islink(f) or not os.path.isfile(f):
+                    continue
+                if secret.encode() in self.raw(f):
+                    out.append(os.path.relpath(f, self.home))
+        return sorted(x for x in out if x != os.path.join(".config", "windstorm-tardigrade", "config.json"))
+
+    def test_G5_36_a_command_line_of_the_persons_own_is_in_no_file_of_the_tools(self):
+        """the copy of the settings held the whole file, so a VAR=value word of a start line got a second home"""
+        self.stand_in_services()
+        self.start_lane("alpha", "Alpha Lane")
+        self.stand_ins_on_the_default_path()
+        cfgf, copyf = self.settings_paths()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        base = jload(cfgf)
+        for k in self.LINES + ("claude_comand", "herdr_tabs"):        # a key the tool does not know; a key of another kind
+            secret = f"tok-MADE-UP-{uuid.uuid4().hex}"
+            with self.subTest(key=k):
+                said = ""
+                for x in glob.glob(copyf + "*"):
+                    os.remove(x)
+                jdump(dict(base, down_keep_days=9, **{k: f"TOKEN={secret} nowhere-program"}), cfgf)
+                for cmd in (["record", "--force"], ["census"], ["census", "--json"], ["report"], ["revive", "--dry-run"]):
+                    said += self.tg(*cmd)[1]
+                self.assertEqual(self.holders(secret), [], "after a whole read")
+                self.assertEqual(jload(copyf)["settings"].get("down_keep_days"), 9, "the copy holds the other settings")
+                self.assertEqual(jload(copyf).get("lines"), [k] if k in self.LINES else [], "the names, never a value")
+                text = fread(copyf)                              # the copy is cut short: set aside, and written anew
+                with open(copyf, "w") as f:
+                    f.write(text[:-20])
+                said += self.tg("record", "--force")[1]
+                self.assertEqual(len(glob.glob(copyf + ".unread-*")), 1)
+                self.assertEqual(self.holders(secret), [], "after a set-aside")
+                with open(cfgf, "w") as f:                       # the file cannot be read: the copy is what is left
+                    f.write(json.dumps(dict(base, **{k: f"TOKEN={secret} nowhere-program"}))[:-1] + ",}\n")
+                for cmd in (["census"], ["record", "--force"], ["revive", "--dry-run", "--all"], ["revive"], ["report"],
+                            ["setup"], ["trust", "on"], ["uninstall"]):
+                    said += self.tg(*cmd)[1]
+                self.assertEqual(self.holders(secret), [], "while the file cannot be read, and after an uninstall")
+                for value in ([f"TOKEN={secret}"], {"a": secret}):       # a value of no kind a setting has
+                    jdump(dict(base, **{k: value}), cfgf)
+                    for cmd in (["record", "--force"], ["census"], ["revive", "--dry-run", "--all"], ["revive"]):
+                        said += self.tg(*cmd)[1]
+                self.assertEqual(self.holders(secret), [], "a value of the wrong kind")
+                self.assertNotIn(secret, said)
+                jdump(base, cfgf)
+                self.assertEqual(self.tg("setup")[0], 0)
+
+    def starts_nothing(self, cfgf, why):
+        """what every command says and does while a command line of the person's own is not known"""
+        line = f"Nothing will be brought back until {cfgf} is mended: {why}"
+        for cmd in (["census"], ["revive", "--dry-run"], ["revive", "--dry-run", "--all"], ["revive"], ["record"],
+                    ["revive", "--boot"]):
+            n = len(self.launches())
+            rc, out = self.tg(*cmd, **({"TARDIGRADE_FAKE_UPTIME_S": 60} if "--boot" in cmd else {}))
+            with self.subTest(cmd=" ".join(cmd)):
+                mine = [x for x in out.splitlines() if line in x]
+                self.assertEqual(len(mine), 1, out)
+                self.assertTrue(mine[0].endswith("Next step: mend that file, then run tardigrade revive."), mine)
+                self.assertNotIn("Traceback", out)
+                self.assertEqual(len(self.launches()), n, out)
+                if cmd[0] == "revive":
+                    self.assertEqual(rc, 1, out)
+                    self.assertNotIn("start Alpha Lane", out)
+                    self.assertIn("revive: started nothing. On the record: Alpha Lane.", out)
+                if cmd[0] == "census":
+                    self.assertIn("Comes back after a reboot: NO: the settings file has to be mended first", out)
+                    for x in out.splitlines():
+                        if "tardigrade revive" in x and line not in x:
+                            self.assertTrue(x.endswith("(That holds only once the settings file is mended.)"), x)
+        self.assertEqual([r["name"] for r in self.table()["lanes"]], ["Alpha Lane"])
+        self.assertEqual(glob.glob(self.state("revived-*")), [], "a run that started nothing is not this boot's revive")
+        self.assertIn("it started nothing", self.tg("report")[1])
+
+    def test_G5_36_while_a_command_line_of_the_persons_own_is_not_known_nothing_is_started_and_it_is_said_before(self):
+        self.stand_in_services()
+        a = self.start_lane("alpha", "Alpha Lane")
+        self.stand_ins_on_the_default_path()
+        cfgf, copyf = self.settings_paths()
+        base = dict(jload(cfgf), auto_revive=True, wake="idle")
+        jdump(base, cfgf)
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        self.reboot()
+        for k in self.LINES:
+            with self.subTest(key=k, how="the file cannot be read"):
+                jdump(dict(base, **{k: "my-own-line 7313"}), cfgf)
+                self.tg("record", "--force")                  # reads the file whole, and the copy keeps the name
+                self.plant_settings("comma", dict(base, **{k: "my-own-line 7313"}))
+                self.starts_nothing(cfgf, f"it could not be read, and when it was last read {k} held a command line of "
+                                          "your own, which Tardigrade keeps no copy of.")
+            for value in (7313, ["my-own-line 7313"], {"my-own-line": 7313}, True):
+                with self.subTest(key=k, value=type(value).__name__):
+                    jdump(dict(base, **{k: value}), cfgf)
+                    self.starts_nothing(cfgf, f"{k} in it does not hold a text, so your own command line is not known.")
+                    out = self.tg("census")[1]
+                    self.assertNotIn("7313", out)
+            with self.subTest(key=k, how="a wrong kind, and then the file cannot be read"):
+                self.plant_settings("comma", base)
+                self.starts_nothing(cfgf, f"it could not be read, and when it was last read {k} held a command line of "
+                                          "your own, which Tardigrade keeps no copy of.")
+            for how in ("not there", "null", "empty"):
+                with self.subTest(key=k, how=how):
+                    jdump({x: v for x, v in dict(base, **{k: None if how == "null" else ""}).items()
+                           if x != k or how != "not there"}, cfgf)
+                    for read in (True, False):                # read whole; then not at all, with the copy saying none was set
+                        if not read:
+                            self.tg("record", "--force")
+                            self.plant_settings("comma", base)
+                        out = self.tg("revive", "--dry-run")[1]
+                        self.assertNotIn("Nothing will be brought back", out)
+                        self.assertNotIn("my-own-line", out)
+                        self.assertRegex(out, rf"tmux default:alpha   claude .*--resume {a}")
+                        self.assertNotIn(f"The setting {k} in", out)
+        self.assertNotIn("7313", fread(self.state("tardigrade.log")))
+        n = len(self.launches())                              # none was set: the starts go on, the file unread
+        rc, out = self.tg("revive")
+        self.wait_launches(n + 1)
+        self.assertEqual([x["sid"] for x in self.launches()[n:]], [a], out)
+
+    def test_G5_36_a_key_set_to_null_is_not_set(self):
+        """null took a key back before; as a value of the wrong kind it brought back the value the person was taking back"""
+        self.stand_in_services()
+        tool = self.load_tool()
+        self.start_lane("alpha", "Alpha Lane")
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        cfgf, copyf = self.settings_paths()
+        good = jload(cfgf)
+        other = {bool: lambda v: not v, int: lambda v: v + 1, float: lambda v: v + 1, list: lambda v: ["x7313"]}
+        text = os.path.join(self.home, "x7313")      # a key that is a path makes a file of it: in the scratch home
+        for k, v in sorted(dict(tool.CFG, trust_wait_min=1).items()):
+            if k in ("auto_revive", "path", "tmux", "shell", "tmux_tmpdir", "service_python", "service_script", "python"):
+                continue                # what the suite itself stands on
+            with self.subTest(key=k):
+                jdump(dict(good, **{k: other.get(type(v), lambda v: text)(v)}), cfgf)
+                self.tg("record", "--force")
+                jdump(dict(good, **{k: None}), cfgf)
+                for cmd in (["census"], ["record", "--force"], ["revive", "--dry-run", "--all"]):
+                    rc, out = self.tg(*cmd)
+                    self.assertNotIn("Traceback", out)
+                    self.assertEqual(f"The setting {k} in {cfgf} does not hold " in out, k in self.LEAVES_AND_LEAST, out)
+                    self.assertNotIn("Nothing will be brought back", out)
+                if k in self.LEAVES_AND_LEAST:
+                    self.assertEqual(jload(copyf)["settings"].get(k), other.get(type(v), lambda v: text)(v), "as it was")
+                else:
+                    self.assertNotIn(k, jload(copyf)["settings"], "not set")
+
+    # The one sentence the test below leaves out, whole and compared equal: it says that null does NOT take these back,
+    # so it is no step. Held true by test_G5_36_null_in_a_setting_that_the_readme_says_it_does_not_take_back_...
+    NULL_IS_NO_STEP = "A key set to `null` is not set: the tool's own value is used (in the four settings of what to leave alone, and in `wake` and `tsv_socket`, `null` is a value of the wrong kind)."
+
+    def test_G5_36_null_in_a_setting_that_the_readme_says_it_does_not_take_back_is_named_and_never_taken_as_not_set(self):
+        self.stand_in_services()
+        self.start_lane("alpha", "Alpha Lane")
+        cfgf, copyf = self.settings_paths()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        good = {k: v for k, v in jload(cfgf).items() if k not in self.LEAVES_AND_LEAST}
+        kinds = dict({k: "a text" for k in ("wake", "tsv_socket")}, skip_cwd_prefix="a list of texts",
+                     skip_tmux_sockets="a list of texts", loose_skip="a list of patterns", wake_skip="a list of patterns")
+        before = {"wake": "idle", "tsv_socket": "secret-value-7313", "skip_cwd_prefix": ["/secret-value-7313"],
+                  "skip_tmux_sockets": ["secret-value-7313"], "loose_skip": ["secret-value-7313"],
+                  "wake_skip": ["secret-value-7313"]}
+        self.assertEqual(sorted(kinds), sorted(self.LEAVES_AND_LEAST))
+        for k, kind in sorted(kinds.items()):
+            for had in (True, False):
+                with self.subTest(key=k, value_before=had):
+                    if os.path.exists(copyf):
+                        os.remove(copyf)
+                    if had:
+                        jdump(dict(good, **{k: before[k]}), cfgf)
+                        self.tg("record", "--force")
+                    jdump(dict(good, **{k: None}), cfgf)
+                    rc, out = self.tg("record", "--force")
+                    said = [x for x in out.splitlines() if f"setting {k} in " in x]
+                    self.assertTrue(said and all(f"does not hold {kind}" in x for x in said), out)
+                    self.assertNotRegex(" ".join(said), r"7313|None|\bnull\b")
+                    if had:             # the value from before stays in use: it is not set back to the shipped one
+                        self.assertIn("stays at the value last read whole", " ".join(said))
+                        self.assertEqual(jload(copyf)["settings"].get(k), before[k], out)
+                    elif k in ("wake", "tsv_socket"):           # does the least, and not what the shipped value does
+                        self.assertIn("it has no value from before, so " + ("no wake note is typed" if k == "wake" else
+                                                                            "no table is written"), " ".join(said))
+                        self.assertNotIn(k, jload(copyf)["settings"], out)
+                    else:               # not the shipped empty list, which leaves nothing alone: record writes nothing
+                        self.assertIn("could not be read whole", " ".join(said))
+                        self.assertIn("record: skipped (what the settings file wants left alone could not be read", out)
+                    for cmd in (["census"], ["revive", "--dry-run", "--all"]):
+                        rc, out = self.tg(*cmd)
+                        self.assertNotIn("Traceback", out, cmd)
+                        self.assertIn(f"setting {k} in ", out, cmd)
+
+    # Every place the pattern of the test below finds, text by text, whole and compared equal, with how many times it is
+    # found: an entry that is found less often, or not at all, is red too. The first two are one step, which that test takes
+    # both ways; being on this list is no pass for a step. No entry is ever a step of LEAVES_AND_LEAST.
+    KNOWN_HITS = {("the tool", "rrect `python` in {} or take it out, then run setup again."): 1,
+                  ("the tool", "or take it out, then run setup again."): 1,     # the same, its second piece
+                  ("the tool", "null"): 1, ("the tool", "unset {}"): 1,         # JSON's word; the shell line that clears names
+                  ("the tool", " Esc in that session to drop it)"): 2}          # Claude Code's own queued prompt, and its piece
+
+    def test_G5_36_every_step_that_takes_a_key_back_is_true(self):
+        """every step the tool prints, and every line of the README and the skill text, that tells a person to set a key
+        to null or to take one out: found, and taken. A new one fails here until it is taken too. A pattern finds only
+        the verbs it knows."""
+        import ast
+        tool = self.load_tool()
+        texts = {"README.md": fread(os.path.join(ROOT, "README.md")),
+                 "SKILL.md": fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md"))}
+        docs = set()
+        tree = ast.parse(fread(SCRIPT))
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and ast.get_docstring(n) is not None:
+                docs.add(id(n.body[0].value))
+        told = [
+            "".join(x.value if isinstance(x, ast.Constant) else "{}" for x in n.values) if isinstance(n, ast.JoinedStr) else n.value
+            for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) or isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and id(n) not in docs]
+        texts["the tool"] = "\n".join(told)
+        back = re.compile(r"\bnull\b|\btak(?:e|ing) (?:it|them|that|this|the \w+|[`{}\w]+) out\b|\btak(?:e|ing) out\b"
+                          r"|\b(?:remove|delete|drop|clear|unset|empty) (?:it|the (?:key|setting|line)|that (?:key|setting|line)|`[a-z_{}]+`|\{\}|(?:" + "|".join(tool.CFG) + r")\b)"
+                          r"|\bcomment (?:it|them|that|the \w+) out\b|\bset (?:it|[`{}\w]+) back\b", re.I)
+        keys = set(tool.CFG)
+        found = set()
+        for where, text in texts.items():
+            flat = " ".join(text.split())
+            if where == "README.md":
+                self.assertEqual(flat.count(self.NULL_IS_NO_STEP), 1, "the sentence is cut, moved, reworded or there twice: "
+                                                                      "read it again")
+                flat = flat.replace(self.NULL_IS_NO_STEP, "")
+            for m in back.finditer(flat):
+                near = flat[max(0, m.start() - 200):m.end() + 60]
+                found |= {(where, k) for k in keys if re.search(rf"`{k}`|\b{k}\b in \S*config\.json", near)}
+        self.assertEqual(found, {("the tool", "python")}, "a step that takes a key back and that this test does not take")
+        self.assertFalse({k for _, k in found} & set(self.LEAVES_AND_LEAST))
+        # and whether or not a key is named beside it (it may stand in a variable): every place the pattern finds, text
+        # by text, is one of these, word for word; the pieces of one f-string count too
+        hits = {}
+        for where, text in [(w, t) for w, t in texts.items() if w != "the tool"] + [("the tool", t) for t in told]:
+            flat = " ".join(text.split()).replace("2>/dev/null", "")
+            flat = flat.replace(self.NULL_IS_NO_STEP, "") if where == "README.md" else flat
+            for m in back.finditer(flat):
+                at = (where, flat[max(0, m.start() - 24):m.end() + 24])
+                hits[at] = hits.get(at, 0) + 1
+        self.assertEqual(set(hits.items()), set(self.KNOWN_HITS.items()),   # as sets: the message names each that differs
+                         "a place that the pattern finds and that this test does not know: read it, and "
+                         "take the step if it is one (or a known one that is gone, or there more often)")
+        # the one there is: "correct `python` in config.json or take it out, then run setup again"
+        self.stand_in_services()
+        cfgf, _ = self.settings_paths()
+        good = jload(cfgf)
+        for how in ("taken out", "null"):
+            with self.subTest(how=how):
+                jdump(dict(good, python="/nowhere/python3"), cfgf)
+                self.tg("record", "--force")                  # as the timer does: the settings are read whole, and kept
+                rc, out = self.tg("setup")
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"Next step: correct `python` in {cfgf} or take it out, then run setup again.", out)
+                jdump(dict(good, **({} if how == "taken out" else {"python": None})), cfgf)
+                rc, out = self.tg("setup")
+                self.assertEqual(rc, 0, out)
+                self.assertNotIn("/nowhere/python3", out)
+                self.assertEqual(self.tg("uninstall")[0], 0)
 
 
 class Windows(Base):

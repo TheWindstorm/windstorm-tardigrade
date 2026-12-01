@@ -162,6 +162,8 @@ CFG = {
     "on_done": "",            # a command run when a restore ends, with the counts: {started} {loaded} {not_loaded} {down} {failed}
 }
 
+CFG_SHIPPED = dict(CFG)     # what the tool ships with: the kind each key wants (G5.36)
+
 WAKE_NOTE = (
     "Windstorm Tardigrade: this machine restarted and your session was brought back at {when}. "
     "Your conversation is intact. Anything you had running in the background is gone: timers, "
@@ -261,14 +263,319 @@ def run_err(argv, timeout=30, env=None):
 PATH_SET = [False]      # the path setting was given: then it is used exactly as written
 
 
-def load_cfg():
+# ---------- the settings file (G5.36, T143) ----------
+CFG_FILE = os.path.join(CFG_DIR, "config.json")
+CFG_COPY = os.path.join(STATE, "settings-last-read.json")   # the settings as last read whole; the tool's own, mode 600
+CFG_KINDS = {bool: "true or false", int: "a number from 0 to 1000000000", str: "a text", list: "a list of texts"}
+CFG_PATTERNS = ("wake_names", "wake_skip", "loose_skip")     # lists whose texts are patterns
+CFG_LEAVES = ("skip_cwd_prefix", "skip_tmux_sockets", "loose_skip", "wake_skip")     # what the tool is to leave alone
+# two texts whose shipped value does more than most written ones: with no value from before, the one that does least
+CFG_LEAST = {"wake": ("wake", "idle", "no wake note is typed but to the names in wake_names"),
+             "tsv_socket": ("tsv_path", "", "no table is written")}
+# a command line of the person's own: it can hold a key or a token, so the copy keeps only the names of those that held
+# text; and where one of them is not known, nothing is started (never the shipped line in place of the person's)
+CFG_LINES = ("claude_command", "account_command", "start_command", "server_command", "on_done")
+CFG_MOST = 1000000000       # no wait, count or keep time is longer: past it time's own functions raise
+CFG_READ = {"state": "not there", "why": "", "copy": "", "date": "", "wrong": {}, "good": None, "held": [],
+            "raw": None, "lines": []}       # lines: the command lines that are not known
+
+
+def kind_wanted(key):
+    """the kind a setting wants, from the value the tool ships with: (kind, may it be null)"""
+    v = CFG_SHIPPED[key]
+    if v is None:
+        return str, True
+    return (bool if isinstance(v, bool) else int if isinstance(v, (int, float)) else type(v)), False
+
+
+def kind_ok(key, v):
+    k, null = kind_wanted(key)
+    if v is None:
+        return null
+    if k is bool:
+        return isinstance(v, bool)
+    if k is int:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= CFG_MOST
+    if k is list:
+        return isinstance(v, list) and all(entry_ok(key, x) for x in v)
+    return isinstance(v, str) and "\0" not in v
+
+
+def entry_ok(key, x):
+    """one entry of a list setting: a text, and a pattern where the setting's texts are patterns"""
+    if not isinstance(x, str) or "\0" in x:
+        return False
     try:
-        with open(os.path.join(CFG_DIR, "config.json"), encoding="utf-8") as f:
-            d = json.load(f)
-        if isinstance(d, dict):
-            CFG.update(d)
-    except (OSError, ValueError):
-        pass
+        re.compile(x if key in CFG_PATTERNS else "")
+    except (re.error, RecursionError, OverflowError):
+        return False
+    return True
+
+
+def kind_said(key):
+    return "a list of patterns" if key in CFG_PATTERNS else CFG_KINDS[kind_wanted(key)[0]]
+
+
+def read_json_whole(path):
+    """a JSON file's object with three answers: ("read", object, ""), ("not there", None, ""), ("unread", None, why).
+    The words of why name where the read stopped (line and column), and never a value from the file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return "not there", None, ""
+    except OSError as e:
+        return "unread", None, f"it cannot be opened ({e.strerror or type(e).__name__})"
+    except UnicodeDecodeError as e:
+        return "unread", None, f"it holds a byte that is not text (byte {e.start + 1})"
+    try:
+        d = json.loads(text)
+    except ValueError as e:
+        at = f"line {e.lineno}, column {e.colno}" if isinstance(e, json.JSONDecodeError) else "a place it cannot say"
+        return "unread", None, ("it is empty (0 bytes)" if not text else f"it is not JSON, and the read stopped at {at}")
+    except RecursionError:
+        return "unread", None, "it is JSON nested too deep to be read"
+    if not isinstance(d, dict):
+        return "unread", None, "it is not a table of keys"
+    return "read", d, ""
+
+
+def not_set(d, k):
+    """a key that is not there, or null: not set, the tool's own value. Not so for what is to be left alone, and for the
+    two texts whose shipped value does more than most written ones: there null is a value of the wrong kind"""
+    return k not in d or d[k] is None and k not in CFG_LEAVES and k not in CFG_LEAST
+
+
+def settings_wrong(d):
+    """what is wrong in a whole settings file: {key: ""} where the value as a whole is of the wrong kind,
+    {key: [places]} where entries of a list are (counted from 1); never a value"""
+    out = {}
+    for k in list(CFG_SHIPPED) + ["trust_wait_min"]:
+        like = "watch_min" if k == "trust_wait_min" else k
+        if not not_set(d, k) and not kind_ok(like, d[k]):
+            lst = isinstance(d[k], list) and kind_wanted(like)[0] is list
+            out[k] = [n for n, x in enumerate(d[k], 1) if not entry_ok(k, x)] if lst else ""
+            if lst and k in CFG_LEAVES and len(out[k]) == len(d[k]):      # no entry of it reads: as a value that is no list
+                out[k] = ""
+    return out
+
+
+def settings_clean(d, was):
+    """a whole settings file's keys as they are used: a list without its wrong entries, a key of the wrong kind at its
+    value last read whole, or left out (a command line always: its value is kept nowhere)"""
+    out = {k: v for k, v in d.items() if not not_set(d, k)}
+    for k, places in settings_wrong(d).items():
+        if places:
+            out[k] = [x for n, x in enumerate(d[k], 1) if n not in places]
+        elif k in (was or {}) and k not in CFG_LINES:
+            out[k] = was[k]
+        else:
+            del out[k]
+    return out
+
+
+def lines_set(d):
+    """the names of the command lines a settings file holds something in: a text that is not empty, or what is no text"""
+    return [k for k in CFG_LINES if not not_set(d, k) and d[k] != ""]
+
+
+def copy_form(d, was):
+    """what the copy keeps of a whole settings file: the settings the tool knows, as they are used, but the command
+    lines (only their names); so it holds nothing a secret has a place in"""
+    use = settings_clean(d, was)
+    return ({k: v for k, v in use.items() if k in CFG_SHIPPED and k not in CFG_LINES or k == "trust_wait_min"}, lines_set(d))
+
+
+def read_copy():
+    """the copy of the settings as last read whole, by the same three answers: (answer, its settings, its date, why, the
+    names of the command lines that were set)"""
+    st, c, why = read_json_whole(CFG_COPY)
+    if st != "read":
+        return st, None, "", why, []
+    d, date, lines = c.get("settings"), c.get("date"), c.get("lines")
+    if not isinstance(d, dict) or not isinstance(date, str) or not isinstance(lines, list) or any(
+            x not in CFG_LINES for x in lines):
+        return "unread", None, "", "it is not as the tool writes it", []
+    if settings_wrong(d) or any(k in CFG_LINES for k in d):
+        return "unread", None, "", "a key in it holds a value of the wrong kind", []
+    return "read", d, date, "", lines
+
+
+def read_settings():
+    """CFG from the settings file, by its three answers. A file that could not be read leaves the settings as last
+    read whole in use (the copy); with no copy, the ones that do least. A value of the wrong kind leaves that one key
+    at its value last read whole."""
+    st, d, why = read_json_whole(CFG_FILE)
+    cst, good, date, cwhy, lines = read_copy()
+    CFG_READ.update(state=st, why=why, copy=cst, copy_why=cwhy, date=date, wrong={}, good=None, held=[], raw=d, lines=[])
+    if st == "read":
+        wrong = settings_wrong(d)
+        use = settings_clean(d, good)
+        # a setting of what to leave alone is never replaced by the shipped value, which leaves nothing alone: with no
+        # value from before, what the person wants left alone is not known, as where the file could not be read
+        held = [k for k in CFG_LEAVES if wrong.get(k) == "" and k not in use]
+        CFG_READ.update(wrong={k: v for k, v in wrong.items() if k not in held}, good=use, held=held,
+                        lines=[k for k in CFG_LINES if k in wrong])
+        if held:
+            CFG_READ.update(state="unread", why="; ".join(f"the setting {k} in it does not hold {kind_said(k)}" for k in held))
+            use = dict(use, wake="idle", wake_names=[], answer_trust=False)
+        for k, (what, least, _) in CFG_LEAST.items():
+            if wrong.get(k) == "" and k not in use:
+                use = dict(use, **{what: least})
+    elif st == "unread" and good is not None:
+        use = good
+        CFG_READ.update(lines=lines)
+    elif st == "unread":
+        use = dict(wake="idle", wake_names=[], answer_trust=False)
+    else:
+        use = {}
+    CFG.update(use)
+
+
+def settings_lines():
+    """what a command says first while the settings file or their copy could not be read, or a key holds a wrong kind"""
+    out, copy = [], CFG_READ["copy"]
+    if CFG_READ["held"]:
+        out.append(f"Your settings file {CFG_FILE} could not be read whole: {CFG_READ['why']}, and no value for it from "
+                   "before is kept. What you want left alone is not known, so record writes nothing, no wake note is "
+                   "typed and no trust question is answered; the file's other keys are in use.")
+    elif CFG_READ["state"] == "unread":
+        out.append(f"Your settings file {CFG_FILE} could not be read: {CFG_READ['why']}. "
+                   + (f"The settings last read on {CFG_READ['date']} are in use; nothing of that file was changed."
+                      if copy == "read" else
+                      f"There is no copy of settings read before ({CFG_COPY} "
+                      + (f"could not be read: {CFG_READ['copy_why']}" if copy == "unread" else "is not there")
+                      + "), so the settings that do least are in use: no wake note is typed and no trust question is "
+                      "answered."))
+    elif copy == "unread":
+        out.append(f"Tardigrade's own copy of your settings, {CFG_COPY}, could not be read: {CFG_READ['copy_why']}. "
+                   "Nothing of it is used.")
+    if starts_nothing():
+        out.append(starts_nothing())
+        out += ["That is what this version does. " + copy_line()] if copy_line() else []
+    for k, places in CFG_READ["wrong"].items():
+        if k in CFG_LINES:          # named with the kind wanted in the line above
+            continue
+        if places:
+            kind = "a pattern" if k in CFG_PATTERNS else "a text"
+            out += [f"The setting {k} in {CFG_FILE}: entry {n} of its list is not {kind}, so that entry is left out; the "
+                    "entries that read stay in force." for n in places]
+            continue
+        out.append(f"The setting {k} in {CFG_FILE} does not hold {kind_said(k) if k in CFG_SHIPPED else CFG_KINDS[int]}, "
+                   "so it is left out: it " + (
+                       "stays at the value last read whole." if k in (CFG_READ["good"] or {}) else
+                       f"has no value from before, so {CFG_LEAST[k][2]}." if k in CFG_LEAST else
+                       "stays at the value the tool ships with."))
+    return out
+
+
+def starts_nothing():
+    """"" when the tool knows how the person's sessions start; else the line that says why nothing is brought back, and
+    the one step. Never the shipped command line in place of one the person wrote: that could be another login."""
+    names = CFG_READ["lines"]
+    unknown = CFG_READ["state"] == "unread" and CFG_READ["raw"] is None and CFG_READ["copy"] != "read"
+    if not names and not unknown:
+        return ""
+    which = " and ".join(names)
+    why = ("it could not be read, and with no copy of it that reads, whether it held a command line of your own is not "
+           "known." if unknown else
+           f"it could not be read, and when it was last read {which} held a command line of your own, which Tardigrade "
+           "keeps no copy of." if CFG_READ["raw"] is None else
+           f"{which} in it does not hold a text, so your own command line is not known.")
+    return (f"Nothing will be brought back until {CFG_FILE} is mended: {why} Next step: mend that file, then run "
+            "tardigrade revive.")
+
+
+def installed_copy():
+    """the installed copy, by three answers: ("cured", version) has starts_nothing(), ("older", version) does not,
+    ("unread", why) could not be read; and ("not there", ""). Setup stops at a settings file it cannot read before it
+    puts this version in place, and a restart runs the installed copy, not this one."""
+    script = os.path.join(INSTALL_DIR, "tardigrade.py")
+    try:
+        if not stat.S_ISREG(os.stat(script).st_mode):
+            return "unread", "it is not a file"
+        with open(script, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except (FileNotFoundError, NotADirectoryError):
+        return "not there", ""
+    except OSError as e:
+        return "unread", e.strerror or "it could not be opened"
+    m = re.search(r'^VERSION = "([0-9]+(?:\.[0-9]+)*)"', text, re.M)
+    if not m:
+        return "unread", "it does not say which version it is"
+    return ("cured" if re.search(r"^def starts_nothing\(", text, re.M) else "older"), m.group(1)
+
+
+def copy_line():
+    """what is said beside starts_nothing() of an installed copy that is not known to keep to it; else "" """
+    said, what = installed_copy()
+    if said == "unread":
+        return f"The copy installed on this computer, {os.path.join(INSTALL_DIR, 'tardigrade.py')}, could not be read: {what}."
+    if said != "older":
+        return ""
+    does, seen = ("starts", "") if what == "0.1.10.4" else ("may start", " (seen with version 0.1.10.4)")
+    return (f"The copy installed on this computer is version {what}: if its boot service is on, a restart runs that copy, "
+            f"not this version, and it {does} your sessions with the command line it ships with, whatever your settings "
+            f"file holds{seen}.")
+
+
+# in a line of the census: a step or a promise that is not true while nothing is started
+HINTS = re.compile(r"tardigrade revive|`revive`|revive (?:starts|brings|attaches|tries)|brings? (?:it|them|one|back)\b|run setup"
+                   r"|setup again|trust on\b|tardigrade record|record --|next record|restart now")
+ONCE_MENDED = " (That holds only once the settings file is mended.)"
+
+
+def settings_first(cmd):
+    """say it first, before anything else of the command: on the screen, and in the log where the command acts. With
+    --json the words go to stderr, so the output stays whole."""
+    for line in settings_lines():
+        if cmd in ("record", "revive", "wait", "open") and not READS[0]:
+            log(line)
+        else:
+            print(line, file=sys.stderr if "--json" in ARGS else sys.stdout, flush=True)
+
+
+def set_aside(path):
+    """a file of the tool's own that could not be read is set aside whole under a name with the time (UTC), and never
+    removed. Bounded: one in an hour. True when the path is free now; the words are said here."""
+    now, stem = time.time(), os.path.basename(path) + ".unread-"
+    hour = [time.strftime("%Y%m%dT%H%M%S", time.gmtime(now + x)) for x in (-3600, 3600)]     # UTC, so they sort
+    try:
+        for n in os.listdir(os.path.dirname(path)):
+            m = re.fullmatch(re.escape(stem) + r"([0-9]{8}T[0-9]{6})Z", n)
+            if m and hour[0] < m[1] < hour[1]:
+                log(f"{path} could not be read, and one was set aside within the last hour ({n}): it is left as it "
+                    "is, and nothing is written in its place")
+                return False
+        to = path + time.strftime(".unread-%Y%m%dT%H%M%SZ", time.gmtime(now))
+        os.rename(path, to)
+    except OSError as e:
+        log(f"{path} could not be read and could not be set aside ({e.strerror}): it is left as it is")
+        return False
+    log(f"{path} could not be read: set aside whole as {to}")
+    return True
+
+
+def keep_settings(d=None):
+    """the tool's own copy of the settings as last read whole: written only by a command that acts, only where the
+    file was read whole and the copy differs. A copy that could not be read is set aside first, never written over."""
+    if READS[0] or (CFG_READ["state"] != "read" and d is None):
+        return
+    st, was, _, _, had = read_copy()
+    keep, lines = copy_form(CFG_READ["raw"] if d is None else d, was)
+    if st == "read" and (was, had) == (keep, lines) or st == "unread" and not set_aside(CFG_COPY):
+        return
+    try:
+        os.makedirs(STATE, exist_ok=True)
+        date = time.strftime("%Y-%m-%d %H:%M %z")
+        write_json(CFG_COPY, {"date": date, "settings": keep, "lines": lines})
+        CFG_READ.update(copy="read", date=date)
+    except OSError as e:
+        log(f"the copy of the settings could not be written ({e.strerror}): {CFG_COPY}")
+
+
+def load_cfg():
+    read_settings()
     dirs = [os.path.join(HOME, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
     for k in ("tmux", "herdr"):
         if not CFG[k]:
@@ -299,32 +606,37 @@ def load_now():
 
 
 def save_cfg_key(key, value):
+    """write one key into the settings file, and nothing else. G5.36 (T143): a file that is there and could not be read
+    is the person's as it is: it is never written over, and the answer is False"""
     os.makedirs(CFG_DIR, exist_ok=True)
-    p = os.path.join(CFG_DIR, "config.json")
-    try:
-        with open(p, encoding="utf-8") as f:
-            d = json.load(f)
-    except (OSError, ValueError):
-        d = None
+    st, d, _ = read_json_whole(CFG_FILE)
+    if st == "unread" or CFG_READ["held"]:
+        return False
     CFG[key] = value
-    if isinstance(d, dict) and key in d and d[key] == value:
-        return      # G5.23 (T96): nothing changes, so the person's file is not written again (it keeps its layout)
-    d = d if isinstance(d, dict) else {}
+    d = d or {}
+    if key in d and d[key] == value:
+        return True     # G5.23 (T96): nothing changes, so the person's file is not written again (it keeps its layout)
     d[key] = value
-    write_json(p, d)
+    write_json(CFG_FILE, d)
+    keep_settings(d)
+    return True
 
 
 def drop_cfg_keys(keys):
     """take keys the tool wrote for itself out of the settings file; the file is written only where one was there,
     and never where it could not be read"""
     p = os.path.join(CFG_DIR, "config.json")
+    if CFG_READ["held"]:
+        return
     try:
         with open(p, encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, ValueError):
         return
     if isinstance(d, dict) and any(k in d for k in keys):
-        write_json(p, {k: v for k, v in d.items() if k not in keys})
+        left = {k: v for k, v in d.items() if k not in keys}
+        write_json(p, left)
+        keep_settings(left)
     for k in keys:
         CFG[k] = ""
 
@@ -614,6 +926,9 @@ def is_ours(path, kind):
             return False
         if kind == "cache":
             return bool(OUR_CACHE.fullmatch(os.path.basename(path)))
+        if kind == "settings copy":      # G5.36: our copy of the settings as last read whole: just these keys
+            st, c, _ = read_json_whole(path)
+            return st == "read" and set(c) == {"date", "settings", "lines"}
         if kind == "marker":
             return bool(re.fullmatch(r"revived-[A-Za-z0-9-]{1,64}", os.path.basename(path)))
         with open(path, "rb") as f:
@@ -1664,6 +1979,14 @@ def record():
             log("record --accept: nothing was changed, because this pass was skipped (the line above says why). "
                 "Run it again after that.")
         return 1 if accept else 0
+    if CFG_READ["held"]:
+        log("record: skipped (what the settings file wants left alone could not be read; the record is kept as it was)")
+        return skipped()
+    if CFG_READ["state"] == "unread" and CFG_READ["copy"] != "read":
+        # G5.36 (T143): nothing of the settings is known (which folders to leave alone), so nothing is written down
+        log("record: skipped (the settings file could not be read, and no settings from before are kept; the record "
+            "is kept as it was)")
+        return skipped()
     if not force:
         if in_boot_window() and not os.path.exists(marker()):
             log("record: skipped (the machine just started and this boot's revive has not finished)")
@@ -3316,6 +3639,17 @@ def _revive(boot):
         log("revive: tmux is not installed; nothing can be started. Install tmux, then run setup again.")
         return 1
     rows = read_table()["lanes"]
+    if starts_nothing():        # G5.36: said already, before anything else; here what it means for this run
+        log("revive: started nothing. On the record: " + (", ".join(
+            display(r) for r in rows if not in_skip_folder(r.get("cwd", ""))) or "no session") + ".")
+        if not DRY:
+            report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": [],
+                      "nothing_started": starts_nothing(), "at": int(time.time()), "boot": boot_id(),
+                      "on_record": len(rows), "began": int(time.time()), "uptime_at_start": int(uptime_s()),
+                      "boot_run": boot, "user_up_s": None, "boot_wait_s": int(float(CFG["boot_wait_s"]))}
+            write_json(os.path.join(STATE, "last-revive.json"), report)
+            on_done(report)
+        return 1
     want = ""
     if "--only" in ARGS and ARGS.index("--only") + 1 < len(ARGS):
         want = ARGS[ARGS.index("--only") + 1]
@@ -3849,7 +4183,7 @@ def on_done(report):
     counts = {"started": len(report.get("started", [])), "loaded": len(report.get("loaded", [])),
               "not_loaded": len(report.get("not_loaded", [])), "down": len(report.get("down_again", [])),
               "failed": len(report.get("failed", [])), "needs_you": len(report.get("needs_you", []))}
-    if report.get("cannot_tell"):      # T53: the count could not read the process list: no number stands for it
+    if report.get("cannot_tell") or report.get("nothing_started"):      # T53: no count was taken: no number stands for it
         counts.update(loaded="unknown", not_loaded="unknown", down="unknown")
     no_herdr = int((report.get("tabs") or {}).get("herdr_not_running") or 0)      # G4.10
     line = cmd.replace("{herdr_tabs_not_attached}", str(no_herdr))
@@ -4237,12 +4571,41 @@ def cannot_tell_text(why):
             "then run census again.")
 
 
+class OnceMended:
+    """the screen, where each whole line that names a step or a promise gets the condition at its end"""
+    def __init__(self, out):
+        self.out, self.part = out, ""
+
+    def write(self, text):
+        *lines, self.part = (self.part + text).split("\n")
+        for line in lines:
+            hint = HINTS.search(line) and not line.startswith("Comes back after a reboot: ")     # it has its own words
+            self.out.write(line + (ONCE_MENDED if hint else "") + "\n")
+        return len(text)
+
+    def flush(self):
+        self.out.flush()
+
+
 def census():
+    """the census; while nothing is started (G5.36), every line of it that names a step or a promise says that it holds
+    only once the settings file is mended: an agent that reads a hint acts on it"""
+    if not starts_nothing() or "--json" in ARGS:
+        return census_lines()
+    was, sys.stdout = sys.stdout, OnceMended(sys.stdout)
+    try:
+        return census_lines()
+    finally:
+        sys.stdout = was
+
+
+def census_lines():
     d = census_data()
     d["comes_back"] = comes_back()      # read here, not in census_data: the report does not say it, so asks nothing
     d["stored_programs"] = stored_programs()
     d["yours_on_the_services"] = list(YOURS)
     d["next_step_line"] = STEP_LINE[0]
+    d["settings_said"] = settings_lines()
     folders = open_folder_lines()
     d["open_folders"] = folders[1:]
     places = setup_places()
@@ -4457,7 +4820,9 @@ def report_cmd():
     print(f"  run began             {at(began)}" + (f"   ({began_text(rep)})" if rep.get("boot_run") else ""))
     print(f"  first start           {at(rep.get('first_start'))}")
     print(f"  last start            {at(rep.get('last_start'))}")
-    if rep.get("cannot_tell") and not rep.get("counted_at"):
+    if rep.get("nothing_started"):
+        print(f"  counted               -   not counted: it started nothing. {rep['nothing_started']}")
+    elif rep.get("cannot_tell") and not rep.get("counted_at"):
         # T53: a run that gave up was not counted; zeros here would read like a count
         print(f"  counted               -   not counted: it started nothing, as it could not tell which sessions "
               f"already run ({rep['cannot_tell']})")
@@ -4907,6 +5272,12 @@ def setup():
         step = unread_step()
         print(refused + " " + NOTHING_MADE + " " + step[0].upper() + step[1:] + ".")
         return 1
+    if CFG_READ["state"] == "unread":       # G5.36 (T143): the person's file is not written over, and nothing else is either
+        until = ("" if not starts_nothing() else
+                 " Until it is mended this version brings nothing back. " + copy_line()
+                 if copy_line() else " Until it is mended nothing is brought back, by a restart or by a revive.")
+        print(settings_stop("Setup did nothing.", until))
+        return 4
     if py_stop:         # G5.26: no python to name that stays; said before the first write, and by a dry run too
         print(py_stop)
         return 1
@@ -4935,6 +5306,7 @@ def setup():
                   "are empty): " + ", ".join(new))
         return 0
     READS[0] = False        # from here setup writes: its two own folders first, closed to others (G3.30)
+    keep_settings()
     private_dirs()
     os.makedirs(INSTALL_DIR, exist_ok=True)
     os.makedirs(STATE, exist_ok=True)
@@ -5063,7 +5435,9 @@ def setup():
     print(f"Installed copy: version {VERSION} now; before this setup: {before}.")
     if py_note:
         print(py_note)
-    print("\nWindstorm Tardigrade is set up. After a restart, your sessions come back by themselves.")
+    print("\nWindstorm Tardigrade is set up. " + ("After a restart, your sessions come back by themselves." if not starts_nothing()
+          else f"Until {CFG_FILE} is mended, so that {' and '.join(f'{k} holds {kind_said(k)}' for k in CFG_READ['lines'])}, nothing is "
+               "brought back, by a restart or by a revive. Once it is, your sessions come back by themselves after a restart:"))
     for line in who_logs_in():
         print(line)
     for line in open_folder_lines():
@@ -5665,6 +6039,12 @@ def unread_step(unread=()):
 def comes_back():
     """the census's short answer to: after a reboot, do the sessions come back?"""
     STEP_LINE[0] = ""
+    if starts_nothing():        # what a restart runs is the installed copy, and an older one may start sessions
+        said, what = installed_copy()
+        step = f" (mend {CFG_FILE}, then run setup again)"
+        return (f"not known: the installed copy is version {what}, not this version" + step if said == "older" else
+                "not known: the installed copy could not be read" + step if said == "unread" else
+                "NO: the settings file has to be mended first (its own line says why, and the step)")
     if not CFG["auto_revive"]:
         return "NO (run setup)"
     missing, unread, _ = boot_read()
@@ -6156,14 +6536,22 @@ def kept_lines():
     after this does with it. Only what is there is named."""
     lines, named = [], set()
     cfgf = os.path.join(CFG_DIR, "config.json")
-    if os.path.isfile(cfgf):
+    if os.path.isfile(cfgf) or CFG_READ["state"] == "unread":
         named.add(cfgf)
-        lines.append(f"  your settings: {cfgf}. A setup after this uses them as they are and switches automatic "
+        lines.append(f"  your settings: {cfgf}. A setup after this does nothing until that file reads." if
+                     CFG_READ["state"] == "unread" else
+                     f"  your settings: {cfgf}. A setup after this uses them as they are and switches automatic "
                      "revive on again.")
+    if os.path.isfile(CFG_COPY):        # kept only where the settings file could not be read
+        named.add(CFG_COPY)
+        lines.append(f"  your settings as last read whole, without your own command lines: {CFG_COPY} ({CFG_READ['date']}). "
+                     "A setup after this does nothing with it until the settings file reads." if CFG_READ["copy"] == "read" else
+                     f"  Tardigrade's copy of your settings, which could not be read: {CFG_COPY}. Nothing uses it.")
     if os.path.isfile(TABLE):
         named.add(TABLE)
         lines.append(f"  your record: {TABLE} ({len(read_table()['lanes'])} session(s)). A setup after this keeps it: "
-                     "the sessions still running then stay on it and are brought back after the next restart.")
+                     "the sessions still running then stay on it and are brought back after the next restart."
+                     + (ONCE_MENDED if CFG_READ["state"] == "unread" or starts_nothing() else ""))
     if os.path.isfile(LOG):
         named.add(LOG)
         lines.append(f"  the log: {LOG}. A setup after this goes on writing it.")
@@ -6252,6 +6640,9 @@ def uninstall():
                     failed.append(f"{link}: {e.strerror}")
     for p, kind in places[1:]:
         remove_ours(p, kind, kept, failed, gone)
+    if CFG_READ["state"] != "unread" and os.path.isfile(CFG_COPY):
+        # G5.36: the copy holds nothing the settings file does not, so it goes; where the file could not be read it stays
+        remove_ours(CFG_COPY, "settings copy", kept, failed, gone)
     if not MAC:
         run(["systemctl", "--user", "daemon-reload"], env=env)
         # a boot service stopped inside its wait is left "failed" by systemd (seen); its unit is gone, so that goes
@@ -6296,7 +6687,8 @@ def uninstall():
             went.append(d)
         except OSError:
             full.append(d)
-    if CFG.get("auto_revive"):
+    unread_settings = CFG_READ["state"] == "unread"
+    if not unread_settings and CFG.get("auto_revive"):
         save_cfg_key("auto_revive", False)
     on, unread = still_on()
     if not (on or unread):
@@ -6337,7 +6729,10 @@ def uninstall():
         print("Kept, and what a setup after this does with each:")
         for x in things:
             print(x)
-    if os.path.isfile(cfgf) and not CFG.get("auto_revive") and (was_here or gone):
+    if unread_settings and (was_here or gone):
+        print(f"Your settings file {cfgf} could not be read ({CFG_READ['why']}), so uninstall left it as it is, and "
+              "automatic revive was not switched off in it.")
+    elif os.path.isfile(cfgf) and not CFG.get("auto_revive") and (was_here or gone):
         print(f"Automatic revive is switched off in your settings now (auto_revive false in {cfgf}). That line stays: "
               "with it, a record made by hand does not wait for a boot revive that no longer runs.")
     print("Running sessions were not touched.")
@@ -6395,8 +6790,20 @@ def uninstall():
     return 0
 
 
+def settings_stop(did, until=""):
+    """the words where a command writes nothing because the settings file could not be read: one numbered line"""
+    at = CFG_READ["why"]
+    return (f"{did} Your settings file could not be read ({at}), and Tardigrade does not write over it. The file is "
+            f"as you left it.{until}\n1. Mend {CFG_FILE}, "
+            + ("so that it reads as JSON" if not CFG_READ["held"] else
+               " and ".join(f"so that {k} holds {kind_said(k)}" for k in CFG_READ["held"])) + ", then run this again.")
+
+
 def trust_cmd():
     arg = (ARGS or [""])[0]
+    if arg in ("on", "off") and CFG_READ["state"] == "unread":
+        print(settings_stop("Nothing was changed."))
+        return 4
     if arg == "on":
         save_cfg_key("answer_trust", True)
     elif arg == "off":
@@ -6454,4 +6861,6 @@ if __name__ == "__main__":
         except OSError:
             pass
     load_cfg()
+    settings_first(cmd)
+    keep_settings()
     sys.exit(COMMANDS[cmd]() or 0)
