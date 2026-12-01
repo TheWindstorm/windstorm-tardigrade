@@ -4779,7 +4779,8 @@ def census_lines():
     if d["other_users"]:
         print(f"\nOther users on this machine: {d['other_users']} Claude process(es). Not yours; counted by program name only.")
     if d["helpers"]:
-        print(f"Helper sessions started by other sessions: {d['helpers']} (not brought back after a reboot).")
+        print(f"Claude runs not counted as sessions: {d['helpers']} (in print mode, by an SDK, with no terminal, inside "
+              "another session, or marked not interactive; none is brought back after a reboot).")
     if d.get("left_alone"):
         print(f"Left alone in a skip_cwd_prefix folder: {d['left_alone']} Claude process(es). Only their folder read; not brought back.")
     if d["not_kept"]:

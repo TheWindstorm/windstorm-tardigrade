@@ -297,6 +297,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G3.41 | Due in 0.1.11 (T150). Where the record job is being skipped because this boot's revive has not run and the boot run does nothing any more, the census's header says so: since when the record has stood still, why, and the one step that ends it. | Not built yet. |
 | G3.42 | Due in 0.1.11 (T158). The census and setup say yes and "is set up" for what the next start will read, not for what the service manager took at its last load. | Not built yet. |
 | G3.43 | Due in 0.1.11 (T159). The census does not say yes where the boot service's last run failed, or where the record service's last run ended in an error; it says when, and the one step. | Not built yet. |
+| G3.45 | T165. The census's line for the claude runs it does not count as sessions says what was read of them (in print mode, by an SDK, with no terminal, inside another session, or marked not interactive), never that another session started them. The key `helpers` of `census --json` keeps its name. | `test_G3_45_the_line_for_runs_that_are_no_session_says_what_was_read` |
 | G3.44 | Due in 0.1.12 (T163). The field names of census --json are a promise with a format number; a test holds the names. | Not built yet. |
 
 ### G4 Windows and tabs
@@ -359,6 +360,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G5.39 | Due in 0.1.11 (T151). The gap between two record runs is what the words say, or the words say what is seen. | Not built yet. |
 | G5.40 | Due in 0.1.11 (T153; a direction, the one design makes it final). Setup typed between a restart and the sessions' return does not keep the boot run from bringing them back, and does not let them go. | Not built yet. |
 | G5.41 | Due in 0.1.11 (T157). A log that cannot be written never stops the work. | Not built yet. |
+| G5.43 | An agent that its person reaches through OpenClaw, Hermes or another gateway or chat app is told so before it installs or sets up: step 0 of the README's install section and of the skill's setup part, with one exact sentence. It never holds census, trust off or uninstall. Words only; nothing detects such an agent. | `test_G5_43_an_agent_of_another_kind_is_told_so_before_it_installs_or_sets_up` |
 | G5.42 | Due in 0.1.12 (T164). Setup and uninstall force what they wrote and removed to the disk before they say so. | Not built yet. |
 | G5.4 | `uninstall` removes the service and the timer and touches no running session and no record. | Not verified by a test. |
 
@@ -388,6 +390,7 @@ The tests run on a person's own machine, so they must leave it as they found it.
 | G7.18 | Due in 0.1.12 (T130). The suite runs with its test homes under a path that holds the shell's special characters, by one setting, on one CI leg; a test there reads the socket, the start file's path and the Python's and the script's paths arrive whole, and plants tmux's own special characters beside the shell's. In the tests only. | Not built yet. |
 | G7.19 | Due in 0.1.11 (T139). The gate fails on a test name defined twice in one class, whether or not the plan or a row names it: of two definitions under one name only the last one runs, and the first is a test that silently does not run. | Not built yet. |
 | G7.20 | Due in 0.1.11 (T161). One release step makes the tag: a check of the step stops the step, the suite runs with the tag made in a fresh clone, the message is compared byte for byte; and the workflow's push trigger leaves no tag out. | Not built yet. |
+| G7.22 | The gate reads its version from the script's own VERSION line or it fails, in words: a version that is not there, cannot be read or is all zeros is refused before any row is asked. | `test_G7_22_the_gate_reads_its_version_or_it_fails_in_words` |
 | G7.21 | Due in 0.1.11 (T162). A test fails where a row number the tree's own texts name is no row in the tree's rows file, naming the number and the file. | Not built yet. |
 
 ### Planned: what the hundred-session reboot asked for

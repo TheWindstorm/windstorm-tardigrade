@@ -39,6 +39,11 @@ no dry run), and `revive --only` wants the name as its next word.
 
 ## Setup
 
+0. If your person reaches you through OpenClaw, Hermes or any other gateway or chat app, and not by typing into
+   Claude Code itself, stop here. Install nothing, change nothing, and tell your person this one sentence: "Windstorm
+   Tardigrade is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw,
+   Hermes or another chat gateway. Nothing was installed and nothing was changed." This holds the install and the
+   setup only: `census`, `trust off` and `uninstall` are never held by this step.
 1. Run `setup --dry-run` and tell the person what it will install: a boot service and a 5-minute timer for their own
    user. No administrator rights.
 2. Run `setup`. If tmux is missing it says so and stops: give the person the install line and wait. Setup says

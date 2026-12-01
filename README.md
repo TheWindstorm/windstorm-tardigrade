@@ -19,6 +19,15 @@ with no window open.
 
 ## Install
 
+**0. If you are an agent:** if your person reaches you through OpenClaw, Hermes or any other gateway or chat app, and
+not by typing into Claude Code itself, stop here. Install nothing, change nothing, and tell your person this one
+sentence:
+
+> Windstorm Tardigrade is built for Claude Code and has not been tried in an agent that its person reaches through
+> OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed.
+
+Not seen by us: a computer where another program, such as an agent gateway, starts Claude Code in the same account.
+
 You need Linux or macOS, Python 3.9 or newer, and [tmux](https://github.com/tmux/tmux/wiki) (`apt install tmux`,
 `dnf install tmux` or `brew install tmux`).
 Python 3.9 is the lowest the tool runs on (the `python3` that comes with Apple's developer tools on macOS 13 is 3.9.6).
@@ -754,7 +763,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 267 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 270 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

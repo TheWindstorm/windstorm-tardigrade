@@ -4969,6 +4969,26 @@ os.execv(TMUX, [TMUX] + a)
 
 
 class Census(Base):
+    def test_G3_45_the_line_for_runs_that_are_no_session_says_what_was_read(self):
+        """T165: a print-mode run that a script started was counted as "started by other sessions" """
+        self.start_lane("alpha", "Alpha Lane")
+        job = os.path.join(self.tmp, "nightly-job")         # its parent is a shell script, as a scheduler's job is
+        with open(job, "w") as f:
+            f.write(f"#!/bin/bash\n'{self.bin}/claude' -p 'say ok' --model claude-haiku-5-5\nexit 0\n")
+        os.chmod(job, 0o755)
+        before, sid = len(self.launches()), str(uuid.uuid4())
+        rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", "job", "-c", self.work,
+                          f"FAKE_SID={sid} FAKE_NAME='Nightly' {job}")
+        self.assertEqual(rc, 0)
+        self.wait_launches(before + 1)
+        rc, out = self.tg("census")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("started by other sessions", out)
+        self.assertIn("Claude runs not counted as sessions: 1 (in print mode, by an SDK, with no terminal, inside another "
+                      "session, or marked not interactive; none is brought back after a reboot).", out)
+        self.assertNotIn("Nightly", out)
+        self.assertEqual(json.loads(self.tg("census", "--json")[1])["helpers"], 1, "the key keeps its name")
+
     def test_G3_1_census_names_hidden_and_down_sessions(self):
         self.start_lane("alpha", "Alpha Lane")
         b = self.start_lane("beta", "Beta Lane")
@@ -8762,7 +8782,7 @@ end(0)
         hint = re.compile(r"reviv|bring|brought|comes? back|come back|\bsetup\b|\brecord\b|trust on|restart now|attaches", re.I)
         plain = [r"^saved ", r"^Comes back after a reboot: ",
                  r"^DOWN: on the record, not running now", r"^RUNNING, BUT WILL NOT COME BACK after a reboot",
-                 r"^Helper sessions started by other sessions: 1 \(not brought back after a reboot\)\.$",
+                 r"^Claude runs not counted as sessions: 1 \(.*; none is brought back after a reboot\)\.$",
                  r"^Left alone in a skip_cwd_prefix folder: .*not brought back\.$",
                  r"^Setup also put here: ", r"^COMING BACK: a waiting screen holds its place", r"^Last revive: ",
                  r"^CANNOT TELL \(1\): .*revive does not start them beside it\.$",
@@ -11200,6 +11220,22 @@ class Invariants(unittest.TestCase):
                             f"{m.group(1)} read without the two keys: {line.strip()}")
 
 
+def gate_version(path):
+    """G7.22: the version the gate judges the rows by. A version that is not there, cannot be read or is all zeros fails
+    here, in words: with it no row would be due and none shipped before it, and the gate would refuse nothing."""
+    import re
+    no = f"the gate cannot read its version, so no row was asked: {os.path.basename(path)} "
+    try:
+        m = re.search(r'^VERSION = "([0-9]+(?:\.[0-9]+)*)"', fread(path), re.M)
+    except (OSError, ValueError) as e:
+        raise AssertionError(no + f"could not be read ({type(e).__name__})") from None
+    if not m:
+        raise AssertionError(no + "has no VERSION line with a number")
+    if not any(int(x) for x in m.group(1).split(".")):
+        raise AssertionError(no + f"says {m.group(1)}, which no release carries")
+    return m.group(1)
+
+
 def filed(row):
     """the gate's one question about a filed row: does its 'filed' hold text? What is not text counts as held, so that
     filed_problems refuses it"""
@@ -11265,9 +11301,8 @@ class Promises(unittest.TestCase):
     is not built, and the version after it until the promise was seen to work on a real machine."""
 
     def setUp(self):
-        import re
         self.rows = jload(os.path.join(ROOT, "PROMISES.json"))["rows"]
-        self.version = self.v(re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1))
+        self.version = self.v(gate_version(SCRIPT))
         self.tests = set(gate_collected(fread(os.path.abspath(__file__)))[0])     # what the runner collects (G7.3)
         self.plan = fread(os.path.join(ROOT, "DNA-STRAND-MASTER-PLAN.md"))
 
@@ -11320,6 +11355,43 @@ class Promises(unittest.TestCase):
         self.assertEqual(proof_missing(made, (0, 1, 0)), [], "a row is looked at only from the version after its own")
         for r in self.rows:                     # the field is words or it is not there
             self.assertIsInstance(r.get("proof_owed", ""), str, r["id"])
+
+    def test_G7_22_the_gate_reads_its_version_or_it_fails_in_words(self):
+        """a gate that takes a version it could not read, or 0.0.0, asks no row: none is due in it and none shipped
+        before it. Each way is planted in a made script, and the gate's own setUp is what refuses it."""
+        import tempfile
+        def said(script):
+            t, keep = Promises("test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built"), SCRIPT
+            globals()["SCRIPT"] = script
+            try:
+                t.setUp()
+                return f"took {'.'.join(map(str, t.version))}"
+            except AssertionError as e:
+                return str(e)
+            except Exception as e:
+                return f"not in the gate's words: {type(e).__name__}"
+            finally:
+                globals()["SCRIPT"] = keep
+        with tempfile.TemporaryDirectory() as d:
+            ways = {"gone": None, "empty": b"", "no version line": b"x = 1\n", "no number": b'VERSION = ""\n',
+                    "not text": b'VERSION = "0.1.0"\n\xff\xfe', "a word": b'VERSION = "dev"\n', "dots": b'VERSION = "..."\n',
+                    "0.0.0": b'VERSION = "0.0.0"\n', "0": b'VERSION = "0"\n', "0.0.0.0": b'VERSION = "0.0.0.0"\n'}
+            for what, data in ways.items():
+                f = os.path.join(d, what.replace(" ", "-") + ".py")
+                if data is not None:
+                    with open(f, "wb") as fh:
+                        fh.write(data)
+                with self.subTest(what):
+                    self.assertIn("the gate cannot read its version", said(f))
+            f = os.path.join(d, "right.py")
+            with open(f, "w") as fh:
+                fh.write('VERSION = "0.0.1"\n')
+            self.assertEqual(said(f), "took 0.0.1")
+        # a version that is read asks the rows: one due in it and not built, one shipped before it and not proven
+        due = {"id": "A", "ship_in": "0.2.0", "promise": "p", "test": "", "proven": "", "owner": "maintainer"}
+        self.assertEqual(len(due_missing([due], (0, 2, 0), set(), "")), 1)
+        self.assertEqual([i for i, _ in proof_missing([dict(due, ship_in="0.1.0")], (0, 2, 0))], ["A"])
+        self.assertTrue(any(self.version))
 
     # ---- a filed row: kept, due in no version, waits for a real report (the sentence in how_to_use) ----
     FILED = "By the maintainer's word, 2026-12-01: waits for a real report. A what-if from reading; no machine has shown it."
@@ -11518,6 +11590,31 @@ class Strand(unittest.TestCase):
             near = " ".join(lines[i:i + 8])
             for words in ("is not a commit!", "the clone is still right", "exit 0"):
                 self.assertIn(words, near, f"beside the clone line {lines[i]!r}")
+
+    def test_G5_43_an_agent_of_another_kind_is_told_so_before_it_installs_or_sets_up(self):
+        """step 0 of the README's install section and of the skill's setup part, with one exact sentence; it holds the
+        install and setup only, so it never stands over census, trust off or uninstall"""
+        sentence = ("Windstorm Tardigrade is built for Claude Code and has not been tried in an agent that its person "
+                    "reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was "
+                    "changed.")
+        flat = lambda t: " ".join(t.replace("\n> ", "\n").split())
+        readme = fread(os.path.join(ROOT, "README.md"))
+        skill = fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md"))
+        install = readme.split("\n## Install\n", 1)[1].split("\n## ", 1)[0]
+        setup = skill.split("\n## Setup\n", 1)[1].split("\n## ", 1)[0]
+        for what, part in (("README, Install", install.split("```", 1)[0]), ("SKILL.md, Setup", setup.split("\n1. ", 1)[0])):
+            with self.subTest(what):
+                self.assertIn(sentence, flat(part))
+                self.assertIn("gateway or chat app, and not by typing into Claude Code itself", flat(part))
+                self.assertIn("Install nothing, change nothing", flat(part))
+        with self.subTest("what it does not hold"):
+            self.assertIn("`census`, `trust off` and `uninstall` are never held by this step", flat(setup.split("\n1. ", 1)[0]))
+        with self.subTest("it stands in no other part of the skill"):
+            self.assertEqual(flat(skill).count(sentence), 1)
+            self.assertNotIn("OpenClaw", skill.replace(setup, ""))
+        with self.subTest("what was not seen"):
+            self.assertIn("Not seen by us: a computer where another program, such as an agent gateway, starts Claude Code "
+                          "in the same account.", flat(install))
 
     def test_G5_16_no_shown_text_removes_the_plugin_catalog(self):
         """T77: Claude Code's `plugin marketplace remove` also uninstalls every plugin from that catalog and deletes
