@@ -1112,27 +1112,91 @@ def write_marker(text):
             pass
 
 
+def manager_pid(P, uid):
+    """G2.67 (T137), A: this account's service manager in a process list: the one process of this user whose
+    program is systemd and whose parent is process 1. -> its number; None where there is none; ValueError where
+    there are two or more (which one is this login's cannot be told)."""
+    mine = sorted(p for p, (pp, u, c) in P.items() if u == uid and c == "systemd" and pp == 1)
+    if len(mine) > 1:
+        raise ValueError(f"{len(mine)} service managers of this account were running")
+    return mine[0] if mine else None
+
+
+def start_ticks(stat_text):
+    """the start of a process in clock ticks after boot: field 22 of its /proc stat, read after the program's name
+    (which may hold spaces and brackets). ValueError where it is not a number."""
+    try:
+        return int(stat_text.rsplit(")", 1)[1].split()[19])
+    except IndexError:
+        raise ValueError("its start time was not in /proc's line")
+
+
+MANAGER_READ = {}
+
+
+def manager_start():
+    """G2.67 (T137), A: WHEN THIS ACCOUNT'S SERVICE MANAGER STARTED, in seconds after boot (Linux, systemd). Run by
+    the manager (the boot service, the record timer): its parent. Typed: the one process of this user named systemd
+    whose parent is process 1. -> ("read", seconds, ""); ("none", None, "") where there is no such process (no user
+    manager: a container, an init without one, a Mac), as before 0.1.11; ("unread", None, why) where it could not be
+    read, never taken as none. In the tests, TARDIGRADE_FAKE_USER_UP_S stands in for it: seconds, "none" or
+    "unread:<why>"; with no value it is none."""
+    if TESTING:
+        f = os.environ.get("TARDIGRADE_FAKE_USER_UP_S", "")
+        if not f or f == "none":
+            return ("none", None, "")
+        if f.startswith("unread:"):
+            return ("unread", None, f[len("unread:"):])
+        return ("read", float(f), "")
+    if MAC:
+        return ("none", None, "")
+    if "v" not in MANAGER_READ:
+        MANAGER_READ["v"] = _manager_start()
+    return MANAGER_READ["v"]
+
+
+def _manager_start():
+    try:
+        pid = os.getppid()
+        with open(f"/proc/{pid}/comm") as f:
+            run_by_it = pid != 1 and f.read().strip() == "systemd"
+        if not run_by_it:
+            P = procs()
+            if not P.ok:
+                return ("unread", None, P.why)
+            pid = manager_pid(P, os.getuid())
+            if pid is None:
+                return ("none", None, "")
+        with open(f"/proc/{pid}/stat") as f:
+            return ("read", start_ticks(f.read()) / os.sysconf("SC_CLK_TCK"), "")
+    except OSError as e:
+        return ("unread", None, f"/proc could not be read: {e.strerror or e}")
+    except ValueError as e:
+        return ("unread", None, str(e))
+
+
 def user_services_up_s():
     """Seconds after boot at which this user's service manager started (Linux, systemd), or None. A boot
     run cannot begin before it, and on some machines the system's own start holds it back for minutes."""
-    if TESTING and os.environ.get("TARDIGRADE_FAKE_USER_UP_S"):
-        return float(os.environ["TARDIGRADE_FAKE_USER_UP_S"])
-    if MAC:
-        return None
-    try:
-        ppid = os.getppid()
-        with open(f"/proc/{ppid}/comm") as f:
-            if f.read().strip() != "systemd":
-                return None
-        with open(f"/proc/{ppid}/stat") as f:
-            ticks = int(f.read().rsplit(")", 1)[1].split()[19])
-        return ticks / os.sysconf("SC_CLK_TCK")
-    except (OSError, ValueError, IndexError):
-        return None
+    st, at, _ = manager_start()
+    return at if st == "read" else None
+
+
+def window_from_s():
+    """G2.67 (T137): the boot window counts from this account's service manager's start where it was read (with
+    lingering off, the first login after a restart starts it), else from the machine's start, as before"""
+    st, at, _ = manager_start()
+    return at if st == "read" else 0.0
 
 
 def in_boot_window():
-    return uptime_s() < float(CFG["boot_window_min"]) * 60
+    return uptime_s() - window_from_s() < float(CFG["boot_window_min"]) * 60
+
+
+def manager_unread_line(why):
+    """G2.67 (T137), line 3: said where the manager's start could not be read, by the boot run and the census"""
+    return (f"when this account's service manager started could not be read ({why}); the boot window is counted "
+            "from the machine's start.")
 
 
 RECORD_WAITS = ", and the record waits for this boot's revive: run tardigrade revive"
@@ -1156,8 +1220,9 @@ def stands_still(d):
     win = float(CFG["boot_window_min"])
     return {"since": at or None, "step": own_line("revive"),     # the real line (T110): a step pasted runs
             "line": f"{since}: the record job is skipped until this boot's revive has run, and the boot run does "
-                    f"nothing any more (this machine has been up longer than the boot window, {win:g} min). "
-                    "A whole revive ends it:"}
+                    "nothing any more (" + ("this account's service manager started longer ago than the boot window"
+                                            if window_from_s() else "this machine has been up longer than the boot "
+                                            "window") + f", {win:g} min). A whole revive ends it:"}
 
 
 def record_file_whole():
@@ -3752,8 +3817,14 @@ class Watch:
 def revive():
     boot = "--boot" in ARGS
     if boot and not DRY:
+        if manager_start()[0] == "unread":
+            log("revive --boot: " + manager_unread_line(manager_start()[2]))        # G2.67 (T137), line 3
         if not in_boot_window():
-            log("revive --boot: the machine has been up too long to be a boot; nothing done")
+            if window_from_s():
+                log(f"revive --boot: this account's service manager started {ago(uptime_s() - window_from_s())} ago, "
+                    f"longer than the boot window ({float(CFG['boot_window_min']):g} min); nothing done")
+            else:
+                log("revive --boot: the machine has been up too long to be a boot; nothing done")
             return 0
         if os.path.exists(marker()):
             log("revive --boot: this boot's revive already ran; nothing done")
@@ -3960,9 +4031,9 @@ def _revive(boot):
     log(f"=== revive v{VERSION} (boot={boot}, dry-run={DRY}) uptime={int(uptime_s())} s, {len(rows)} to look at")
     up_s = user_services_up_s() if boot else None
     if boot:
-        log(f"boot run began {int(uptime_s())} s after boot: "
-            + (f"this user's services came up {int(up_s)} s after boot, then " if up_s is not None else "")
-            + f"this service's own wait of {int(float(CFG['boot_wait_s']))} s (boot_wait_s)")
+        log((f"boot run began {int(uptime_s() - up_s)} s after this account's service manager started (it started "
+             f"{int(up_s)} s after boot): " if up_s is not None else f"boot run began {int(uptime_s())} s after boot: ")
+            + f"this service's own wait of {int(float(CFG['boot_wait_s']))} s (boot_wait_s)")     # G2.67, line 1
         plug = plugin_facts()               # G3.19 (T60), G5.10 (T51): said in the log at each boot; the starts go ahead
         if plug["line"]:
             log(plug["line"])
@@ -4921,6 +4992,7 @@ def census_lines():
     d = census_data()
     LAST_RUNS[0] = {}
     d["comes_back"] = comes_back()      # read here, not in census_data: the report does not say it, so asks nothing
+    d["service_manager_unread"] = manager_start()[2]      # G2.67 (T137), line 3
     d["last_runs"] = LAST_RUNS[0] or None   # G3.43 (T159): None where the census did not come as far as asking
     d["stored_programs"] = stored_programs()
     d["yours_on_the_services"] = list(YOURS)
@@ -4959,6 +5031,8 @@ def census_lines():
         print(f"Waiting for you: {d['waiting']} (a question or a dialog is open in the session)")
     rec = f"{ago(now - d['recorded_at'])} ago, {d['on_record']} session(s)" if d["recorded_at"] else "never"
     print(f"Comes back after a reboot: {d['comes_back']}   Last record: {rec}")
+    if d.get("service_manager_unread"):
+        print("  W" + manager_unread_line(d["service_manager_unread"])[1:])
     if d["next_step_line"]:         # a step's command stands last on a line of its own
         print(d["next_step_line"])
     if d["record_stands_still"]:    # G3.41 (T150): said whether or not a session runs that is not on the record
@@ -6590,7 +6664,9 @@ def who_logs_in():
             out.append("Lingering is on: sessions come back about a minute after boot, with nobody logged in.")
         else:
             out.append("Lingering is OFF: sessions come back only after you log in to this machine.")
-            out.append(late_login("this machine"))
+            out.append("They come back at your first login after a restart, whenever it comes: the boot window "
+                       f"({float(CFG['boot_window_min']):g} minutes) counts from that login's start of your account's "
+                       "service manager." if manager_start()[0] == "read" else late_login("this machine"))   # G2.67
             # T149, the limit as it is until 0.1.11: they run under this account's systemd, which ends soon after the
             # last login unless something of a login still runs. T152: once a session runs again, a record run lets
             # fewer than three that ended go (as closed by their owner), and revive reads the record's sessions only.

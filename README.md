@@ -520,10 +520,11 @@ Setup tells you this for your machine. It never changes it for you.
 - **Linux.** With *lingering* on for your user, sessions come back about a minute after boot with nobody logged in.
   With it off, they come back when you log in. To switch it on, a person runs once:
   `sudo loginctl enable-linger $USER`.
-  Lingering off has two limits until 0.1.11. The boot service acts only on a machine up for less than
-  `boot_window_min` (40) minutes, and that is counted from the machine's start, not from your login: after a
-  first login later than that, nothing comes back by itself, and the step is `tardigrade revive`. Until you
-  have run that revive nothing new is recorded; after it the record goes on. And the sessions that came back
+  With lingering off, the sessions come back at your first login after a restart, whenever it comes: the boot
+  window (`boot_window_min`, 40 minutes) is counted from the start of your account's service manager, which that
+  login starts. Where that start cannot be read, the window is counted from the machine's start, as before
+  0.1.11, and the boot run's log and the census say so; after a first login later than that, the step is
+  `tardigrade revive`. Lingering off has one more limit until 0.1.11: the sessions that came back
   by themselves end soon after your last login on the machine ends (a closed ssh connection is one), unless
   something you started in a login is still running; your next login brings nothing back. Run
   `tardigrade revive` first at that login, before you start another session: once one is running, Tardigrade
@@ -531,8 +532,9 @@ Setup tells you this for your machine. It never changes it for you.
   After that no command of this version brings them back (read in the code; three were typed, below); the
   census still lists them under DOWN with their folders. When sessions end this way, the system lists your
   account's service manager as failed until your next login. With lingering on they stay.
-  What was seen of these limits, on 2026-11-26 on a stock Ubuntu 24.04 virtual machine (systemd 255) with
-  lingering off and stand-in sessions throughout. The first limit, two trials: with nothing changed, a first
+  What was seen of these limits with the 0.1.10.4 work, before the first was cured in 0.1.11, on 2026-11-26 on a
+  stock Ubuntu 24.04 virtual machine (systemd 255) with lingering off and stand-in sessions throughout. The
+  first limit, two trials: with nothing changed, a first
   login 42 minutes after the machine's start brought nothing back (the boot run said the machine had been up
   too long to be a boot), and the step, typed 12 minutes later, brought both sessions back; with
   `boot_window_min` set to 2 for the second trial, a first login 152 s after the start brought nothing back
@@ -658,7 +660,7 @@ file's other keys are used.
 | `stagger_s` | `3` | Seconds between two session starts. |
 | `retry_gap_s` | `60` | Seconds between retry rounds for a start that did not come up. A start that is only a little late is looked at in every pass meanwhile. |
 | `starts_at_once` | `4` | At most this many sessions started and not yet seen up. The wait after each start overlaps with the next starts; the decision to start is still made one session at a time. Lower it on a small machine. |
-| `boot_window_min` | `40` | The boot service acts only on a machine up for less than this, counted from the machine's start and not from your login (see "Who has to log in after a restart"). |
+| `boot_window_min` | `40` | The boot service acts only within this many minutes, counted on Linux from the start of your account's service manager (with lingering off, your first login after a restart) where that can be read, else from the machine's start (see "Who has to log in after a restart"). |
 | `boot_wait_s` | `45` | Seconds the boot service waits before its run. Run setup again after changing it. |
 | `retry_min` | `25` | How long failed starts are retried. The network can lag at boot. |
 | `shell` | your login shell | `bash` or `zsh`. Sessions start through it, so your own `claude` setup loads. |
@@ -785,7 +787,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 281 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 282 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

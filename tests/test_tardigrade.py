@@ -5732,6 +5732,80 @@ os.execv(TMUX, [TMUX] + a)
         self.assertEqual(self.logged("asked once how it takes a #"), 1)
 
 
+    def test_G2_67_the_boot_window_counts_from_this_accounts_service_manager_start(self):
+        """T137, seen 2026-11-26 on a stock virtual machine with lingering off: a first login 42 minutes after the
+        machine's start brought nothing back (the boot run said the machine had been up too long to be a boot). Now
+        the boot window counts from the start of this account's service manager where it can be read (a login with
+        lingering off starts it), so that login brings them back. Where it is not there (no user manager), nothing
+        changes; where it could not be read, nothing changes and the words say so."""
+        tool = self.load_tool()
+        # 1. THE READ. The manager is the one process of this user named systemd whose parent is process 1.
+        P = tool.Procs({10: (1, 1000, "systemd"), 11: (10, 1000, "systemd"), 12: (1, 1001, "systemd"),
+                        13: (1, 1000, "bash")})
+        self.assertEqual(tool.manager_pid(P, 1000), 10)
+        self.assertIsNone(tool.manager_pid(P, 1002))
+        P[14] = (1, 1000, "systemd")
+        with self.assertRaises(ValueError) as e:
+            tool.manager_pid(P, 1000)
+        self.assertEqual(str(e.exception), "2 service managers of this account were running")
+        stat = "4242 (sys temd) (x) S 1 4242 4242 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 123456 2 3 4"
+        self.assertEqual(tool.start_ticks(stat), 123456)
+        for bad in ("4242 (systemd) S 1 2", "4242 (systemd) S 1 4242 4242 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 x 2"):
+            with self.assertRaises(ValueError):
+                tool.start_ticks(bad)
+        # 2. A FIRST LOGIN 42 MINUTES AFTER THE MACHINE'S START (2523 s), its manager started 63 s before the run:
+        # the boot run brings both back and says when it began from the manager's start
+        self.cfg({"wake": "idle", "settle_s": 3})
+        for nm in ("alpha", "beta"):
+            self.start_lane(nm, nm.title() + " Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        n = len(self.launches())
+        late = {"TARDIGRADE_FAKE_UPTIME_S": "2523"}
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_USER_UP_S="2460", **late)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("boot run began 63 s after this account's service manager started (it started 2460 s after "
+                      "boot): this service's own wait of 45 s (boot_wait_s)", out)
+        self.assertIn("revive: 2 started", out)
+        self.wait_launches(n + 2)
+        self.assertTrue(os.path.exists(self.state("revived-boot-a")))
+        # 3. ITS MANAGER STARTED LONGER AGO than the window: nothing done, and the line says from what it counted
+        self.reboot()
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_BOOT_ID="boot-b", TARDIGRADE_FAKE_USER_UP_S="100",
+                          TARDIGRADE_FAKE_UPTIME_S="3100")
+        self.assertIn("revive --boot: this account's service manager started 50 min ago, longer than the boot "
+                      "window (40 min); nothing done", out)
+        # 4. NO USER MANAGER (none): as before 0.1.11, counted from the machine's start, and no word of the manager
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_BOOT_ID="boot-c", TARDIGRADE_FAKE_USER_UP_S="none",
+                          **late)
+        self.assertIn("revive --boot: the machine has been up too long to be a boot; nothing done", out)
+        self.assertNotIn("service manager", out)
+        # 5. COULD NOT BE READ: never taken as none in its words; counted from the machine's start, and said so by
+        # the boot run and the census
+        why = "unread:/proc could not be read: Permission denied"
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_BOOT_ID="boot-d", TARDIGRADE_FAKE_USER_UP_S=why, **late)
+        self.assertIn("revive --boot: when this account's service manager started could not be read (/proc could not "
+                      "be read: Permission denied); the boot window is counted from the machine's start.", out)
+        self.assertIn("revive --boot: the machine has been up too long to be a boot; nothing done", out)
+        self.assertEqual(len(self.launches()), n + 2, "nothing more was started")
+        text = self.tg("census", TARDIGRADE_FAKE_USER_UP_S=why)[1]
+        self.assertIn("\n  When this account's service manager started could not be read (/proc could not be read: "
+                      "Permission denied); the boot window is counted from the machine's start.\n", text)
+        self.assertNotIn("could not be read (/proc", self.tg("census")[1])
+        # 6. SETUP'S LINE for lingering off: the late-login limit only where the start is not read
+        from unittest import mock
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_LINGER="no", TARDIGRADE_FAKE_ACCOUNT="you",
+                             TARDIGRADE_FAKE_USER_UP_S="60"):
+            self.assertEqual(tool.who_logs_in()[1], "They come back at your first login after a restart, whenever it "
+                             "comes: the boot window (40 minutes) counts from that login's start of your account's "
+                             "service manager.")
+        for st in ("none", why):
+            with mock.patch.dict(os.environ, TARDIGRADE_FAKE_LINGER="no", TARDIGRADE_FAKE_ACCOUNT="you",
+                                 TARDIGRADE_FAKE_USER_UP_S=st):
+                self.assertTrue(tool.who_logs_in()[1].startswith("If that login comes more than 40 minutes after "
+                                                                 "this machine started"), st)
+
+
 class Census(Base):
     def test_G3_45_the_line_for_runs_that_are_no_session_says_what_was_read(self):
         """T165: a print-mode run that a script started was counted as "started by other sessions" """
@@ -9694,8 +9768,8 @@ end(0)
         finally:
             if run.poll() is None:
                 run.kill()
-        self.assertIn("boot run began 275 s after boot: this user's services came up 230 s after boot, then this "
-                      "service's own wait of 45 s (boot_wait_s)", out)
+        self.assertIn("boot run began 45 s after this account's service manager started (it started 230 s after "
+                      "boot): this service's own wait of 45 s (boot_wait_s)", out)        # G2.67 (T137), line 1
         self.assertRegex(text, r"This boot's restore began .+ after boot: this user's services came up .+ after boot, "
                                r"then its own wait of 45 s")
 
@@ -9913,7 +9987,7 @@ end(0)
                                                                     "run `tardigrade revive` again.")), \
                     mock.patch.object(tool, "YOURS", ["A drop-in of yours: run setup."]), \
                     mock.patch.object(tool, "stands_still", lambda d: still), \
-                    mock.patch.dict(os.environ, TMUX_TMPDIR="/x"):
+                    mock.patch.dict(os.environ, TMUX_TMPDIR="/x", TARDIGRADE_FAKE_USER_UP_S="unread:why"):    # G2.67
                 out, was = io.StringIO(), sys.gettrace()
                 sys.settrace(trace)
                 try:
