@@ -138,7 +138,7 @@ def planted_pause(point):
         return
     at, _, secs = os.environ.get("TARDIGRADE_FAKE_PAUSE_AT", "").partition(":") if TESTING else ("", "", "")
     if at == point:
-        with open(os.path.join(HOME, "paused-" + point), "w") as f:
+        with open(os.path.join(HOME, "paused-" + point), "w", encoding="utf-8", errors="strict") as f:
             f.write(f"{os.getpid()}\n")
         time.sleep(float(secs or 0))
 

@@ -11443,7 +11443,7 @@ class Names(Base):
         for verb in (("record",), ("record", "--force")):
             time.sleep(1.1)                               # a record that wrote would change last_seen
             rc, out = self.tg(*verb)
-            self.assertEqual(rc, 0, out)
+            self.assertEqual(rc, 1 if "--force" in verb else 0, out)     # G1.21 (T112): the force word, skipped, 1
             self.assertIn(f"record: skipped ({why}); the record is kept as it was", out, verb)
             self.assertEqual(fread(table), before, f"{verb}: the record changed")
         rc, out = self.tg("census")
