@@ -9432,6 +9432,10 @@ end(0)
                 "by_hand": [{"name": "Alpha", "session_id": "a" * 8, "in_place_of": "b" * 8}],
                 "sessions": {"hidden": [row], "with_window": [row], "down": [dict(row, not_started_since=now)],
                              "coming_back": [row], "waiting_stopped": [row]}}
+        # G3.41 (T150): the stands-still lines, as stands_still() gives them where the record job waits
+        still = {"since": now, "step": tool.own_line("revive"),
+                 "line": "The record has stood still since then: the record job is skipped until this boot's revive "
+                         "has run. A whole revive ends it:"}
         seen = set()
 
         def trace(frame, event, arg):
@@ -9455,6 +9459,7 @@ end(0)
                     mock.patch.object(tool, "down_why", lambda *a: ("start it", "its place is taken. Next step: end it, then "
                                                                     "run `tardigrade revive` again.")), \
                     mock.patch.object(tool, "YOURS", ["A drop-in of yours: run setup."]), \
+                    mock.patch.object(tool, "stands_still", lambda d: still), \
                     mock.patch.dict(os.environ, TMUX_TMPDIR="/x"):
                 out, was = io.StringIO(), sys.gettrace()
                 sys.settrace(trace)
@@ -9493,7 +9498,8 @@ end(0)
                  r"^Login differs: .* Its row keeps the recorded one\..*\(That holds",
                  r"^Session file could not be read: .* Its row on the record is kept as it was; it is not taken as gone\.$",
                  r"^A RESTORE IS RUNNING: ", r"^Down during the restore: ",
-                 r"^Alpha \(aaaaaaaa\) was started by hand while the restore was bringing back "]
+                 r"^Alpha \(aaaaaaaa\) was started by hand while the restore was bringing back ",
+                 "^" + re.escape(tool.own_line("revive")) + "$"]     # a step's own line: the clause is on the line above
         n = 0
         for text in texts:
             for line in text.splitlines():
@@ -9508,7 +9514,7 @@ end(0)
                           "To bring one back: `tardigrade revive --only NAME`", "`tardigrade revive` tries them again.",
                           "have it answered after a restart: tardigrade trust on", "A restart now brings back the sessions",
                           "then `tardigrade revive --only NAME` attaches one.", "and a revive starts it that way.",
-                          "run `tardigrade revive` again."):
+                          "run `tardigrade revive` again.", "A whole revive ends it:"):
                 got = [x for x in text.splitlines() if words in x]
                 self.assertTrue(got and all(x.endswith(said) for x in got), words)
         # and not a word of it where the settings file reads

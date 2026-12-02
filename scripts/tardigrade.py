@@ -575,7 +575,7 @@ def of_the_copy():
 
 
 # in a line of the census: a step or a promise that is not true while nothing is started
-HINTS = re.compile(r"tardigrade revive|`revive`|revive (?:starts|brings|attaches|tries)|brings? (?:it|them|one|back)\b|run setup"
+HINTS = re.compile(r"tardigrade revive|`revive`|revive (?:starts|brings|attaches|tries|ends)|brings? (?:it|them|one|back)\b|run setup"
                    r"|setup again|trust on\b|tardigrade record|record --|next record|restart now")
 ONCE_MENDED = " (That holds only once the settings file is mended.)"
 
