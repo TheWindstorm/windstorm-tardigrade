@@ -3215,6 +3215,101 @@ class Revive(Base):
         rc, out = self.tg("revive", "--only", "Nobody Lane")
         self.assertEqual((rc, "revive --only: no session on the record is named 'Nobody Lane'" in out), (1, True), out)
 
+    def test_G2_72_a_word_a_command_does_not_read_stops_it_before_its_first_act(self):
+        """T156. Seen with the 0.1.10.4 work and stand-ins: `revive --only` with no name, `revive --only=NAME` and a
+        mistyped `revive --dryrun` each started both sessions on the record for real; `trust on --dry-run` switched
+        trust answering on; `census --save --dry-run` wrote a census file. Now each such form names the word and the
+        form the command reads, ends with exit 2 and leaves the whole home as it was: no start, no marker of the boot,
+        the record byte for byte. Then `revive --only NAME` brings back that one and a plain `revive` the other."""
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        by_sid = {x["sid"]: x["pid"] for x in self.launches()}
+        for sid, tm in ((a, "alpha"), (b, "beta")):
+            self.kill(by_sid[sid])
+            self.until(lambda tm=tm: self.tmux(self.sock, "has-session", "-t", "=" + tm)[0] != 0, "its window to go")
+
+        def listing():      # every file, folder and link of the home: kind, mode and what a file holds
+            out = {}
+            for d, dirs, files in os.walk(self.home):
+                for n in dirs + files:
+                    p = os.path.join(d, n)
+                    st = os.lstat(p)
+                    held = ""
+                    if stat.S_ISREG(st.st_mode):
+                        with open(p, "rb") as f:
+                            held = hashlib.sha256(f.read()).hexdigest()
+                    elif stat.S_ISLNK(st.st_mode):
+                        held = os.readlink(p)
+                    out[os.path.relpath(p, self.home)] = (oct(st.st_mode), held)
+            return out
+        record = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        with open(record, "rb") as f:
+            kept = f.read()
+        self.assertEqual(sorted(r["name"] for r in self.table()["lanes"]), ["Alpha Lane", "Beta Lane"])
+        before, n = listing(), len(self.launches())
+        forms = {
+            ("revive", "--only"): "--only needs its value as the next word",
+            ("revive", "--only=Alpha Lane"): "'--only=Alpha Lane' is not a word revive reads",
+            ("revive", "--dryrun"): "'--dryrun' is not a word revive reads",
+            ("revive", "--only", "--dry-run"): "--only needs its value as the next word",
+            ("revive", "--dry-run", "--only"): "--only needs its value as the next word",
+            ("revive", "--boot", "--dryrun"): "'--dryrun' is not a word revive reads",
+            ("revive", "--all"): "--all is read only with --dry-run",
+            ("revive", "--help"): "'--help' is not a word revive reads",
+            ("record", "--dryrun"): "'--dryrun' is not a word record reads",
+            ("record", "--accept"): "--accept needs its value as the next word",
+            ("open", "--dryrun"): "'--dryrun' is not a word open reads",
+            ("setup", "--dryrun"): "'--dryrun' is not a word setup reads",
+            ("uninstall", "--dryrun"): "'--dryrun' is not a word uninstall reads",
+            ("census", "--save", "--dry-run"): "'--dry-run' is not a word census reads",
+            ("census", "--dry-run", "--save"): "'--dry-run' is not a word census reads",
+        }
+        reads = {"revive": "revive [--boot] [--only NAME] [--dry-run [--all] [--start-file]]",
+                 "record": "record [--dry-run] [--force] [--accept NAME] [--no-herdr]", "open": "open [--dry-run]",
+                 "setup": "setup [--dry-run] [--print-units] [--downgrade]", "uninstall": "uninstall [--dry-run]",
+                 "census": "census [--json] [--save]"}
+        for form, why in forms.items():
+            rc, out = self.tg(*form)
+            self.assertEqual(rc, 2, (form, out))
+            self.assertIn(f"{form[0]}: {why}, so nothing was done. {form[0]} reads: {reads[form[0]]}.", out, form)
+            self.assertEqual(listing(), before, f"`{' '.join(form)}` changed the home:\n{out}")
+            self.assertEqual(len(self.launches()), n, (form, out))
+        with open(record, "rb") as f:
+            self.assertEqual(f.read(), kept)
+        self.assertEqual([x for x in listing() if os.path.basename(x).startswith("revived-")], [])
+        # before the first act: in a home where nothing is set up yet, a refused form makes no folder either
+        fresh = os.path.join(self.tmp, "fresh")
+        os.makedirs(fresh)
+        shutil.copy(os.path.join(self.home, "tardigrade-test-home"), fresh)
+        for form in (("revive", "--dryrun"), ("census", "--save", "--dry-run"), ("setup", "--dryrun")):
+            rc, out = self.tg(*form, HOME=fresh)
+            self.assertEqual((rc, sorted(os.listdir(fresh))), (2, ["tardigrade-test-home"]), (form, out))
+        # trust: each way in a home whose setting is the other way; the settings file stays byte for byte
+        settings = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        for on in (False, True):
+            self.cfg({"answer_trust": on})
+            with open(settings, "rb") as f:
+                was = f.read()
+            form = ("trust", "off" if on else "on", "--dry-run")
+            rc, out = self.tg(*form)
+            self.assertEqual(rc, 2, (form, out))
+            self.assertIn("trust: '--dry-run' is not a word trust reads, so nothing was done. trust reads: trust, trust "
+                          "on, or trust off.", out)
+            with open(settings, "rb") as f:
+                self.assertEqual(f.read(), was, form)
+            self.assertIn("Trust answering is ON" if on else "Trust answering is OFF", self.tg("trust")[1], form)
+        self.cfg({"answer_trust": False})
+        # the forms it reads still do what they did: that one, then the other
+        rc, out = self.tg("revive", "--only", "Alpha Lane")
+        self.assertEqual(rc, 0, out)
+        new = self.wait_launches(n + 1)[-1]
+        self.assertEqual(new["argv"][new["argv"].index("--resume") + 1], a, out)
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 0, out)
+        new = self.wait_launches(n + 2)[-1]
+        self.assertEqual(new["argv"][new["argv"].index("--resume") + 1], b, out)
+
     def test_G3_37_under_down_last_seen_is_when_a_record_last_saw_the_session_running(self):
         """T105. Seen on a stock machine with 0.1.10.1: "last seen 2 s ago" for a session that had not run for five
         minutes; the number was counted from the moment the record noted it gone. A row whose two times differ by

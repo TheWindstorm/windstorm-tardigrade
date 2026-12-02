@@ -6843,6 +6843,67 @@ def trust_cmd():
     return 0
 
 
+# G2.72 (T156): THE WORDS EACH COMMAND READS, and nothing else. A word a command does not read (a mistyped
+# `--dry-run`, `--only=NAME`, `--help` after a command) or an option whose value is missing stops the command
+# before its first act: no folder, no log line, no start, exit 2, as an unknown command. Every word a released
+# version's own service files and start lines type is here (`revive --boot`, `record`, `wait SESSION`), and so is
+# every form the README, the skill and the tool's own steps name.
+#   command: (the form as printed, words that stand alone, options followed by a value, plain words it takes)
+WORDS = {
+    "census": ("census [--json] [--save]", {"--json", "--save"}, (), ()),
+    "status": ("status [--json] [--save]", {"--json", "--save"}, (), ()),
+    "report": ("report", set(), (), ()),
+    "record": ("record [--dry-run] [--force] [--accept NAME] [--no-herdr]",
+               {"--dry-run", "--force", "--no-herdr"}, ("--accept",), ()),
+    "revive": ("revive [--boot] [--only NAME] [--dry-run [--all] [--start-file]]",
+               {"--boot", "--dry-run", "--all", "--start-file"}, ("--only",), ()),
+    "open": ("open [--dry-run]", {"--dry-run"}, (), ()),
+    "setup": ("setup [--dry-run] [--print-units] [--downgrade]", {"--dry-run", "--print-units", "--downgrade"}, (), ()),
+    "uninstall": ("uninstall [--dry-run]", {"--dry-run"}, (), ()),
+    "trust": ("trust, trust on, or trust off", set(), (), ("on", "off")),
+    "wait": ("wait SESSION", set(), (), None),        # None: one word of any kind (the session's id)
+}
+
+
+def word_shown(w):
+    return f"'{w}'" if w.isprintable() else ascii(w)
+
+
+def words_refused(cmd, args):
+    """G2.72: None where every word is one this command reads; else the one line that says what was not read, what
+    the command reads, and that nothing was done. Asked before the command's first act."""
+    form, alone, valued, plain = WORDS[cmd]
+    why, i, seen = None, 0, set()
+    while i < len(args) and why is None:
+        w = args[i]
+        if w in valued:
+            if i + 1 >= len(args) or args[i + 1].startswith("--"):
+                why = f"{w} needs its value as the next word"
+            elif w in seen:
+                why = f"{w} is given twice"
+            seen.add(w)
+            i += 2
+            continue
+        if w in alone:
+            seen.add(w)
+        elif plain is None and not w.startswith("-") and "plain" not in seen:
+            seen.add("plain")
+        elif plain and w in plain and "plain" not in seen:
+            seen.add("plain")
+        else:
+            why = f"{word_shown(w)} is not a word {cmd} reads"
+        i += 1
+    if why is None and cmd == "revive" and "--dry-run" not in seen:
+        lone = [w for w in ("--all", "--start-file") if w in seen]
+        if lone:
+            why = f"{lone[0]} is read only with --dry-run"
+    if why is None:
+        return None
+    how = (" Type each option as a word of its own, exactly as written, with its value as the next word." if valued else
+           " Type each option as a word of its own, exactly as written." if alone else "")
+    return f"{cmd}: {why}, so nothing was done. {cmd} reads: {form}.{how}"
+
+
 COMMANDS = {"wait": wait_screen, "report": report_cmd, "trust": trust_cmd, "record": record, "revive": revive, "census": census, "status": census, "open": open_windows,
             "setup": setup, "uninstall": uninstall}
 
@@ -6864,6 +6925,9 @@ if __name__ == "__main__":
         sys.exit(0)
     if cmd not in COMMANDS:
         print(f"unknown command: {cmd}\n{__doc__}")
+        sys.exit(2)
+    if words_refused(cmd, ARGS):        # G2.72 (T156): before the first act, as an unknown command
+        print(words_refused(cmd, ARGS))
         sys.exit(2)
     # G3.29 (T80), family rule 28: nothing we make has a group or other write bit, whatever umask we were started
     # with (a job runner on a shared machine was seen starting every job with umask 000)

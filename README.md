@@ -176,9 +176,10 @@ working with Claude Code 2.1.330; that is what was seen, not a lowest version.
 In Claude Code you can say these in plain words. In a terminal, each is
 `python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py <command>`.
 
-Type each option exactly as it stands here: until 0.1.11 the tool passes over a word it does not read and runs
-the command without it, so a mistyped `--dry-run` acts for real, `trust on --dry-run` switches it on (trust has
-no dry run), and `revive --only` wants the name as its next word.
+Type each option exactly as it stands here. From 0.1.11 a command given a word it does not read (a mistyped
+`--dry-run`, `--only=NAME`, `trust on --dry-run`: trust has no dry run) or an option without its value
+(`revive --only` wants the name as its next word) does nothing: it names the word and the form it reads, and ends
+with exit code 2. Before 0.1.11 the tool passed over such a word and ran the command without it.
 
 ### The census
 
@@ -763,7 +764,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 271 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 272 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

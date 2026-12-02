@@ -33,9 +33,10 @@ If neither file exists, this skill was installed without its plugin. Get the scr
 | Have the trust question answered after a restart | `trust on` (see below) |
 | Switch it off | `uninstall` |
 
-Type each option exactly as it stands here: until 0.1.11 the tool passes over a word it does not read and runs
-the command without it, so a mistyped `--dry-run` acts for real, `trust on --dry-run` switches it on (trust has
-no dry run), and `revive --only` wants the name as its next word.
+Type each option exactly as it stands here. From 0.1.11 a command given a word it does not read (a mistyped
+`--dry-run`, `--only=NAME`, `trust on --dry-run`: trust has no dry run) or an option without its value
+(`revive --only` wants the name as its next word) does nothing: it names the word and the form it reads, and ends
+with exit code 2. Before 0.1.11 the tool passed over such a word and ran the command without it.
 
 ## Setup
 
