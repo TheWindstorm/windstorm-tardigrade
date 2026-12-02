@@ -230,9 +230,11 @@ def private_dirs():
             pass
 
 
-def log(msg):
+def log(msg, bare=False):
+    """bare: a command the person is to type, printed alone on its line so its ends are the line's ends (T110); the
+    log file keeps its time in front, as on every line there"""
     line = f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {msg}"
-    print(line, flush=True)
+    print(msg if bare else line, flush=True)
     if READS[0]:        # G3.30 (T81): a run that only reads says its lines on the screen and writes no log
         return
     try:
@@ -4302,9 +4304,14 @@ def say_not_back(report, not_back):
         log(f"revive: exit code {NOT_ALL_BACK}: the count could not tell which of the started sessions run "
             f"({report['cannot_tell']}); none is counted as back. Run tardigrade census in a minute.")
     if named:
-        log("revive: a session that will not come back (its folder or its conversation is gone) is let go with "
-            "`tardigrade record --force`: it moves every session that is not running to the down list, and "
-            "`tardigrade revive --only NAME` brings one back from there.")
+        # rule of T110: no backtick, and each command alone on a line of its own. This line is printed right after a
+        # run in which sessions were not seen back and is the one most often handed on: inside a shell's double
+        # quotes a backtick would run the force step, which lets go every session that is not running
+        log("revive: a session that will not come back (its folder or its conversation is gone) is let go with the "
+            "record command's force word, which moves every session that is not running to the down list:")
+        log("tardigrade record --force", bare=True)
+        log("revive: one is brought back from the down list by its name:")
+        log("tardigrade revive --only NAME", bare=True)
 
 
 def say_tab(r):

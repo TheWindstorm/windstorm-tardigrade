@@ -186,13 +186,14 @@ Type each option exactly as it stands here. From 0.1.11 a command given a word i
 with exit code 2. Before 0.1.11 the tool passed over such a word and ran the command without it.
 
 A revive ends with exit code 0 where every session it set out to bring back runs at its end (one with a question
-open on its screen runs), and with 10 where one did not: it was not started, it was given up, it started and ended
-again, or the count could not read which ones run. Its last lines then name each one, and the way to let go one that
-will not come back. 1 means it did not run (tmux is not there, its lock folder holds what is not its own, the process
+open on its screen runs), and with 10 where not every session is known to be back: one was not started, was given
+up, or started and ended again, or the count could not read which ones run. Its last lines then say which, and the way
+to let go one that will not come back. 1 means it did not run (tmux is not there, its lock folder holds what is not its own, the process
 list could not be read, or the session named with `--only` is not one it starts) and 2 a word it does not read. A dry
 run starts nothing and ends with 0, and so do a boot run that has nothing to do and a revive that finds another one
 running. Up to 0.1.10 a revive in which a session did not come back ended with 0. On Linux the boot service's run ends
-with the same code, so after a restart in which a session did not come back systemd lists that service as failed until
+with the same code, so after a restart in which not every session is known to be back systemd lists that service as
+failed until
 this account's service manager next starts (the machine's next start; with lingering off also the next login after a
 last logout). That is true, not a fault: leave it as it is; the step is `tardigrade revive`, and the record timer does
 not depend on the boot service. On a Mac the boot job runs once at login and launchd does not start it again for that

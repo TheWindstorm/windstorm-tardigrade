@@ -121,10 +121,11 @@ After the starts, `revive` keeps looking for a few minutes and prints a count: L
 Show that line. UP-NOT-LOADED means a question is open on that session's screen: the person opens its window.
 
 A revive ends with exit code 0 where every session it set out to bring back runs at its end (one with a question
-open on its screen runs), and with 10 where one did not: it was not started, it was given up, it started and ended
-again, or the count could not read which ones run. Show its last lines: they name each one, and the way to let go one
-that will not come back (`record --force`; run it only when the person says so). 1 means it did not run, and 2 a word
-it does not read. After a restart in which a session did not come back, the boot service is listed as failed until
+open on its screen runs), and with 10 where not every session is known to be back: one was not started, was given
+up, or started and ended again, or the count could not read which ones run. Show its last lines: they say which, and
+the way to let go one that will not come back (`record --force`; run it only when the person says so). 1 means it did
+not run, and 2 a word it does not read. After a restart in which not every session is known to be back, the boot
+service is listed as failed until
 the account's service manager next starts: that is true, not a fault, and it is left as it is.
 
 Before a planned reboot, run `revive --dry-run --all` and show it: it lists the line that will start each
@@ -171,7 +172,7 @@ settings, a folder that stayed) unless the person asks for it in their own words
 Never run `systemctl --user stop`, `restart` or `kill` on `windstorm-tardigrade-revive.service`, before or after an
 uninstall, and never tidy it away: a stop can end the person's tmux server and every session in it. The only hand
 command for a boot service listed as failed is `systemctl --user reset-failed windstorm-tardigrade-revive.service`,
-and not after a boot run that ended with 10: that failed state says a session did not come back.
+and not after a boot run that ended with 10: that failed state says not every session is known to be back.
 
 ## What it never does
 
