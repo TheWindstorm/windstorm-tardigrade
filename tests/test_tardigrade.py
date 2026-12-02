@@ -2903,22 +2903,27 @@ class Revive(Base):
         at = [i for i, x in enumerate(lines) if x.startswith("The record has stood still since ")]
         self.assertEqual(len(at), 1, out)
         self.assertRegex(lines[at[0]], "^" + line + "$")
-        self.assertEqual(lines[at[0] + 1], "tardigrade revive", out)
+        step = f"{shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} revive"     # the real line, as setup's steps are
+        self.assertEqual(lines[at[0] + 1], step, out)
         self.assertTrue(lines[at[0] - 1].startswith("Comes back after a reboot: "), out)       # in the header, under it
         d = json.loads(self.tg("census", "--json", **new)[1])
         self.assertEqual((d["record_stands_still"]["since"], d["record_stands_still"]["step"]),
-                         (recorded, "tardigrade revive"))
+                         (recorded, step))
         self.start_lane("gamma", "Gamma Lane")                   # one that is not on the record: said all the same
         rc, out = self.tg("census", **new)
         self.assertEqual(len([x for x in out.splitlines() if x.startswith("The record has stood still since ")]), 1, out)
-        self.assertIn("\ntardigrade revive\n", out)
+        self.assertIn("\n" + step + "\n", out)
         n = len(self.launches())
-        rc, out = self.tg(*lines[at[0] + 1].split()[1:], **new)  # the step, as printed
+        # the step, as printed, through a shell in this test's made home: the line itself runs, not a word of it
+        r = subprocess.run(["/bin/sh", "-c", lines[at[0] + 1]], capture_output=True, text=True, timeout=240,
+                           env=dict(self.env, **{k: str(v) for k, v in new.items()}))
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 0, out)
         self.wait_launches(n + 2)
         self.assertTrue(os.path.exists(self.state("revived-boot-b")), out)
         rc, out = self.tg("census", **new)
         self.assertNotIn("stood still", out)
-        self.assertNotIn("\ntardigrade revive\n", out)
+        self.assertNotIn("\n" + step + "\n", out)
         self.assertIsNone(json.loads(self.tg("census", "--json", **new)[1])["record_stands_still"])
         rc, out = self.tg("record", **new)                       # and the record job goes on
         self.assertNotIn("skipped", out)

@@ -1086,7 +1086,7 @@ def stands_still(d):
     since = (f"The record has stood still since {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))} "
              f"({ago(time.time() - at)} ago)" if at else "Nothing has been recorded yet")
     win = float(CFG["boot_window_min"])
-    return {"since": at or None, "step": "tardigrade revive",
+    return {"since": at or None, "step": own_line("revive"),     # the real line (T110): a step pasted runs
             "line": f"{since}: the record job is skipped until this boot's revive has run, and the boot run does "
                     f"nothing any more (this machine has been up longer than the boot window, {win:g} min). "
                     "A whole revive ends it:"}
