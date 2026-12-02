@@ -5768,7 +5768,7 @@ os.execv(TMUX, [TMUX] + a)
                       "boot): this service's own wait of 45 s (boot_wait_s)", out)
         self.assertIn("revive: 2 started", out)
         self.wait_launches(n + 2)
-        self.assertTrue(os.path.exists(self.state("revived-boot-a")))
+        self.assertTrue(os.path.exists(self.state(f"revived-boot-a-{2460 * os.sysconf('SC_CLK_TCK')}")))  # G2.69
         # 3. ITS MANAGER STARTED LONGER AGO than the window: nothing done, and the line says from what it counted
         self.reboot()
         rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_BOOT_ID="boot-b", TARDIGRADE_FAKE_USER_UP_S="100",
@@ -5804,6 +5804,100 @@ os.execv(TMUX, [TMUX] + a)
                                  TARDIGRADE_FAKE_USER_UP_S=st):
                 self.assertTrue(tool.who_logs_in()[1].startswith("If that login comes more than 40 minutes after "
                                                                  "this machine started"), st)
+
+
+    def test_G2_69_a_login_that_starts_the_service_manager_anew_brings_back_what_the_record_holds(self):
+        """T149, seen 2026-11-26 on a stock virtual machine with lingering off: the boot run brought the sessions back
+        at the first login and wrote this boot's marker; the last logout ended the account's service manager and the
+        sessions with it; the next login started it anew, and the boot run said this boot's revive already ran. Now
+        the marker is named by the life of the service manager where its start can be read, so the next login is a
+        start of its own; the note says that the machine did not restart."""
+        tick = os.sysconf("SC_CLK_TCK")
+        did_not = ("Windstorm Tardigrade: the machine did not restart: this account's background services stopped and "
+                   "started again, and its sessions ended with them (a last logout does that where lingering is off). "
+                   "Your session was brought back at ")
+        self.cfg({"auto_revive": True})         # as setup leaves it: the record job waits for this start's revive
+        self.start_lane("alpha", "Alpha Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        n = len(self.launches())
+        # 1. THE FIRST LOGIN after the restart: its life's marker, and the note says the machine restarted
+        first = {"TARDIGRADE_FAKE_UPTIME_S": "100", "TARDIGRADE_FAKE_USER_UP_S": "60"}
+        rc, out = self.tg("revive", "--boot", **first)
+        self.wait_launches(n + 1)
+        m1 = self.state(f"revived-boot-a-{60 * tick}")
+        self.assertTrue(os.path.exists(m1), out)
+        self.assertFalse(os.path.exists(self.state("revived-boot-a")), "no marker by the boot id alone")
+        self.assertTrue(self.load_tool().is_ours(m1, "marker"))
+        self.assertTrue(self.wait_typed(1)[-1]["text"].startswith("Windstorm Tardigrade: this machine restarted and "))
+        rc, out = self.tg("record", **first)
+        self.assertNotIn("skipped", out)
+        # 2. THE LAST LOGOUT ended the manager and the session with it (same boot); the next login starts it anew. Its
+        # record job waits for its revive; its boot run brings the session back and says the machine did not restart
+        self.reboot()
+        second = {"TARDIGRADE_FAKE_UPTIME_S": "3050", "TARDIGRADE_FAKE_USER_UP_S": "3000"}
+        rc, out = self.tg("record", **second)
+        self.assertIn("record: skipped", out)
+        self.assertEqual([r["name"] for r in self.table()["lanes"]], ["Alpha Lane"], out)
+        rc, out = self.tg("revive", "--boot", **second)
+        self.assertNotIn("already ran", out)
+        self.assertIn("revive: 1 started", out)
+        self.wait_launches(n + 2)
+        self.assertTrue(os.path.exists(self.state(f"revived-boot-a-{3000 * tick}")))
+        typed = self.wait_typed(2)[-1]["text"]
+        self.assertTrue(typed.startswith(did_not), typed)
+        self.assertNotIn("this machine restarted", typed)
+        rc, out = self.tg("revive", "--boot", **second)
+        self.assertIn("revive --boot: this boot's revive already ran; nothing done", out)
+        rc, out = self.tg("record", TARDIGRADE_FAKE_UPTIME_S="9000", TARDIGRADE_FAKE_USER_UP_S="3000")
+        self.assertNotIn("skipped", out)             # out of its window: this life's revive ran, the record goes on
+        # 3. THE UPDATE: a marker by the boot id alone (0.1.10.x) is told by its time against this manager's start
+        self.reboot()
+        third = {"TARDIGRADE_FAKE_BOOT_ID": "boot-b", "TARDIGRADE_FAKE_UPTIME_S": "200",
+                 "TARDIGRADE_FAKE_USER_UP_S": "150"}
+        old = self.state("revived-boot-b")
+        with open(old, "w") as f:
+            f.write("")
+        now = time.time()
+        os.utime(old, (now - 10, now - 10))             # written after this manager started (50 s ago): this life's
+        rc, out = self.tg("revive", "--boot", **third)
+        self.assertIn("already ran", out)
+        self.assertEqual(len(self.launches()), n + 2)
+        rc, out = self.tg("record", **third)
+        self.assertNotIn("skipped", out)
+        os.utime(old, (now - 3000, now - 3000))         # written before it started: an earlier life's
+        rc, out = self.tg("revive", "--boot", **third)
+        self.assertNotIn("already ran", out)
+        self.wait_launches(n + 3)
+        typed = self.wait_typed(3)[-1]["text"]
+        self.assertTrue(typed.startswith(did_not), typed)
+        # 4. THE START NOT READ: the boot id alone, as before 0.1.11, and the note says the machine restarted
+        self.reboot()
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_BOOT_ID="boot-c", TARDIGRADE_FAKE_UPTIME_S="100",
+                          TARDIGRADE_FAKE_USER_UP_S="unread:x")
+        self.wait_launches(n + 4)
+        self.assertTrue(os.path.exists(self.state("revived-boot-c")), out)
+        self.assertTrue(self.wait_typed(4)[-1]["text"].startswith("Windstorm Tardigrade: this machine restarted and "))
+        # 5. SETUP'S LINE for lingering off: the next login brings them back only where the start is read
+        from unittest import mock
+        tool = self.load_tool()
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_LINGER="no", TARDIGRADE_FAKE_ACCOUNT="you",
+                             TARDIGRADE_FAKE_USER_UP_S="60"):
+            self.assertEqual(tool.who_logs_in()[2], "Sessions that came back by themselves end soon after your last "
+                             "login on this machine ends (a closed ssh connection is one), unless something you "
+                             "started in a login is still running; your next login brings them back, as after a "
+                             "restart. With lingering on they stay.")
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_LINGER="no", TARDIGRADE_FAKE_ACCOUNT="you",
+                             TARDIGRADE_FAKE_USER_UP_S="unread:x"):
+            self.assertIn("your next login brings nothing back", tool.who_logs_in()[2])
+        # 6. the skill names both beginnings of the note; the README says the next login brings them back
+        flat = lambda path: " ".join(fread(os.path.join(ROOT, path)).split())
+        self.assertIn('"Windstorm Tardigrade: this machine restarted", or "Windstorm Tardigrade: the machine did not '
+                      'restart" where only your account\'s background services stopped and started again',
+                      flat(os.path.join("skills", "tardigrade", "SKILL.md")))
+        self.assertIn("your next login brings them back, as after a restart: a new start of your account's service "
+                      "manager is a new start for Tardigrade too, and the wake-up note says that the machine did not "
+                      "restart.", flat("README.md"))
 
 
 class Census(Base):
@@ -7919,7 +8013,11 @@ end(0)
         rc, out = self.tg("setup", TARDIGRADE_FAKE_BOOT_ID="boot-unmarked")
         self.assertFalse(os.path.exists(self.state("revived-boot-unmarked")), out)
         with open("/proc/sys/kernel/random/boot_id") as f:
-            self.assertTrue(os.path.exists(self.state("revived-" + f.read().strip())), out)
+            real = f.read().strip()
+        # G2.69 (T149): the marker is named by this life of the service manager where its start is read, by the
+        # boot alone where it is not (a machine with no service manager for this account)
+        self.assertEqual(len([n for n in os.listdir(self.state(""))
+                              if re.fullmatch("revived-" + re.escape(real) + r"(-[0-9]+)?", n)]), 1, out)
         # and nothing hands it on: not to a tmux server, not to a session's start file
         import importlib.util
         old = dict(os.environ)

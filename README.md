@@ -524,15 +524,16 @@ Setup tells you this for your machine. It never changes it for you.
   window (`boot_window_min`, 40 minutes) is counted from the start of your account's service manager, which that
   login starts. Where that start cannot be read, the window is counted from the machine's start, as before
   0.1.11, and the boot run's log and the census say so; after a first login later than that, the step is
-  `tardigrade revive`. Lingering off has one more limit until 0.1.11: the sessions that came back
-  by themselves end soon after your last login on the machine ends (a closed ssh connection is one), unless
-  something you started in a login is still running; your next login brings nothing back. Run
-  `tardigrade revive` first at that login, before you start another session: once one is running, Tardigrade
-  can take the ended ones as closed by you within a few minutes, and revive then no longer brings them back.
-  After that no command of this version brings them back (read in the code; three were typed, below); the
-  census still lists them under DOWN with their folders. When sessions end this way, the system lists your
-  account's service manager as failed until your next login. With lingering on they stay.
-  What was seen of these limits with the 0.1.10.4 work, before the first was cured in 0.1.11, on 2026-11-26 on a
+  `tardigrade revive`. The sessions that came back by themselves still end soon after your last login on the
+  machine ends (a closed ssh connection is one), unless something you started in a login is still running;
+  your next login brings them back, as after a restart: a new start of your account's service manager is a new
+  start for Tardigrade too, and the wake-up note says that the machine did not restart. Where that start cannot
+  be read, the next login brings nothing back; run `tardigrade revive` first at that login, before you start
+  another session: once one is running, Tardigrade can take the ended ones as closed by you within a few
+  minutes, and revive then no longer brings them back (the census still lists them under DOWN with their
+  folders). When sessions end this way, the system lists your account's service manager as failed until your
+  next login. With lingering on they stay.
+  What was seen of these limits with the 0.1.10.4 work, before the first two were cured in 0.1.11, on 2026-11-26 on a
   stock Ubuntu 24.04 virtual machine (systemd 255) with lingering off and stand-in sessions throughout. The
   first limit, two trials: with nothing changed, a first
   login 42 minutes after the machine's start brought nothing back (the boot run said the machine had been up
@@ -787,7 +788,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 282 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 283 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

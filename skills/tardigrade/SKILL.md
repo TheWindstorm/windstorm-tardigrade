@@ -190,8 +190,9 @@ and not after a boot run that ended with 10: that failed state says not every se
 
 ## If you are a session that was just brought back
 
-You will see a message that begins "Windstorm Tardigrade: this machine restarted". Tardigrade typed it; no
-person did. Your conversation is intact.
+You will see a message that begins "Windstorm Tardigrade: this machine restarted", or "Windstorm Tardigrade:
+the machine did not restart" where only your account's background services stopped and started again (a last
+logout does that where lingering is off). Tardigrade typed it; no person did. Your conversation is intact.
 Anything you had running in the background is gone. Read your handoff or notes if you keep them, check what was in
 progress, start again only what is still needed, and carry on. If nothing was in progress, say so in one line and
 wait.

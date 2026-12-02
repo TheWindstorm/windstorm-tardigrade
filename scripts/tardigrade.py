@@ -1043,8 +1043,51 @@ def uptime_s():
         return float(f.read().split()[0])
 
 
+def life():
+    """G2.69 (T149), A and B: "<boot id>-<start ticks>" of this account's service manager where its start was read;
+    the boot id alone where it was not there or could not be read, as before 0.1.11"""
+    st, at, _ = manager_start()
+    return f"{boot_id()}-{int(round(at * os.sysconf('SC_CLK_TCK')))}" if st == "read" else boot_id()
+
+
 def marker():
-    return os.path.join(STATE, f"revived-{boot_id()}")
+    """this start's marker: revived-<life> (G2.69, T149)"""
+    return os.path.join(STATE, f"revived-{life()}")
+
+
+def old_marker_life():
+    """G2.69 (T149): the marker by the boot id alone (0.1.10.x, or written where the life was not read), where this
+    life is read: "this" where it was written at or after this manager's start, or where its time or the start could
+    not be read (as before); "earlier" where it was written before this manager started; "" where there is none."""
+    old = os.path.join(STATE, f"revived-{boot_id()}")
+    if old == marker() or not os.path.exists(old):
+        return ""
+    try:
+        written = os.stat(old).st_mtime
+    except OSError:
+        return "this"
+    started = time.time() - uptime_s() + manager_start()[1]
+    return "this" if written >= started else "earlier"
+
+
+def marker_here():
+    """G2.69 (T149): this start's revive has run: its marker is there, or an old-form marker of this boot written
+    in this life"""
+    return os.path.exists(marker()) or old_marker_life() == "this"
+
+
+def earlier_life_here():
+    """G2.69 (T149): a revive ran in an earlier life of this account's service manager in this boot: the machine did
+    not restart since (line 2)"""
+    if life() == boot_id():
+        return False
+    if old_marker_life() == "earlier":
+        return True
+    mine = os.path.basename(marker())
+    try:
+        return any(f.startswith(f"revived-{boot_id()}-") and f != mine for f in os.listdir(STATE))
+    except OSError:
+        return False
 
 
 # G3.28 (T79): the tool overwrites or removes only what it wrote. A file is known as ours by a mark it carries,
@@ -1206,7 +1249,7 @@ def record_waits():
     """T138: the record job is skipped until this boot's revive has run, and the boot run does nothing any more
     (auto revive on, no marker of this boot, the machine up for longer than the boot window). A whole revive by
     hand ends it, and so does setup."""
-    return bool(CFG["auto_revive"]) and not in_boot_window() and not os.path.exists(marker())
+    return bool(CFG["auto_revive"]) and not in_boot_window() and not marker_here()
 
 
 def stands_still(d):
@@ -2242,10 +2285,10 @@ def _record():
             "is kept as it was)")
         return skipped()
     if not force:
-        if in_boot_window() and not os.path.exists(marker()):
+        if in_boot_window() and not marker_here():
             log("record: skipped (the machine just started and this boot's revive has not finished)")
             return skipped()
-        if CFG["auto_revive"] and not os.path.exists(marker()):
+        if CFG["auto_revive"] and not marker_here():
             log("record: skipped (this boot's revive has not run; the record is kept as it was)")
             return skipped()
     if not force and run_going() and not starts_finished():
@@ -3565,6 +3608,11 @@ def wake_note(boot):
         log(f"wake_text is not used: its words \"{bad}\" read as Claude Code's usage or limit notice; the default "
             "note is used instead. Change wake_text in config.json.")
         text = WAKE_NOTE
+    if (not CFG.get("wake_text") or bad) and earlier_life_here():      # G2.69 (T149), line 2
+        text = text.replace("this machine restarted and your session was brought back at {when}.",
+                            "the machine did not restart: this account's background services stopped and started "
+                            "again, and its sessions ended with them (a last logout does that where lingering is "
+                            "off). Your session was brought back at {when}.")
     if (not CFG.get("wake_text") or bad) and boot and tmp_emptied():
         text += (" This restart emptied /tmp: scripts, tools or files you kept there are gone; make again only "
                  "what you still need, somewhere that lasts.")
@@ -3826,7 +3874,7 @@ def revive():
             else:
                 log("revive --boot: the machine has been up too long to be a boot; nothing done")
             return 0
-        if os.path.exists(marker()):
+        if marker_here():
             log("revive --boot: this boot's revive already ran; nothing done")
             return 0
     lock = os.path.join(STATE, "lock")
@@ -6671,11 +6719,15 @@ def who_logs_in():
             # last login unless something of a login still runs. T152: once a session runs again, a record run lets
             # fewer than three that ended go (as closed by their owner), and revive reads the record's sessions only.
             out.append("Sessions that came back by themselves end soon after your last login on this machine ends (a "
+                       "closed ssh connection is one), unless something you started in a login is still running; "
+                       "your next login brings them back, as after a restart. With lingering on they stay."
+                       if manager_start()[0] == "read" else
+                       "Sessions that came back by themselves end soon after your last login on this machine ends (a "
                        "closed ssh connection is one), unless something you started in a login is still running, and "
                        "your next login brings nothing back. Run tardigrade revive first at that login, before you "
                        "start another session: once one is running, Tardigrade can take the ended ones as closed by "
                        "you within a few minutes, and revive then no longer brings them back. With lingering on they "
-                       "stay.")
+                       "stay.")       # G2.69 (T149): the second only where the start of the manager was not read
             out.append("To bring them back with nobody logged in, a person runs once: sudo loginctl enable-linger "
                        + shlex.quote(user))
     return out
@@ -7421,7 +7473,7 @@ def sessions_running(mine):
 
 def boot_run_to_come():
     """this boot's revive can still come: revive at boot is on, the machine is inside the boot window, no marker yet"""
-    return bool(CFG["auto_revive"]) and in_boot_window() and not os.path.exists(marker())
+    return bool(CFG["auto_revive"]) and in_boot_window() and not marker_here()
 
 
 def let_go():
