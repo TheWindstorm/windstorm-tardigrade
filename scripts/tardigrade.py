@@ -205,6 +205,11 @@ def private_dirs():
             if not READS[0]:        # G3.30 (T81): a command that only reads makes no folder
                 os.makedirs(d, mode=0o700, exist_ok=True)
             if os.path.isdir(d) and not os.path.islink(d) and os.stat(d).st_mode & 0o7777 != 0o700:
+                if READS[0]:        # G5.29 (T125): a read changes no mode; it says so, with the command that does
+                    print(f"{d} is open to others (mode {os.stat(d).st_mode & 0o7777:o}); it holds what Tardigrade "
+                          "keeps of your sessions. `tardigrade record` closes it (mode 700).",
+                          file=sys.stderr if "--json" in ARGS else sys.stdout, flush=True)
+                    continue
                 os.chmod(d, 0o700)
         except OSError:
             pass
@@ -6935,6 +6940,9 @@ if __name__ == "__main__":
     # G3.30 (T81): a census, a report, a dry run and a bare `trust` only read; setup reads until its first write;
     # uninstall takes away and makes no folder
     READS[0] = DRY or cmd in ("census", "status", "report", "setup", "uninstall") or (cmd == "trust" and not ARGS)
+    if cmd == "open" and not os.path.lexists(STATE) and not os.path.lexists(CFG_DIR):
+        READS[0] = True     # G5.29 (T125): open is not a read, but where nothing is set up it makes nothing
+        print("Nothing of Tardigrade's is set up in this home, so open makes no folder or file of its own.")
     private_dirs()
     if TESTING_IGNORED:     # G5.15: the first line of the run, on the screen (stderr, so --json stays whole) and in the log
         said = ("found TARDIGRADE_TESTING and ignored it: there is no test marker in this home, so this run behaves "

@@ -746,7 +746,9 @@ class Base(unittest.TestCase):
 
     def cfg(self, d):
         p = os.path.join(self.home, ".config", "windstorm-tardigrade")
-        os.makedirs(p, exist_ok=True)
+        if not os.path.isdir(p):        # made as the tool makes it (0700): a read says when it is open (G5.29)
+            os.makedirs(p)
+            os.chmod(p, 0o700)
         cur = {}
         if os.path.exists(os.path.join(p, "config.json")):
             cur = jload(os.path.join(p, "config.json"))
@@ -6721,12 +6723,20 @@ end(0)
         os.chmod(self.home, 0o755)
         self.assertIn(f"1. {os.path.join(self.home, '.local')} can be written by every account", self.tg("census")[1])
         os.chmod(os.path.join(self.home, ".local"), 0o755)
-        # the settings and state folders, and the start files' folder in it, are the tool's own: each run closes the
-        # first two to 0700, which keeps the third out of reach, so none of them is named; the folders above them are
+        # the settings and state folders, and the start files' folder in it, are the tool's own: each run that writes
+        # closes the first two to 0700, which keeps the third out of reach, so none of them is named; the folders above
+        # them are. A read leaves their modes and says so (G5.29, T125).
         for rel in (".config/windstorm-tardigrade", ".local/state/windstorm-tardigrade",
                     ".local/state/windstorm-tardigrade/launch"):
             os.makedirs(os.path.join(self.home, rel), exist_ok=True)
             os.chmod(os.path.join(self.home, rel), 0o777)
+        out = self.tg("census")[1]
+        for rel in (".config/windstorm-tardigrade", ".local/state/windstorm-tardigrade"):
+            self.assertIn(f"{os.path.join(self.home, rel)} is open to others (mode 777)", out)
+            self.assertEqual(os.stat(os.path.join(self.home, rel)).st_mode & 0o777, 0o777, rel)
+        rc, out = self.tg("record")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("another account can write", out)
         self.assertNotIn("another account can write", self.tg("census")[1])
         for rel in (".config/windstorm-tardigrade", ".local/state/windstorm-tardigrade"):
             self.assertEqual(os.stat(os.path.join(self.home, rel)).st_mode & 0o777, 0o700, rel)
@@ -7192,6 +7202,73 @@ end(0)
         shutil.rmtree(os.path.join(self.home, ".config"))
         self.stand_in_services(record=False)
         return lambda: {k: v for k, v in self.whole_home().items() if k != "systemctl.log"}
+
+    def test_G5_29_after_a_read_or_a_dry_run_the_disk_is_as_it_was_in_an_empty_home_and_a_set_up_one(self):
+        """T125. Seen on a stock machine with 0.1.10.2 and 0.1.10.3: a census, a dry run of setup and the other reads
+        each made Tardigrade's two folders in an empty home, and three dry runs wrote a log line. Read in the code:
+        in a set-up home a read set the two folders' modes. Now, in an empty home and in a set-up one, every read
+        and every dry run leaves each name, mode, size, content and change time as it was; a read says when one of
+        the two folders is open to others and names the command that closes it; open makes nothing where nothing
+        is set up."""
+        suite_cfg = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        with open(suite_cfg, "rb") as f:
+            suite_text = f.read()       # the suite's own settings (its tmux, its PATH), back in place for the set-up home
+        self.empty_home()
+
+        def listing():      # every name under the home: mode, size, content, and both change times
+            out = {}
+            for d, dirs, files in os.walk(self.home):
+                for n in dirs + files:
+                    p = os.path.join(d, n)
+                    rel = os.path.relpath(p, self.home)
+                    if rel == "systemctl.log":
+                        continue
+                    st = os.lstat(p)
+                    held = ""
+                    if stat.S_ISREG(st.st_mode):
+                        with open(p, "rb") as f:
+                            held = hashlib.sha256(f.read()).hexdigest()
+                    out[rel] = (oct(st.st_mode), st.st_size, held, st.st_mtime_ns, st.st_ctime_ns)
+            return out
+        reads = (["census"], ["census", "--json"], ["status"], ["report"], ["trust"], ["setup", "--dry-run"],
+                 ["revive", "--dry-run"], ["revive", "--dry-run", "--all"], ["record", "--dry-run"],
+                 ["uninstall", "--dry-run"], ["open", "--dry-run"])
+        state = os.path.join(self.home, ".local", "state", "windstorm-tardigrade")
+        cfgd = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        before = listing()
+        self.assertFalse(os.path.exists(state) or os.path.exists(cfgd))
+        for a in reads + (["open"],):
+            rc, out = self.tg(*a)
+            self.assertEqual(listing(), before, f"`{' '.join(a)}` (exit {rc}) changed an empty home:\n{out}")
+        rc, out = self.tg("open")
+        self.assertIn("Nothing of Tardigrade's is set up in this home, so open makes no folder or file of its own.",
+                      out)
+        # a set-up home with a session on the record
+        os.makedirs(os.path.dirname(suite_cfg))
+        with open(suite_cfg, "wb") as f:
+            f.write(suite_text)
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        self.start_lane("alpha", "Alpha Lane")
+        rc, out = self.tg("record", "--force")
+        self.assertEqual(rc, 0, out)
+        time.sleep(0.05)        # a change made now is told apart from setup's by its time
+        before = listing()
+        for a in reads:
+            rc, out = self.tg(*a)
+            self.assertEqual(listing(), before, f"`{' '.join(a)}` (exit {rc}) changed a set-up home:\n{out}")
+        # a folder open to others: a read says so, names the command that closes it, and leaves the mode
+        for d in (state, cfgd):
+            os.chmod(d, 0o755)
+            before = listing()
+            for a in (["census"], ["revive", "--dry-run"]):
+                rc, out = self.tg(*a)
+                self.assertIn(f"{d} is open to others (mode 755); it holds what Tardigrade keeps of your sessions. "
+                              "`tardigrade record` closes it (mode 700).", out, a)
+                self.assertEqual(listing(), before, f"`{' '.join(a)}` (exit {rc}) changed the home:\n{out}")
+            rc, out = self.tg("record")
+            self.assertEqual((rc, os.stat(d).st_mode & 0o777), (0, 0o700), out)
+            self.assertNotIn("is open to others", self.tg("census")[1])
 
     def test_G3_26_setup_keeps_the_list_of_folders_it_made_and_uninstall_takes_the_empty_ones_away(self):
         """T73: the folders setup (and `systemctl --user enable` for it) made are on a list in setup's own folder; the
