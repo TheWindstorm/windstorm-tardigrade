@@ -6474,7 +6474,104 @@ class Setup(Base):
         t = self.table()
         self.assertEqual(sorted(r["name"] for r in t["lanes"]), ["Alpha Lane", "Beta Lane", "Delta Lane", "Gamma Lane"], out)
         self.assertEqual(t["down"], [], out)
-        self.assertIn("vanished together", out)
+        # G5.40 (T153): with sessions of the record down, setup leaves the record as it was and says so (line 5)
+        self.assertIn("3 session(s) on the record are not running. Setup leaves them as they are: run tardigrade "
+                      "revive.", out)
+
+    def test_G5_40_setup_between_a_restart_and_the_sessions_return_leaves_them_for_the_boot_run(self):
+        """T153, seen once 2026-11-26 on a stock virtual machine: setup typed again after a restart, before the boot
+        run had brought the sessions back, with one session of the person's own running. Setup wrote this start's
+        marker, so the boot run did nothing, and its record let the others go. Part C of the one design (Linux)."""
+        tick = os.sysconf("SC_CLK_TCK")
+        self.boot_answers("enabled", "active", copy=False)
+        query = "show windstorm-tardigrade-revive.service -p ActiveState -p UnitFileState"
+        self.script("systemctl", fread(os.path.join(self.bin, "systemctl")).replace(
+            'case "$*" in\n', f'case "$*" in\n  *"{query}"*) [ -f "$HOME/bootsvc" ] && cat "$HOME/bootsvc" && exit 0; '
+            'exit 1;;\n', 1))
+        table = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+
+        def svc(active):
+            f = os.path.join(self.home, "bootsvc")
+            if active is None:
+                if os.path.exists(f):
+                    os.remove(f)
+                return
+            with open(f, "w", encoding="utf-8") as g:
+                g.write(f"ActiveState={active}\nUnitFileState=enabled\n")
+
+        def markers():
+            return sorted(x for x in os.listdir(os.path.dirname(self.state("lock"))) if x.startswith("revived-"))
+
+        def names():
+            return sorted(r["name"] for r in self.table()["lanes"])
+
+        a = self.start_lane("alpha", "Alpha Lane")
+        self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        # 1. THE GAP: a restart; a session of the person's own runs; setup is typed while the boot run waits
+        self.reboot()
+        n = len(self.launches())
+        g = self.start_lane("gamma", "Gamma Lane")
+        first = {"TARDIGRADE_FAKE_UPTIME_S": "100", "TARDIGRADE_FAKE_USER_UP_S": "60"}
+        svc("activating")
+        before = fread(table)
+        rc, out = self.tg("setup", **first)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Windstorm Tardigrade is set up.", out)
+        self.assertIn("2 session(s) on the record are not running. Setup leaves them as they are: the boot run brings "
+                      "them back, or run tardigrade revive.", out)
+        self.assertEqual(markers(), [], out)                     # no marker: the boot run is not kept from them
+        self.assertEqual(fread(table), before, out)              # the record as it was: none let go
+        # the boot run then brings both back, and writes this start's marker with its report
+        rc, out = self.tg("revive", "--boot", **first)
+        self.wait_launches(n + 3)
+        self.assertEqual(markers(), [f"revived-boot-a-{60 * tick}"], out)
+        # 2. THIS START'S MARKER THERE: setup as before: its record pass runs, takes in the session of the person's own,
+        # and one that ended goes as the record job's run would let it go (one of three)
+        self.kill([x for x in self.launches() if x["sid"] == a][-1]["pid"])
+        time.sleep(1)
+        rc, out = self.tg("setup", **first)
+        self.assertNotIn("on the record are not running", out)
+        self.assertEqual((names(), [r["name"] for r in self.table()["down"]]), (["Beta Lane", "Gamma Lane"], ["Alpha Lane"]),
+                         out)
+        # 3. ANOTHER START; the boot service not activating, or not read: line 5 names the typed revive alone; a session
+        # its owner ended with /exit is not counted
+        self.reboot()
+        n = len(self.launches())
+        seen = [r for r in self.table()["lanes"] if r["session_id"] == g][0]["last_seen"]
+        with open(os.path.join(self.home, ".claude", "history.jsonl"), "w") as f:
+            f.write(json.dumps({"display": "/exit", "timestamp": int((seen + 2) * 1000), "project": self.work,
+                                "sessionId": g}) + "\n")
+        self.start_lane("delta", "Delta Lane")
+        second = {"TARDIGRADE_FAKE_UPTIME_S": "3100", "TARDIGRADE_FAKE_USER_UP_S": "3000"}
+        before = fread(table)
+        for state in ("inactive", "failed", None, "active"):     # "active": the record job's own run would record
+            svc(state)
+            rc, out = self.tg("setup", **second)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("1 session(s) on the record are not running. Setup leaves them as they are: run tardigrade "
+                          "revive.", out)
+            self.assertNotIn("the boot run brings", out)
+            self.assertEqual(markers(), [f"revived-boot-a-{60 * tick}"], out)
+            self.assertEqual(fread(table), before, out)
+        # 4. THE PROCESS LIST NOT READ: no marker; the record pass keeps the record as it was, by its own rule (here:
+        # this start's boot run can still come, inactive and enabled inside the window)
+        svc("inactive")
+        self.ps_breaks()
+        self.ps_fail()
+        rc, out = self.tg("setup", **second)
+        self.ps_fail(False)
+        self.assertNotIn("on the record are not running", out)
+        self.assertIn("record: skipped (the boot run for this start of your background services has not run yet", out)
+        self.assertEqual(markers(), [f"revived-boot-a-{60 * tick}"], out)
+        self.assertEqual(fread(table), before, out)
+        # 5. THE TYPED REVIVE brings them back; then setup writes this start's marker and records, as before
+        rc, out = self.tg("revive", **second)
+        self.wait_launches(n + 2)
+        rc, out = self.tg("setup", **second)
+        self.assertNotIn("on the record are not running", out)
+        self.assertIn(f"revived-boot-a-{3000 * tick}", markers(), out)
+        self.assertEqual(names(), ["Beta Lane", "Delta Lane"], out)
 
     # ----- G3.28 (T79): only what we wrote; a person's file never stops the leave (family rules 8 and 23) -----
     # ----- G3.33 (T93): a reboot's "yes" is read from the boot service, the timer and the copy, never the setting -----

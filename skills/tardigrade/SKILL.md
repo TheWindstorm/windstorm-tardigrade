@@ -64,11 +64,12 @@ with exit code 2. Before 0.1.11 the tool passed over such a word and ran the com
    it decides that their processes keep running when they are logged out. That is their call.
 5. Run `census` and show it.
 
-After the plugin is updated, run `setup` again so the installed copy matches: while the person's sessions are
-running, or after `revive`. Never run it between a restart and the sessions' return: until 0.1.11, setup typed in
-that gap with one session already running lets the others go, and neither the boot run nor `revive` brings them
-back. If the machine has just restarted, run `census` first, and run `setup` only once the sessions are back: by
-themselves, or by `revive` as below.
+After the plugin is updated, run `setup` again so the installed copy matches. On Linux, setup typed between a
+restart and the sessions' return leaves the sessions that are not running as they are and says how many: show that
+line, and its step. On a Mac, run it only while the person's sessions are running, or after `revive`: there, setup
+typed in that gap with one session already running lets the others go, and neither the boot run nor `revive`
+brings them back. If a Mac has just restarted, run `census` first, and run `setup` only once the sessions are back:
+by themselves, or by `revive` as below.
 
 If setup says the installed copy is a newer version than this script, it has stopped and changed nothing. Show its
 words. **Never add `--downgrade` yourself**: moving a machine back is the person's choice, in their own words. Census

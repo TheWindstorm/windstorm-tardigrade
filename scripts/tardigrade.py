@@ -4104,6 +4104,29 @@ def free_lock(lock):
         pass
 
 
+def record_not_running():
+    """G5.40 (T153): the sessions on the record that are not running now and that a revive would start (not one that
+    cannot be told from a running Claude, not in a folder left alone, not a print-mode run, not one its owner ended
+    with /exit), or None where the process list could not be read"""
+    P = procs()
+    if not P.ok:
+        return None
+    held = running_sids(P)
+    rows = [r for r in read_table()["lanes"] if r["session_id"] not in held]
+    maybe = {r["session_id"] for r in cannot_tell_rows(unread_claudes(P), rows)}
+    return [r for r in rows if r["session_id"] not in maybe and not in_skip_folder(r.get("cwd", ""))
+            and not print_run(r) and not exited_at(r)]
+
+
+def say_setup_left(rows):
+    """G5.40 (T153), line 5: "the boot run brings them back" only where the boot service reads activating (the ruling)"""
+    BOOT_SERVICE_READ.pop("v", None)         # setup has just enabled it: read now
+    st = boot_service_now()
+    print(f"{len(rows)} session(s) on the record are not running. Setup leaves them as they are: "
+          + ("the boot run brings them back, or run tardigrade revive." if st and st[0] == "activating" else
+             "run tardigrade revive."))
+
+
 def down_not_looked_at(held):
     """G1.26 (T152), line 6: the sessions of the down list that a whole revive does not look at, not running now: not
     those their owner ended (/exit), a print-mode run, or those the person let go (let-go), and none in a folder left
@@ -6003,12 +6026,19 @@ def setup_writes(script, py, new, older, before, py_note):
     save_cfg_key("auto_revive", True)
     save_cfg_key("service_python", py)      # G5.31: what setup wrote, for the read back: the meant side is this
     save_cfg_key("service_script", script)  # record, never what a later terminal's environment says
-    # this boot counts as revived: the sessions running now are the ones to remember
-    write_marker("setup " + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
-    # T35: a plain record, not a forced one: sessions that vanished are held as the timer's record holds them,
-    # so installing or upgrading on a machine whose sessions are down forgets none of them
-    HERDR_WAIT["s"] = 120          # setup's first record: give a loaded machine's Herdr time to answer
-    record()
+    # G5.40 (T153), part C: this start counts as revived, and the sessions running now are the ones to remember, only
+    # where no session on the record is down (or this start's marker is there already: then as before). Where some
+    # are down, or the process list could not be read, setup writes no marker; where some are down it also leaves the
+    # record as it was and says so (line 5): the boot run or a typed revive brings them back. On a Mac, as before.
+    down = [] if MAC or marker_here() else record_not_running()
+    if down:
+        say_setup_left(down)
+    else:
+        if down is not None:
+            write_marker("setup " + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
+        # T35: a plain record, not a forced one: sessions that vanished are held as the timer's record holds them
+        HERDR_WAIT["s"] = 120          # setup's first record: give a loaded machine's Herdr time to answer
+        record()
     # G3.33 (T93), family rule 8 (b): setup's last act is the read the census makes, from the things themselves
     missing, unread, seen = boot_read()
     print(seen)

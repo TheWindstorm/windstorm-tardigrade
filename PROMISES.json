@@ -2197,7 +2197,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.11",
    "ship_in": "0.1.11",
-   "test": "",
+   "test": "test_G5_40_setup_between_a_restart_and_the_sessions_return_leaves_them_for_the_boot_run",
    "proven": "",
    "issue": 163,
    "moved_why": "",

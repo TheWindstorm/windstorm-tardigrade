@@ -42,8 +42,8 @@ Then start Claude Code and say: **set up tardigrade**.
 
 Installed as a plugin before? Run `claude plugin marketplace update windstorm-tardigrade`, then `claude plugin update
 windstorm-tardigrade@windstorm-tardigrade` (seen to bring the new script once the plugin's version label had
-changed, as it has in 0.1.9), then set up again while your sessions are running (never between a restart and
-their return, see below): setup is what refreshes the copy the boot service and the timer run.
+changed, as it has in 0.1.9), then set up again (on a Mac, while your sessions are running, never between a
+restart and their return, see below): setup is what refreshes the copy the boot service and the timer run.
 
 Without the plugin system, it is one file:
 
@@ -62,11 +62,14 @@ all the time: the timer starts a fresh run of the installed copy every five minu
 minutes of setup, and the boot service runs the copy that is there at boot. From 0.1.11 setup writes the copy and each
 service file whole or not at all (into a new file beside it, then renamed over the old one), and a write the system
 refuses ends with setup's own words and exit code 1, with what stood there before as it was. Setup is what refreshes
-that copy: run it again after you update the plugin, while your sessions are running or after `tardigrade revive`,
-never between a restart and their return. Until 0.1.11, setup typed in that gap with one session of yours
-already running lets the others go, and neither the boot run nor revive brings them back (seen once, 2026-11-26,
+that copy: run it again after you update the plugin. From 0.1.11 on Linux, setup typed between a restart and
+the sessions' return leaves the sessions on the record that are not running as they are and says how many (exit
+0): where the boot service is still running its boot run, it says that run brings them back; else the step is
+`tardigrade revive`. Up to 0.1.10, setup typed in that gap with one session of yours
+already running let the others go, and neither the boot run nor revive brought them back (seen once, 2026-11-26,
 on a stock Ubuntu 24.04 virtual machine with lingering off and stand-in sessions; not seen: setup typed there
-with no session running). Setup leaves no group or other write permission on anything it makes,
+with no session running). On a Mac it still does that in 0.1.11: there, run setup while your sessions are running
+or after `tardigrade revive`, never between a restart and their return. Setup leaves no group or other write permission on anything it makes,
 whatever umask it was started with (it reads and sets the mode bits; it does not read access lists). If you ran setup
 with a wide-open umask (umask 000, as some job runners start every job), run setup again with 0.1.10 or later: it
 closes its own copy, units and install folder, and it names each folder above them, or above its settings and state
@@ -799,7 +802,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 285 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 286 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 
