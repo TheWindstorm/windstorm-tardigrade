@@ -2,6 +2,7 @@
 """Windstorm Tardigrade: bring Claude Code sessions back after a reboot or a crash, and say what is running.
 
   record              write down every live session (a timer runs this every 5 minutes)
+  record --accept NAME   for one running session: its row takes the login it runs on now (your word for it)
   revive [--boot]     start every recorded session that is not running (runs once after boot)
   revive --only NAME  bring back just that one
   revive --dry-run --all   show the start line of every recorded session, as if none ran
@@ -34,6 +35,28 @@ Rules it keeps:
 Standard library only. Record: ~/.config/windstorm-tardigrade/lanes.json
 Log: ~/.local/state/windstorm-tardigrade/tardigrade.log
 """
+import sys
+
+FLOOR = (3, 9)      # G5.11 (T58): the lowest Python this runs on (Apple's developer tools on macOS 13 bring 3.9.6)
+
+
+def too_old(found, floor=FLOOR):
+    """G5.11: the words for a Python below the floor; None at the floor or above. Asked before anything else is
+    loaded or made. The whole file keeps to Python 3.6's grammar, so that an older python3 gets as far as this
+    and says so, instead of a SyntaxError that names no cause."""
+    if tuple(found[:2]) >= tuple(floor):
+        return None
+    return ("Windstorm Tardigrade stopped before doing anything: it runs on Python %d.%d or newer, and this python3 "
+            "(%s) is Python %s. Nothing was made or changed. Next step: start it with a python3 that is %d.%d or "
+            "newer (`python3 --version` says which one a command line finds)."
+            % (floor[0], floor[1], sys.executable or "its path is not known", ".".join(str(x) for x in found[:3]),
+               floor[0], floor[1]))
+
+
+if too_old(sys.version_info):
+    sys.stderr.write(too_old(sys.version_info) + "\n")
+    sys.exit(2)
+
 import glob
 import hashlib
 import json
@@ -43,7 +66,6 @@ import shlex
 import shutil
 import stat
 import subprocess
-import sys
 import time
 
 VERSION = "0.1.10.4"
@@ -76,6 +98,19 @@ def test_marked():
 
 TESTING = os.environ.get("TARDIGRADE_TESTING") == "1" and test_marked()
 TESTING_IGNORED = "TARDIGRADE_TESTING" in os.environ and not TESTING
+PASSED = {}             # G2.53, tests only: how often this run passed each planted point
+
+
+def planted_stop(point):
+    """G2.53 (T85), tests only (both keys): TARDIGRADE_FAKE_STOP_AT="<point>:<n>" ends this process at its n-th pass
+    of that point, at once and with nothing tidied or written out, the way a run is left when it is stopped from
+    outside. Outside the tests this does nothing."""
+    if not TESTING:
+        return
+    PASSED[point] = PASSED.get(point, 0) + 1
+    if TESTING and os.environ.get("TARDIGRADE_FAKE_STOP_AT", "") == f"{point}:{PASSED[point]}":
+        os._exit(137)
+
 
 CFG = {
     "shell": None,            # "bash" or "zsh"; default: your login shell
@@ -111,6 +146,7 @@ CFG = {
     "start_command": "",      # your own whole start line, in place of the three above; see the README for {placeholders}
     "env_file": "",           # NAME=value lines (or NUL-separated) added to a revived session's environment
     "tmux_conf": "",          # a tmux config file for a tmux server that Tardigrade has to start
+    "python": "",             # the python the boot service and the record timer run with; default: setup chooses (G5.26)
     "server_command": "",     # your own command that starts the tmux server, run when none is up; {socket}
     "server_socket": "",      # the tmux socket name server_command is for; "" = any
     "carry_env": ["CLAUDE_CODE_AUTO_COMPACT_WINDOW"],   # settings variables a session keeps across a revive
@@ -125,6 +161,8 @@ CFG = {
     "lost_keep_h": 12,        # sessions that vanished together stay revivable this long
     "on_done": "",            # a command run when a restore ends, with the counts: {started} {loaded} {not_loaded} {down} {failed}
 }
+
+CFG_SHIPPED = dict(CFG)     # what the tool ships with: the kind each key wants (G5.36)
 
 WAKE_NOTE = (
     "Windstorm Tardigrade: this machine restarted and your session was brought back at {when}. "
@@ -156,46 +194,408 @@ SHELLS = ("bash", "zsh", "sh", "-bash", "-zsh", "fish", "dash")
 
 
 # ---------- small tools ----------
+READS = [False]     # this run only reads (a census, a report, a dry run, a setup before its first write): G3.30
+
+
 def private_dirs():
     """Tardigrade's own two folders are this user's only (0700): the record, the log, the start files and the
     boot agent's output hold start flags word for word, and a home folder is not always closed (a Mac's is 755)."""
     for d in (STATE, CFG_DIR):
         try:
-            os.makedirs(d, mode=0o700, exist_ok=True)
-            os.chmod(d, 0o700)
+            if not READS[0]:        # G3.30 (T81): a command that only reads makes no folder
+                os.makedirs(d, mode=0o700, exist_ok=True)
+            if os.path.isdir(d) and not os.path.islink(d) and os.stat(d).st_mode & 0o7777 != 0o700:
+                os.chmod(d, 0o700)
         except OSError:
             pass
 
 
 def log(msg):
-    os.makedirs(STATE, exist_ok=True)
     line = f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {msg}"
     print(line, flush=True)
+    if READS[0]:        # G3.30 (T81): a run that only reads says its lines on the screen and writes no log
+        return
+    os.makedirs(STATE, exist_ok=True)
     fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     os.fchmod(fd, 0o600)
+    # G2.57 (T114): a line may name a folder, and a byte of a folder's name that is not UTF-8 is a lone surrogate
+    # here. Written strictly it raised, and a boot's revive ended at its first start line with nothing brought back.
     with os.fdopen(fd, "a", encoding="utf-8", errors="backslashreplace") as f:
         f.write(line + "\n")
 
 
+def as_text(data):
+    """T114: another program's output as text, byte for byte. A byte that is not UTF-8 becomes a lone surrogate (it
+    goes back out as the byte it was), and a carriage return stays one: Python's text mode hands a lone carriage
+    return over as a line feed, so a name that holds one would arrive as two lines."""
+    return (data or b"").decode("utf-8", "surrogateescape")
+
+
+def cut_lines(text):
+    """G2.61 (T118): what another program wrote, cut into its lines at the line feed alone; text or bytes. Python's
+    splitlines() cuts a text at nine more characters (the carriage return, VT, FF, FS, GS, RS, NEL, U+2028, U+2029):
+    a JSON writer leaves the last three as they are inside a string and tmux leaves them in a name, so a line that
+    held one was cut in two, neither half could be read, and both were passed over. Like splitlines(), a text that
+    ends with its line feed has no empty last line."""
+    lines = text.split(b"\n" if isinstance(text, bytes) else "\n")
+    if lines and not lines[-1]:
+        lines.pop()
+    return lines
+
+
 def run(argv, timeout=30, env=None):
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env)
-        return r.returncode, r.stdout
+        r = subprocess.run(argv, capture_output=True, timeout=timeout, env=env)
+        return r.returncode, as_text(r.stdout)
     except (subprocess.TimeoutExpired, OSError):
         return 99, ""
+
+
+def run_err(argv, timeout=30, env=None):
+    """run(), with what the program wrote to stderr as a third answer"""
+    try:
+        r = subprocess.run(argv, capture_output=True, timeout=timeout, env=env)
+        return r.returncode, as_text(r.stdout), as_text(r.stderr)
+    except (subprocess.TimeoutExpired, OSError):
+        return 99, "", ""
 
 
 PATH_SET = [False]      # the path setting was given: then it is used exactly as written
 
 
-def load_cfg():
+# ---------- the settings file (G5.36, T143) ----------
+CFG_FILE = os.path.join(CFG_DIR, "config.json")
+CFG_COPY = os.path.join(STATE, "settings-last-read.json")   # the settings as last read whole; the tool's own, mode 600
+CFG_KINDS = {bool: "true or false", int: "a number from 0 to 1000000000", str: "a text", list: "a list of texts"}
+CFG_PATTERNS = ("wake_names", "wake_skip", "loose_skip")     # lists whose texts are patterns
+CFG_LEAVES = ("skip_cwd_prefix", "skip_tmux_sockets", "loose_skip", "wake_skip")     # what the tool is to leave alone
+# two texts whose shipped value does more than most written ones: with no value from before, the one that does least
+CFG_LEAST = {"wake": ("wake", "idle", "no wake note is typed but to the names in wake_names"),
+             "tsv_socket": ("tsv_path", "", "no table is written")}
+# a command line of the person's own: it can hold a key or a token, so the copy keeps only the names of those that held
+# text; and where one of them is not known, nothing is started (never the shipped line in place of the person's)
+CFG_LINES = ("claude_command", "account_command", "start_command", "server_command", "on_done")
+CFG_MOST = 1000000000       # no wait, count or keep time is longer: past it time's own functions raise
+CFG_READ = {"state": "not there", "why": "", "copy": "", "date": "", "wrong": {}, "good": None, "held": [],
+            "raw": None, "lines": []}       # lines: the command lines that are not known
+
+
+def kind_wanted(key):
+    """the kind a setting wants, from the value the tool ships with: (kind, may it be null)"""
+    v = CFG_SHIPPED[key]
+    if v is None:
+        return str, True
+    return (bool if isinstance(v, bool) else int if isinstance(v, (int, float)) else type(v)), False
+
+
+def kind_ok(key, v):
+    k, null = kind_wanted(key)
+    if v is None:
+        return null
+    if k is bool:
+        return isinstance(v, bool)
+    if k is int:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= CFG_MOST
+    if k is list:
+        return isinstance(v, list) and all(entry_ok(key, x) for x in v)
+    return isinstance(v, str) and "\0" not in v
+
+
+def entry_ok(key, x):
+    """one entry of a list setting: a text, and a pattern where the setting's texts are patterns"""
+    if not isinstance(x, str) or "\0" in x:
+        return False
     try:
-        with open(os.path.join(CFG_DIR, "config.json"), encoding="utf-8") as f:
-            d = json.load(f)
-        if isinstance(d, dict):
-            CFG.update(d)
-    except (OSError, ValueError):
-        pass
+        re.compile(x if key in CFG_PATTERNS else "")
+    except (re.error, RecursionError, OverflowError):
+        return False
+    return True
+
+
+def kind_said(key):
+    return "a list of patterns" if key in CFG_PATTERNS else CFG_KINDS[kind_wanted(key)[0]]
+
+
+def read_json_whole(path):
+    """a JSON file's object with three answers: ("read", object, ""), ("not there", None, ""), ("unread", None, why).
+    The words of why name where the read stopped (line and column), and never a value from the file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return "not there", None, ""
+    except OSError as e:
+        return "unread", None, f"it cannot be opened ({e.strerror or type(e).__name__})"
+    except UnicodeDecodeError as e:
+        return "unread", None, f"it holds a byte that is not text (byte {e.start + 1})"
+    try:
+        d = json.loads(text)
+    except ValueError as e:
+        at = f"line {e.lineno}, column {e.colno}" if isinstance(e, json.JSONDecodeError) else "a place it cannot say"
+        return "unread", None, ("it is empty (0 bytes)" if not text else f"it is not JSON, and the read stopped at {at}")
+    except RecursionError:
+        return "unread", None, "it is JSON nested too deep to be read"
+    if not isinstance(d, dict):
+        return "unread", None, "it is not a table of keys"
+    return "read", d, ""
+
+
+def not_set(d, k):
+    """a key that is not there, or null: not set, the tool's own value. Not so for what is to be left alone, and for the
+    two texts whose shipped value does more than most written ones: there null is a value of the wrong kind"""
+    return k not in d or d[k] is None and k not in CFG_LEAVES and k not in CFG_LEAST
+
+
+def settings_wrong(d):
+    """what is wrong in a whole settings file: {key: ""} where the value as a whole is of the wrong kind,
+    {key: [places]} where entries of a list are (counted from 1); never a value"""
+    out = {}
+    for k in list(CFG_SHIPPED) + ["trust_wait_min"]:
+        like = "watch_min" if k == "trust_wait_min" else k
+        if not not_set(d, k) and not kind_ok(like, d[k]):
+            lst = isinstance(d[k], list) and kind_wanted(like)[0] is list
+            out[k] = [n for n, x in enumerate(d[k], 1) if not entry_ok(k, x)] if lst else ""
+            if lst and k in CFG_LEAVES and len(out[k]) == len(d[k]):      # no entry of it reads: as a value that is no list
+                out[k] = ""
+    return out
+
+
+def settings_clean(d, was):
+    """a whole settings file's keys as they are used: a list without its wrong entries, a key of the wrong kind at its
+    value last read whole, or left out (a command line always: its value is kept nowhere)"""
+    out = {k: v for k, v in d.items() if not not_set(d, k)}
+    for k, places in settings_wrong(d).items():
+        if places:
+            out[k] = [x for n, x in enumerate(d[k], 1) if n not in places]
+        elif k in (was or {}) and k not in CFG_LINES:
+            out[k] = was[k]
+        else:
+            del out[k]
+    return out
+
+
+def lines_set(d):
+    """the names of the command lines a settings file holds something in: a text that is not empty, or what is no text"""
+    return [k for k in CFG_LINES if not not_set(d, k) and d[k] != ""]
+
+
+def copy_form(d, was):
+    """what the copy keeps of a whole settings file: the settings the tool knows, as they are used, but the command
+    lines (only their names); so it holds nothing a secret has a place in"""
+    use = settings_clean(d, was)
+    return ({k: v for k, v in use.items() if k in CFG_SHIPPED and k not in CFG_LINES or k == "trust_wait_min"}, lines_set(d))
+
+
+def read_copy():
+    """the copy of the settings as last read whole, by the same three answers: (answer, its settings, its date, why, the
+    names of the command lines that were set)"""
+    st, c, why = read_json_whole(CFG_COPY)
+    if st != "read":
+        return st, None, "", why, []
+    d, date, lines = c.get("settings"), c.get("date"), c.get("lines")
+    if not isinstance(d, dict) or not isinstance(date, str) or not isinstance(lines, list) or any(
+            x not in CFG_LINES for x in lines):
+        return "unread", None, "", "it is not as the tool writes it", []
+    if settings_wrong(d) or any(k in CFG_LINES for k in d):
+        return "unread", None, "", "a key in it holds a value of the wrong kind", []
+    return "read", d, date, "", lines
+
+
+def read_settings():
+    """CFG from the settings file, by its three answers. A file that could not be read leaves the settings as last
+    read whole in use (the copy); with no copy, the ones that do least. A value of the wrong kind leaves that one key
+    at its value last read whole."""
+    st, d, why = read_json_whole(CFG_FILE)
+    cst, good, date, cwhy, lines = read_copy()
+    CFG_READ.update(state=st, why=why, copy=cst, copy_why=cwhy, date=date, wrong={}, good=None, held=[], raw=d, lines=[])
+    if st == "read":
+        wrong = settings_wrong(d)
+        use = settings_clean(d, good)
+        # a setting of what to leave alone is never replaced by the shipped value, which leaves nothing alone: with no
+        # value from before, what the person wants left alone is not known, as where the file could not be read
+        held = [k for k in CFG_LEAVES if wrong.get(k) == "" and k not in use]
+        CFG_READ.update(wrong={k: v for k, v in wrong.items() if k not in held}, good=use, held=held,
+                        lines=[k for k in CFG_LINES if k in wrong])
+        if held:
+            CFG_READ.update(state="unread", why="; ".join(f"the setting {k} in it does not hold {kind_said(k)}" for k in held))
+            use = dict(use, wake="idle", wake_names=[], answer_trust=False)
+        for k, (what, least, _) in CFG_LEAST.items():
+            if wrong.get(k) == "" and k not in use:
+                use = dict(use, **{what: least})
+    elif st == "unread" and good is not None:
+        use = good
+        CFG_READ.update(lines=lines)
+    elif st == "unread":
+        use = dict(wake="idle", wake_names=[], answer_trust=False)
+    else:
+        use = {}
+    CFG.update(use)
+
+
+def settings_lines():
+    """what a command says first while the settings file or their copy could not be read, or a key holds a wrong kind"""
+    out, copy = [], CFG_READ["copy"]
+    if CFG_READ["held"]:
+        out.append(f"Your settings file {CFG_FILE} could not be read whole: {CFG_READ['why']}, and no value for it from "
+                   "before is kept. What you want left alone is not known, so record writes nothing, no wake note is "
+                   "typed and no trust question is answered; the file's other keys are in use.")
+    elif CFG_READ["state"] == "unread":
+        out.append(f"Your settings file {CFG_FILE} could not be read: {CFG_READ['why']}. "
+                   + (f"The settings last read on {CFG_READ['date']} are in use; nothing of that file was changed."
+                      if copy == "read" else
+                      f"There is no copy of settings read before ({CFG_COPY} "
+                      + (f"could not be read: {CFG_READ['copy_why']}" if copy == "unread" else "is not there")
+                      + "), so the settings that do least are in use: no wake note is typed and no trust question is "
+                      "answered."))
+    elif copy == "unread":
+        out.append(f"Tardigrade's own copy of your settings, {CFG_COPY}, could not be read: {CFG_READ['copy_why']}. "
+                   "Nothing of it is used.")
+    if starts_nothing():
+        out.append(starts_nothing())
+        out += ["That is what this version does. " + copy_line()] if copy_line() and not COPY_LATER[0] else []
+    for k, places in CFG_READ["wrong"].items():
+        if k in CFG_LINES:          # named with the kind wanted in the line above
+            continue
+        if places:
+            kind = "a pattern" if k in CFG_PATTERNS else "a text"
+            out += [f"The setting {k} in {CFG_FILE}: entry {n} of its list is not {kind}, so that entry is left out; the "
+                    "entries that read stay in force." for n in places]
+            continue
+        out.append(f"The setting {k} in {CFG_FILE} does not hold {kind_said(k) if k in CFG_SHIPPED else CFG_KINDS[int]}, "
+                   "so it is left out: it " + (
+                       "stays at the value last read whole." if k in (CFG_READ["good"] or {}) else
+                       f"has no value from before, so {CFG_LEAST[k][2]}." if k in CFG_LEAST else
+                       "stays at the value the tool ships with."))
+    return out
+
+
+def starts_nothing():
+    """"" when the tool knows how the person's sessions start; else the line that says why nothing is brought back, and
+    the one step. Never the shipped command line in place of one the person wrote: that could be another login."""
+    names = CFG_READ["lines"]
+    unknown = CFG_READ["state"] == "unread" and CFG_READ["raw"] is None and CFG_READ["copy"] != "read"
+    if not names and not unknown:
+        return ""
+    which = " and ".join(names)
+    why = ("it could not be read, and with no copy of it that reads, whether it held a command line of your own is not "
+           "known." if unknown else
+           f"it could not be read, and when it was last read {which} held a command line of your own, which Tardigrade "
+           "keeps no copy of." if CFG_READ["raw"] is None else
+           f"{which} in it does not hold a text, so your own command line is not known.")
+    return (f"Nothing will be brought back until {CFG_FILE} is mended: {why} Next step: mend that file, then run "
+            "tardigrade revive.")
+
+
+def installed_copy():
+    """the installed copy, by three answers: ("cured", version) has starts_nothing(), ("older", version) does not,
+    ("unread", why) could not be read; and ("not there", ""). Setup stops at a settings file it cannot read before it
+    puts this version in place, and a restart runs the installed copy, not this one."""
+    script = os.path.join(INSTALL_DIR, "tardigrade.py")
+    try:
+        if not stat.S_ISREG(os.stat(script).st_mode):
+            return "unread", "it is not a file"
+        with open(script, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except (FileNotFoundError, NotADirectoryError):
+        return "not there", ""
+    except OSError as e:
+        return "unread", e.strerror or "it could not be opened"
+    m = re.search(r'^VERSION = "([0-9]+(?:\.[0-9]+)*)"', text, re.M)
+    if not m:
+        return "unread", "it does not say which version it is"
+    return ("cured" if re.search(r"^def starts_nothing\(", text, re.M) else "older"), m.group(1)
+
+
+def copy_line():
+    """what is said beside starts_nothing() of an installed copy that is not known to keep to it; else "" """
+    said, what = installed_copy()
+    if said == "unread":
+        return f"The copy installed on this computer, {os.path.join(INSTALL_DIR, 'tardigrade.py')}, could not be read: {what}."
+    if said != "older":
+        return ""
+    if CFG_READ["raw"] is not None:     # G5.45 (T167): the file reads, so what an older copy does with it was not seen whole
+        return (f"The copy installed on this computer is version {what}: if its boot service is on, a restart runs that copy, "
+                "not this version, and whether that brings your sessions back is not known.")
+    does, seen = ("starts", "") if what == "0.1.10.4" else ("may start", " (seen with version 0.1.10.4)")
+    return (f"The copy installed on this computer is version {what}: if its boot service is on, a restart runs that copy, "
+            f"not this version, and it {does} your sessions with the command line it ships with, whatever your settings "
+            f"file holds{seen}.")
+
+
+COPY_LATER = [False]        # setup left the line on an older copy out of its first lines: it is about to replace that copy
+
+
+def to_replace():
+    """setup, and no dry run of it, with a settings file it does not stop at: it is about to put this version in an
+    older copy's place, so it says nothing of that copy before it has stopped without doing so (G5.45)"""
+    return (sys.argv[1:2] == ["setup"] and not DRY and "--print-units" not in ARGS
+            and CFG_READ["state"] != "unread" and CFG_READ["raw"] is not None and installed_copy()[0] == "older")
+
+
+def of_the_copy():
+    """for a stop of setup, beside "Nothing was installed": what was left out of its first lines, read now; else "" """
+    line = copy_line() if COPY_LATER[0] else ""
+    return f" Until {CFG_FILE} is mended this version brings nothing back. {line}" if line else ""
+
+
+# in a line of the census: a step or a promise that is not true while nothing is started
+HINTS = re.compile(r"tardigrade revive|`revive`|revive (?:starts|brings|attaches|tries)|brings? (?:it|them|one|back)\b|run setup"
+                   r"|setup again|trust on\b|tardigrade record|record --|next record|restart now")
+ONCE_MENDED = " (That holds only once the settings file is mended.)"
+
+
+def settings_first(cmd):
+    """say it first, before anything else of the command: on the screen, and in the log where the command acts. With
+    --json the words go to stderr, so the output stays whole."""
+    COPY_LATER[0] = bool(starts_nothing()) and to_replace()
+    for line in settings_lines():
+        if cmd in ("record", "revive", "wait", "open") and not READS[0]:
+            log(line)
+        else:
+            print(line, file=sys.stderr if "--json" in ARGS else sys.stdout, flush=True)
+
+
+def set_aside(path):
+    """a file of the tool's own that could not be read is set aside whole under a name with the time (UTC), and never
+    removed. Bounded: one in an hour. True when the path is free now; the words are said here."""
+    now, stem = time.time(), os.path.basename(path) + ".unread-"
+    hour = [time.strftime("%Y%m%dT%H%M%S", time.gmtime(now + x)) for x in (-3600, 3600)]     # UTC, so they sort
+    try:
+        for n in os.listdir(os.path.dirname(path)):
+            m = re.fullmatch(re.escape(stem) + r"([0-9]{8}T[0-9]{6})Z", n)
+            if m and hour[0] < m[1] < hour[1]:
+                log(f"{path} could not be read, and one was set aside within the last hour ({n}): it is left as it "
+                    "is, and nothing is written in its place")
+                return False
+        to = path + time.strftime(".unread-%Y%m%dT%H%M%SZ", time.gmtime(now))
+        os.rename(path, to)
+    except OSError as e:
+        log(f"{path} could not be read and could not be set aside ({e.strerror}): it is left as it is")
+        return False
+    log(f"{path} could not be read: set aside whole as {to}")
+    return True
+
+
+def keep_settings(d=None):
+    """the tool's own copy of the settings as last read whole: written only by a command that acts, only where the
+    file was read whole and the copy differs. A copy that could not be read is set aside first, never written over."""
+    if READS[0] or (CFG_READ["state"] != "read" and d is None):
+        return
+    st, was, _, _, had = read_copy()
+    keep, lines = copy_form(CFG_READ["raw"] if d is None else d, was)
+    if st == "read" and (was, had) == (keep, lines) or st == "unread" and not set_aside(CFG_COPY):
+        return
+    try:
+        os.makedirs(STATE, exist_ok=True)
+        date = time.strftime("%Y-%m-%d %H:%M %z")
+        write_json(CFG_COPY, {"date": date, "settings": keep, "lines": lines})
+        CFG_READ.update(copy="read", date=date)
+    except OSError as e:
+        log(f"the copy of the settings could not be written ({e.strerror}): {CFG_COPY}")
+
+
+def load_cfg():
+    read_settings()
     dirs = [os.path.join(HOME, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
     for k in ("tmux", "herdr"):
         if not CFG[k]:
@@ -226,16 +626,39 @@ def load_now():
 
 
 def save_cfg_key(key, value):
+    """write one key into the settings file, and nothing else. G5.36 (T143): a file that is there and could not be read
+    is the person's as it is: it is never written over, and the answer is False"""
     os.makedirs(CFG_DIR, exist_ok=True)
+    st, d, _ = read_json_whole(CFG_FILE)
+    if st == "unread" or CFG_READ["held"]:
+        return False
+    CFG[key] = value
+    d = d or {}
+    if key in d and d[key] == value:
+        return True     # G5.23 (T96): nothing changes, so the person's file is not written again (it keeps its layout)
+    d[key] = value
+    write_json(CFG_FILE, d)
+    keep_settings(d)
+    return True
+
+
+def drop_cfg_keys(keys):
+    """take keys the tool wrote for itself out of the settings file; the file is written only where one was there,
+    and never where it could not be read"""
     p = os.path.join(CFG_DIR, "config.json")
+    if CFG_READ["held"]:
+        return
     try:
         with open(p, encoding="utf-8") as f:
             d = json.load(f)
     except (OSError, ValueError):
-        d = {}
-    d[key] = value
-    write_json(p, d)
-    CFG[key] = value
+        return
+    if isinstance(d, dict) and any(k in d for k in keys):
+        left = {k: v for k, v in d.items() if k not in keys}
+        write_json(p, left)
+        keep_settings(left)
+    for k in keys:
+        CFG[k] = ""
 
 
 def write_private(path, text):
@@ -245,7 +668,7 @@ def write_private(path, text):
     tmp = path + ".new"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)                  # a .new left from before keeps its old mode otherwise
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
+    with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f:
         f.write(text)
     os.replace(tmp, path)
 
@@ -294,7 +717,7 @@ def procs():
         res.why = "the process list could not be read (ps " + (
             "gave no answer within 30 s, or could not be started)" if rc == 99 else f"ended with code {rc})")
         return res
-    for line in out.splitlines():
+    for line in cut_lines(out):
         p = line.split(None, 4)
         if len(p) == 5 and p[0].isdigit() and not p[3].startswith("Z"):
             res[int(p[0])] = (int(p[1]), int(p[2]), os.path.basename(p[4].strip()))
@@ -342,19 +765,26 @@ def env_facts(pid):
     """Facts from a process's environment. The values kept are one folder path, an account label, and the
     settings variables named in carry_env; a name that looks like a secret's is never among them. A login
     token is reduced, in memory, to 8 hex digits of its SHA-256: enough to tell "same login or not",
-    useless for getting the token back."""
-    facts = {"child": False, "token_keys": [], "config_dir": "", "token_print": "", "account": "", "carry": {}}
+    useless for getting the token back. "read" says whether the environment could be read at all."""
+    facts = {"child": False, "token_keys": [], "config_dir": "", "token_print": "", "account": "", "carry": {},
+             "read": False}
     tok = []
     carry = plain_names(CFG.get("carry_env"))
     acct = (plain_names([CFG.get("account_env")]) or [""])[0]
     if MAC:
-        pairs = run(["ps", "eww", "-o", "command=", "-p", str(pid)])[1].split()
+        rc, out = run(["ps", "eww", "-o", "command=", "-p", str(pid)])
+        pairs = out.split() if rc == 0 else []
     else:
         try:
             with open(f"/proc/{pid}/environ", "rb") as f:
                 pairs = [x.decode(errors="replace") for x in f.read().split(b"\0") if x]
         except OSError:
             return facts
+    if TESTING and os.environ.get("TARDIGRADE_FAKE_ENV_UNREAD"):
+        return facts
+    # G2.51 (T57): a read that failed, or brought no KEY=value pair, is "not read": never "this session has no
+    # account, no token and no folder of its own". What a row knows of a login is not emptied on it.
+    facts["read"] = any("=" in kv for kv in pairs)
     for kv in pairs:
         k, eq, v = kv.partition("=")
         if not eq:
@@ -372,14 +802,73 @@ def env_facts(pid):
             facts["carry"][k] = v
     facts["token_keys"].sort()
     if tok:
-        facts["token_print"] = hashlib.sha256(("tardigrade:" + "\n".join(sorted(tok))).encode()).hexdigest()[:8]
+        facts["token_print"] = hashlib.sha256(
+            ("tardigrade:" + "\n".join(sorted(tok))).encode("utf-8", "surrogateescape")).hexdigest()[:8]
     return facts
 
 
-def session_json(pid, config_dir=""):
+def session_file(pid, config_dir=""):
+    """(what a Claude's own session file says, state, why). state: "ok"; "absent", when no such file is there (a
+    Claude that is still loading has none yet); "unread", when it is there and could not be read, or what was read
+    is not what Claude Code writes (G1.17, T54). A read that failed is never the answer "no session"."""
     base = config_dir or os.path.join(HOME, ".claude")
-    d = read_json(os.path.join(base, "sessions", f"{pid}.json"), {})
-    return d if isinstance(d, dict) else {}
+    try:
+        with open(os.path.join(base, "sessions", f"{pid}.json"), encoding="utf-8") as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return {}, "absent", ""
+    except OSError as e:
+        return {}, "unread", f"{e.__class__.__name__}: {e.strerror or 'no cause given'}"
+    except ValueError:
+        return {}, "unread", "it is not whole JSON"
+    return (d, "ok", "") if isinstance(d, dict) else ({}, "unread", "it is not what Claude Code writes")
+
+
+def session_json(pid, config_dir=""):
+    return session_file(pid, config_dir)[0]
+
+
+UNREAD_NOW = []     # this scan's running Claudes whose own session file could not be read (G1.17)
+
+
+def unread_fact(pid, why, P, PN, lanes):
+    """G1.17 (T54): a running Claude of this user whose own session file could not be read, and the row the record
+    has for it: by the id it was resumed with, else by the tmux session it runs in. "row" is None when the record
+    cannot say which session it is; "new" says it is known not to be on the record (resumed under an id the
+    record does not carry as running)."""
+    m = re.search(r"--resume[ =]([0-9a-f-]{36})", " ".join(argv_of(pid)))
+    kind, detail = where(pid, P, PN)
+    row = None
+    if m:
+        row = next((r for r in lanes if r.get("session_id") == m.group(1)), None)
+    elif kind == "tmux":
+        row = next((r for r in lanes if (r.get("tmux_socket"), r.get("tmux_session")) == tuple(detail[:2])), None)
+    return {"pid": pid, "why": why, "row": row, "in_tmux": kind == "tmux", "new": bool(m and not row)}
+
+
+def unread_claudes(P, PN=None):
+    """G1.17: unread_fact() for every running Claude of this user whose own session file could not be read"""
+    out, lanes = [], None
+    for pid, (_, uid, comm) in sorted(P.items()):
+        if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
+            continue
+        _, state, why = session_file(pid, env_facts(pid)["config_dir"])
+        if state == "unread":
+            if lanes is None:
+                PN = panes() if PN is None else PN
+                t = read_json(TABLE, {})
+                lanes = [r for r in (t.get("lanes") or []) if isinstance(r, dict)] if isinstance(t, dict) else []
+            out.append(unread_fact(pid, why, P, PN, lanes))
+    return out
+
+
+def cannot_tell_rows(unread, rows):
+    """G1.17: of `rows` (recorded sessions not seen running), the ones that may be one of the running Claudes
+    whose session file could not be read and that the record cannot match: such a Claude runs outside tmux and was
+    not resumed by id, so only a row last seen outside tmux can be it."""
+    if not any(u["row"] is None and not u["in_tmux"] and not u["new"] for u in unread):
+        return []
+    return [r for r in rows if r.get("host") != "tmux"]
 
 
 def alive(pid):
@@ -444,6 +933,7 @@ MARKS = {
     "plist": "<string>ai.thewindstorm.tardigrade-",
     "start": "# Windstorm Tardigrade start file.",
     "marker": "",          # a boot marker: known by its name alone (revived-<boot id>), see is_ours
+    "made": '"written_by": "Windstorm Tardigrade setup"',      # the list of folders setup made (G3.26)
 }
 OUR_CACHE = re.compile(r"tardigrade\.[A-Za-z0-9_.-]+\.pyc")
 
@@ -456,6 +946,9 @@ def is_ours(path, kind):
             return False
         if kind == "cache":
             return bool(OUR_CACHE.fullmatch(os.path.basename(path)))
+        if kind == "settings copy":      # G5.36: our copy of the settings as last read whole: just these keys
+            st, c, _ = read_json_whole(path)
+            return st == "read" and set(c) == {"date", "settings", "lines"}
         if kind == "marker":
             return bool(re.fullmatch(r"revived-[A-Za-z0-9-]{1,64}", os.path.basename(path)))
         with open(path, "rb") as f:
@@ -464,6 +957,8 @@ def is_ours(path, kind):
         return False
     if kind == "start":
         return head.startswith(MARKS["start"])
+    if kind == "mark":          # G5.19: what a start file says about itself; nothing else is ever in it
+        return bool(re.fullmatch(r"(reached|ended \d{1,3})?\n?", head))
     return MARKS[kind] in head
 
 
@@ -471,13 +966,20 @@ MARKERS_KEPT = 5            # G2.42, T38: only the newest few boot markers; an o
 
 
 def write_marker(text):
-    """this boot's marker, this user's only (0600); the markers of all but the newest few boots are removed"""
+    """this boot's marker, this user's only (0600); the markers of all but the newest few boots are removed, and
+    the ones kept are made this user's only too, whichever version wrote them (G2.52)"""
     write_private(marker(), text)
     try:
         old = sorted((p for p in glob.glob(os.path.join(STATE, "revived-*")) if p != marker() and is_ours(p, "marker")),
                      key=lambda p: os.path.getmtime(p), reverse=True)
     except OSError:
         return
+    for p in old[:MARKERS_KEPT - 1]:
+        try:
+            if os.stat(p).st_mode & 0o7777 != 0o600:
+                os.chmod(p, 0o600)
+        except OSError:
+            pass
     for p in old[MARKERS_KEPT - 1:]:
         try:
             os.remove(p)
@@ -558,10 +1060,19 @@ def sockets():
     return res
 
 
+def tmux_own(sock):
+    """The start of every tmux call the tool makes for itself (G5.28, T109): with -u. To a client whose language
+    setting is not UTF-8 (LC_ALL=C or POSIX in the shell the tool was typed in) tmux prints "_" for every non-ASCII
+    letter of a name AND for the tab between two fields of a format, so the pane list came back with no line that
+    could be split and every session read as having no terminal. -u asks for the answer as it is; it changes
+    nothing in the server or in any session. A line printed or typed for the person (attach) is theirs: no -u."""
+    return [CFG["tmux"], "-u", "-S", sock]
+
+
 def tmux(sock, *a, timeout=10, env=None):
     if not CFG["tmux"]:
         return 99, ""
-    return run([CFG["tmux"], "-S", sock, *a], timeout=timeout, env=env)
+    return run(tmux_own(sock) + list(a), timeout=timeout, env=env)
 
 
 class Panes(dict):
@@ -591,10 +1102,10 @@ def panes():
         rc, out, err = 99, "", ""
         if CFG["tmux"]:
             try:
-                r = subprocess.run([CFG["tmux"], "-S", s, "list-panes", "-a", "-F",
-                                    "#{pane_pid}\t#{session_attached}\t#{session_name}"],
-                                   capture_output=True, text=True, timeout=6)
-                rc, out, err = r.returncode, r.stdout, r.stderr
+                r = subprocess.run(tmux_own(s) + ["list-panes", "-a", "-F",
+                                                  "#{pane_pid}\t#{session_attached}\t#{session_name}"],
+                                   capture_output=True, timeout=6)
+                rc, out, err = r.returncode, as_text(r.stdout), as_text(r.stderr)
             except (subprocess.TimeoutExpired, OSError):
                 pass
         if rc != 0:
@@ -607,10 +1118,19 @@ def panes():
                 res.why = f"the tmux server at {s} did not list its panes (" + (
                     "no answer within 6 s)" if rc == 99 else f"tmux ended with code {rc})")
             continue
-        for line in out.splitlines():
+        lines, took = [x for x in cut_lines(out) if x.strip()], 0
+        for line in lines:
             p = line.split("\t", 2)
             if len(p) == 3 and p[0].isdigit():
                 res[int(p[0])] = (s, p[2], int(p[1] or 0))
+                took += 1
+        if lines and not took:
+            # G5.28 (T109), family rule 6: tmux answered and not one line could be split at its tabs. That is "could
+            # not be read", on any socket: it is not "no pane holds this session", and no row's place is replaced on it.
+            # Lines that do split, none of them holding a session, still mean that session has no pane there.
+            res.ok = False
+            res.why = (f"the tmux server at {s} listed {len(lines)} pane(s) in lines that could not be read "
+                       "(no tab between the fields)")
     return res
 
 
@@ -654,7 +1174,7 @@ def last_model(sid, since_ms, config_dir=""):
         except OSError:
             continue
         since, last = None, None
-        for line in tail.splitlines():
+        for line in cut_lines(tail):
             try:
                 d = json.loads(line)
             except ValueError:
@@ -706,7 +1226,7 @@ def print_run(r):
             continue
         last = ""
         for chunk in chunks:
-            for line in chunk.decode(errors="replace").splitlines():
+            for line in cut_lines(chunk.decode(errors="replace")):
                 try:
                     d = json.loads(line)
                 except ValueError:
@@ -717,29 +1237,42 @@ def print_run(r):
     return ""
 
 
-def last_turn(r):
+def last_turn(r, unread=None):
     """The last entry of this session's conversation that is a turn: a user or assistant line, not Claude
     Code's own bookkeeping and not what it printed for a command (its "Bye!" for /exit). None if there is
-    no conversation file or no such line."""
+    no conversation file or no such line. G2.61 (T118): a list given as `unread` gets one number, how many
+    lines written after that turn could not be read (a line torn by a power cut, say): what they were is not
+    known, so nothing is decided from "this turn was the last"."""
     base = r.get("config_dir") or os.path.join(HOME, ".claude")
     for f in glob.glob(os.path.join(base, "projects", "*", f"{r['session_id']}.jsonl")):
         try:
             with open(f, "rb") as fh:
                 fh.seek(0, 2)
-                fh.seek(max(0, fh.tell() - 65536))
-                tail = fh.read().decode(errors="replace").splitlines()
+                at = max(0, fh.tell() - 65536)
+                fh.seek(at)
+                tail = cut_lines(fh.read().decode(errors="replace"))
         except OSError:
             continue
+        if at:
+            tail = tail[1:]             # the read began inside a line: that piece is no line
+        lost = 0
         for line in reversed(tail):
+            if not line.strip():
+                continue
             try:
                 d = json.loads(line)
             except ValueError:
+                d = None
+            if not isinstance(d, dict):
+                lost += 1
                 continue
-            if not isinstance(d, dict) or d.get("type") not in ("user", "assistant") or d.get("isMeta"):
+            if d.get("type") not in ("user", "assistant") or d.get("isMeta"):
                 continue
             c = (d.get("message") or {}).get("content") if isinstance(d.get("message"), dict) else None
             if isinstance(c, str) and c.lstrip().startswith(("<local-command-stdout>", "<local-command-stderr>")):
                 continue
+            if unread is not None:
+                unread.append(lost)
             return d
         return None
     return None
@@ -748,7 +1281,106 @@ def last_turn(r):
 _HISTORY = {}
 EXIT_SIDS = []                  # the session ids on the record, so the history is read once for all of them
 HISTORY_SAY = []                # set by revive and record, which say in the log when the history cannot be used
+UNREAD_SAID = set()             # G2.61: the sessions whose unread lines after an /exit this run has said
 HISTORY_SID = re.compile(r'"sessionId"\s*:\s*"([0-9A-Za-z-]{8,64})"')
+NOT_PUNCT = re.compile(r"[^\s{}\[\]:,]+")       # a run of what stands outside the strings and is no punctuation
+BRACKETS = re.compile(r"[{}\[\]]")
+BARE_WORDS = ("true", "false", "null")
+_BARE_STEPS = {}                # (the places so far, the next character's kind) -> the places after it
+_AFTER_A_DIGIT = {"M": "I", "I": "I", "P": "F", "F": "F", "E": "X", "G": "X", "X": "X"}
+
+
+def _bare_step(places, k):
+    """One character further in a run of numbers and true, false, null written one after another: every place the
+    read may stand at after it. The places: S between two of them; M after a minus; I, F, X in a number's digits
+    (its whole part, its part after the point, its exponent), where a number may end; P after its point; E after
+    its e; G after the exponent's sign; (word, n) after n letters of a word."""
+    out = set()
+    for st in places:
+        if st in ("S", "I", "F", "X"):          # a new number or word may begin here
+            if k == "-":
+                out.add("M")
+            elif k == "0":
+                out.add("I")
+            out.update((w, 1) for w in BARE_WORDS if w[0] == k)
+        if k == "0" and st in _AFTER_A_DIGIT:
+            out.add(_AFTER_A_DIGIT[st])
+        elif k == "." and st == "I":
+            out.add("P")
+        elif k in ("e", "E") and st in ("I", "F"):
+            out.add("E")
+        elif k in ("+", "-") and st == "E":
+            out.add("G")
+        if isinstance(st, tuple) and st[0][st[1]] == k:
+            out.add("S" if st[1] + 1 == len(st[0]) else (st[0], st[1] + 1))
+    return frozenset(out)
+
+
+def bare_words(piece):
+    """Is this run of characters, met outside the strings, numbers and the words true, false, null written one
+    after another and nothing else. One pass, the same small work for each character: the places the read may
+    stand at are kept together, never tried one way after another."""
+    places = frozenset(("S",))
+    for c in piece:
+        k = "0" if c.isdecimal() else c
+        nxt = _BARE_STEPS.get((places, k))
+        if nxt is None:
+            nxt = _BARE_STEPS[(places, k)] = _bare_step(places, k)
+        if not nxt:
+            return False
+        places = nxt
+    return bool(places & {"S", "I", "F", "X"})
+
+
+def whole_line(line):
+    """Is this piece of the prompt history one whole line, by its shape alone: an opening brace first and a
+    closing one last, every string closed, nothing outside the strings but braces, brackets, colons, commas,
+    numbers and true, false, null, and every brace and bracket closed by its own kind, the first brace by the
+    last character alone. What stands inside a string, which is what was typed, is passed over (G2.61). A line
+    torn anywhere before its end is not whole. Neither is such a piece with the next line written right after
+    it: torn outside a string it leaves a brace open, torn inside one it puts the next line's first key outside
+    the strings (a key that is a word, as every key Claude Code writes there is), and cut after its closing
+    brace, with only the line feed missing, its first brace is closed before the end.
+    The read takes time in proportion to the line's length, whatever the line holds: each string is passed over
+    once, from its opening quote to its closing one, and what stands outside the strings is read in one pass.
+    (Up to this form a pattern tried every way of cutting a run of digits into numbers: 26 digits and then a
+    letter took seconds.)"""
+    if not (line.startswith("{") and line.endswith("}")):
+        return False
+    out, i = [], 0
+    while True:
+        q = line.find('"', i)
+        if q < 0:
+            out.append(line[i:])
+            break
+        out.append(line[i:q])
+        i, j = q + 1, -1
+        while True:                     # to this string's closing quote; a backslash takes the next character with it
+            if j < i:
+                j = line.find('"', i)
+                if j < 0:
+                    return False        # a string left open
+            k = line.find("\\", i, j)
+            if k < 0:
+                break
+            if line[k + 1] == "\n":
+                return False
+            i = k + 2
+        i = j + 1
+    bare = "".join(out)
+    for piece in NOT_PUNCT.findall(bare):
+        if not (piece in BARE_WORDS or piece.isdecimal() or bare_words(piece)):
+            return False
+    open_ones, marks = [], BRACKETS.findall(bare)
+    for i, c in enumerate(marks):
+        if c in "{[":
+            open_ones.append(c)
+        else:
+            if not open_ones or open_ones.pop() != ("{" if c == "}" else "["):
+                return False
+            if not open_ones and i != len(marks) - 1:
+                return False
+    return not open_ones
 
 
 def history_exits(base, sids):
@@ -756,40 +1388,75 @@ def history_exits(base, sids):
     prompt history in the folder `base`, for the session ids `sids` only (G2.36). Claude Code writes every prompt
     typed into a session there, slash commands too, with the session id; it does so even when it writes no
     /exit into the conversation itself (seen on real machines with 2.1.330). The file holds what people typed:
-    a line of another session is skipped before it is read, of a line of these only the time and whether it is
-    exactly /exit or /quit are kept, and nothing of it is logged, recorded or shown. When the file is missing or
-    does not look as expected, no session is taken as ended by it, and the log says the check could not be made."""
+    a line of another session is skipped before it is read (only its shape is looked at: is it one whole line),
+    of a line of these only the time and whether it is exactly /exit or /quit are kept, and nothing of it is
+    logged, recorded or shown. When the file is not there, could not be read or does not look as expected, no
+    session is taken as ended by it, and the log says which of the three it was (G2.54): a file that is not there
+    is never said as one that could not be read.
+    G2.61 (T118): a piece that is no whole line. Claude Code writes the session id as the last key of a line, so
+    the piece a power cut leaves at the end of the file names no session, and the next prompt is appended right
+    after it: one line that names the next prompt's session and cannot be read. What was typed in such a piece,
+    and into which session, is not known: an /exit that stands before it is not taken from the history as any
+    session's last prompt (one after it still is), and the conversation decides."""
     have = _HISTORY.get(base)
     if have is not None and set(sids) <= have[0]:
         return have[1]
     want = set(sids) | (have[0] if have else set())
-    last, shaped, problem = {}, 0, ""
+    last, shaped, problem, lost, aside = {}, 0, "", 0, set()
     try:
         with open(os.path.join(base, "history.jsonl"), "rb") as fh:
             fh.seek(0, 2)
-            fh.seek(max(0, fh.tell() - 4_000_000))
-            tail = fh.read().decode(errors="replace").splitlines()
+            at = max(0, fh.tell() - 4_000_000)
+            fh.seek(at)
+            tail = cut_lines(fh.read().decode(errors="replace"))
+            if at:
+                tail = tail[1:]         # the read began inside a line: that piece is no line
+    except FileNotFoundError:
+        tail, problem = [], "is not there (no history.jsonl in that folder)"
     except OSError as e:
-        tail, problem = [], f"it cannot be read ({e.__class__.__name__})"
+        tail, problem = [], f"could not be read ({e.__class__.__name__}: {e.strerror or 'no cause given'})"
     for line in tail:
-        m = HISTORY_SID.search(line)
-        if not m:
+        if not line.strip():
             continue
-        shaped += 1
-        if m.group(1) not in want:
-            continue                    # another session's: not read
+        m = HISTORY_SID.search(line)
+        shaped += 1 if m else 0
+        d = None
+        if m and m.group(1) in want:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                d = None
+            torn = not isinstance(d, dict)
+        else:
+            torn = not whole_line(line)         # another session's, or one that names none: only its shape
+        if torn:
+            # G2.61 (T118): a piece that is no whole line. What was typed there, and into which session, is not
+            # known (a line torn before its end names no session, and the session it does name may be the next
+            # line's), so an /exit before it is no session's last prompt by the history (one after it still is)
+            lost += 1
+            for k, (t0, ex) in list(last.items()):
+                if ex:
+                    last[k] = (t0, False)
+                    aside.add(k)
+            continue
+        if d is None:
+            continue                    # a whole line of another session, or of none: not read
         try:
-            d = json.loads(line)
             sid, t, words = d["sessionId"], float(d["timestamp"]) / 1000, d.get("display")
         except (ValueError, KeyError, TypeError):
             continue
         if sid in want and isinstance(words, str) and t >= last.get(sid, (0, False))[0]:
             last[sid] = (t, words.strip() in ("/exit", "/quit"))
+            aside.discard(sid)          # a later line of its own that could be read says what its last prompt is
     if not problem and tail and not shaped:
-        problem = "it does not look as expected (no session ids in it)"
+        problem = "could not be used: it does not look as expected (no session ids in it)"
     if problem and have is None and HISTORY_SAY:
-        log(f"the prompt history in {base} could not be used: {problem}. A session ended with /exit is known only "
+        log(f"the prompt history in {base} {problem}. A session ended with /exit is known only "
             "from its conversation or its pane; one may be brought back that its owner ended.")
+    if aside and have is None and HISTORY_SAY:
+        log(f"the prompt history in {base}: {lost} piece(s) could not be read as a line; what was typed there, and "
+            f"into which session, is not known, so the /exit of {len(aside)} session(s) on the record before such "
+            "a piece is not taken from the history as its last prompt (its conversation decides)")
     out = {sid: t for sid, (t, ex) in last.items() if ex}
     _HISTORY[base] = (want, out)
     return out
@@ -806,9 +1473,17 @@ def exited_at(r):
     t = history_exits(base, [r["session_id"]] + EXIT_SIDS).get(r["session_id"], 0)
     if t > seen:
         return t
-    d = last_turn(r)
+    after = []
+    d = last_turn(r, after)
     c = (d.get("message") or {}).get("content") if d and isinstance(d.get("message"), dict) else None
     if not (isinstance(c, str) and EXIT_CMD.search(c)):
+        return 0
+    if after and after[0]:
+        # G2.61 (T118): the conversation went on after the /exit, in lines that could not be read
+        if HISTORY_SAY and r["session_id"] not in UNREAD_SAID:
+            UNREAD_SAID.add(r["session_id"])
+            log(f"{display(r)}: {after[0]} line(s) written after the /exit in its conversation could not be read; "
+                "it is not taken as ended by its owner")
         return 0
     try:
         t = datetime.datetime.fromisoformat(str(d.get("timestamp", "")).replace("Z", "+00:00")).timestamp()
@@ -1005,7 +1680,7 @@ def proc_cwd(pid):
         except OSError:
             return ""
     out = run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], timeout=5)[1]
-    return next((l[1:] for l in out.splitlines() if l.startswith("n")), "")
+    return next((l[1:] for l in cut_lines(out) if l.startswith("n")), "")
 
 
 def in_skip_folder(path):
@@ -1068,8 +1743,10 @@ def live(with_launch=True):
     PANES_NOW[:], PROCS_NOW[:] = [PN], [P]
     me, mine, others, helpers = os.getuid(), [], 0, 0
     LEFT_ALONE[0] = 0
+    UNREAD_NOW[:] = []
     table = read_json(TABLE, {})
     known = {r["session_id"]: r for r in (table.get("down", []) + table.get("lanes", []))} if isinstance(table, dict) else {}
+    lanes = [r for r in (table.get("lanes") or []) if isinstance(r, dict)] if isinstance(table, dict) else []
     for pid, (_, uid, comm) in sorted(P.items()):
         if not is_claude(comm):
             continue
@@ -1080,10 +1757,20 @@ def live(with_launch=True):
             LEFT_ALONE[0] += 1     # in a folder to leave alone: counted; only its folder was read
             continue
         ef = env_facts(pid)
-        sj = session_json(pid, ef["config_dir"])
+        sj, state, why = session_file(pid, ef["config_dir"])
         sid = sj.get("sessionId")
-        starting = False
-        if not sid:
+        starting, unread = False, ""
+        if state == "unread":
+            # G1.17 (T54): the file is there and could not be read. That is "cannot tell", never "no session": the
+            # row the record has for this process stands in, as it is, and nothing else is taken from the file.
+            u = unread_fact(pid, why, P, PN, lanes)
+            UNREAD_NOW.append(u)
+            if not u["row"]:
+                continue        # the record has no row for it (a new session), or cannot say which: see record()
+            k = u["row"]
+            sid, unread = k["session_id"], why
+            sj = {"name": k.get("name") or "", "cwd": k.get("cwd") or HOME, "status": "unread", "sessionId": sid}
+        elif not sid:
             # No session file yet. A process started with --resume for a session on our record is one that
             # Claude Code is still loading (on a slow machine just after boot this takes minutes): it is
             # running, not down. Anything else without a session file is not a session of ours.
@@ -1091,7 +1778,7 @@ def live(with_launch=True):
             if not m or m.group(1) not in known:
                 continue
             sid, starting = m.group(1), True
-        if starting or not sj.get("status"):
+        if not unread and (starting or not sj.get("status")):
             k = known.get(sid, {})     # until it has loaded, its name and folder are the recorded ones
             sj = dict(sj, name=k.get("name") or sj.get("name") or "", cwd=sj.get("cwd") or k.get("cwd") or HOME,
                       status="starting", sessionId=sid)
@@ -1104,7 +1791,7 @@ def live(with_launch=True):
             "pid": pid, "session_id": sid, "name": (sj.get("name") or "").strip(),
             "cwd": sj.get("cwd") or HOME, "host": kind, "config_dir": ef["config_dir"],
             "token_keys": ef["token_keys"], "token_print": ef["token_print"], "entrypoint": sj.get("entrypoint", "cli"),
-            "account": ef["account"], "carry_env": ef["carry"],
+            "account": ef["account"], "carry_env": ef["carry"], "env_read": ef["read"],
             "status": sj.get("status", ""), "updated_at": int((sj.get("updatedAt") or 0) / 1000),
             "started_at": int((sj.get("startedAt") or 0) / 1000),
             "tmux_socket": "", "tmux_session": "", "attached": 0, "herdr_tab": "", "herdr_workspace": "",
@@ -1117,6 +1804,8 @@ def live(with_launch=True):
                 screen = tmux(detail[0], "capture-pane", "-p", "-t", f"={detail[1]}:", timeout=6)[1]
                 if trust_dialog(screen):
                     row["status"] = "trust?"
+        if unread:
+            row["unread"] = unread
         row["window"] = (kind in ("terminal", "ide", "ssh", "herdr")) or (kind == "tmux" and row["attached"] > 0)
         # a session with no terminal of any kind that the CLI did not start is some program's own: not ours to revive
         row["restorable"] = kind != "none" or row["entrypoint"] == "cli"
@@ -1140,16 +1829,21 @@ def left_out_why(r):
 
 def running_sids(P=None):
     """every session id held by a live Claude of this user, in any terminal"""
-    held = set()
-    for pid, (_, uid, comm) in (P or procs()).items():
+    held, unread = set(), False
+    P = P or procs()
+    for pid, (_, uid, comm) in P.items():
         if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
             continue
-        sid = session_json(pid, env_facts(pid)["config_dir"]).get("sessionId")
+        sj, state, _ = session_file(pid, env_facts(pid)["config_dir"])
+        sid = sj.get("sessionId")
         if sid:
             held.add(sid)
         m = re.search(r"--resume[ =]([0-9a-f-]{36})", " ".join(argv_of(pid)))
         if m:
             held.add(m.group(1))
+        unread = unread or state == "unread"
+    if unread:      # G1.17: a Claude whose session file could not be read holds the id of the row at its place
+        held |= {u["row"]["session_id"] for u in unread_claudes(P) if u["row"]}
     return held
 
 
@@ -1257,18 +1951,72 @@ def read_table():
     return d
 
 
+def start_not_done(gone):
+    """G1.20 (T103): of the rows that are not running, the ones a revive was starting and that were not seen loaded,
+    read from that run's own progress file: {session id: (when the run began, its cause)}. Three answers for the
+    file: not there (nothing); read (a row counts when the file names it, not as loaded and not as running
+    elsewhere, and no record has seen the row running since that run began); there and could not be read (every row
+    it might name counts, and the second answer says so)."""
+    p = progress_path()
+    if not os.path.lexists(p):
+        return {}, ""
+    try:
+        with open(p, encoding="utf-8") as f:
+            pr = json.load(f)
+        began = int(pr["began"])
+        ses = pr["sessions"]
+        if not isinstance(ses, dict):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        return {r["session_id"]: (int(time.time()), "") for r in gone}, "could not be read"
+    out = {}
+    for r in gone:
+        me = ses.get(r["session_id"])
+        if isinstance(me, dict) and me.get("state") not in ("loaded", "elsewhere") \
+                and float(r.get("last_seen") or 0) <= began:
+            out[r["session_id"]] = (began, str(me.get("why") or ""))
+    return out, ""
+
+
 def record():
     force = "--force" in ARGS
+    # G2.51 (T57): `record --accept <session>` is a person's word for one session: its row takes the login it runs on
+    accept = ""
+    if "--accept" in ARGS:
+        want = ARGS[ARGS.index("--accept") + 1] if ARGS.index("--accept") + 1 < len(ARGS) else ""
+        hit = [r for r in read_table()["lanes"] if want and want in (r["name"], r["session_id"], r["tmux_session"])]
+        if len(hit) != 1:
+            log("record --accept: " + (
+                "give the name or the id of one session on the record" if not want else
+                f"no session on the record is named {want!r}" if not hit else
+                f"{len(hit)} sessions on the record match {want!r}; give the session id of the one you mean ("
+                + ", ".join(r["session_id"] for r in hit) + ")") + ". Nothing was changed.")
+            return 1
+        accept = hit[0]["session_id"]
+
+    def skipped():
+        if accept:
+            log("record --accept: nothing was changed, because this pass was skipped (the line above says why). "
+                "Run it again after that.")
+        return 1 if accept else 0
+    if CFG_READ["held"]:
+        log("record: skipped (what the settings file wants left alone could not be read; the record is kept as it was)")
+        return skipped()
+    if CFG_READ["state"] == "unread" and CFG_READ["copy"] != "read":
+        # G5.36 (T143): nothing of the settings is known (which folders to leave alone), so nothing is written down
+        log("record: skipped (the settings file could not be read, and no settings from before are kept; the record "
+            "is kept as it was)")
+        return skipped()
     if not force:
         if in_boot_window() and not os.path.exists(marker()):
             log("record: skipped (the machine just started and this boot's revive has not finished)")
-            return 0
+            return skipped()
         if CFG["auto_revive"] and not os.path.exists(marker()):
             log("record: skipped (this boot's revive has not run; the record is kept as it was)")
-            return 0
+            return skipped()
     if not force and run_going() and not starts_finished():
         log("record: skipped (a revive is starting sessions; waiting screens are not sessions gone)")
-        return 0
+        return skipped()
     mine, _, _ = live()
     # A failed read is "cannot tell", never "not running" or "no window": the process list and the pane list are
     # each one shared read, so when one failed nothing is known about any session, and nothing is written (T55).
@@ -1279,22 +2027,53 @@ def record():
             sk = read_json(SKIP_PATH, {})
             since = sk.get("since") if isinstance(sk, dict) and sk.get("since") else int(time.time())
             write_json(SKIP_PATH, {"since": since, "why": "; ".join(bad), "last": int(time.time())})
-        return 0
+        return skipped()
     try:
         os.remove(SKIP_PATH)       # the reads work again
     except OSError:
         pass
     old = read_table()
     old_by = {r["session_id"]: r for r in old["lanes"]}
+    if accept:
+        me = [r for r in mine if r["session_id"] == accept]
+        if not me or me[0].get("unread") or not me[0].get("env_read"):
+            log(f"record --accept: {display(old_by[accept])} "
+                + ("is not running" if not me else "is running, and its environment could not be read")
+                + ", so there is no login to take. Nothing was changed.")
+            return 1
+    accepted = False
     labels = ({}, {})
     if "--no-herdr" not in ARGS and CFG["herdr"] and CFG["herdr_tabs"] and herdr_up():
         labels = herdr_labels()
     table_labels = tsv_labels() if CFG.get("tsv_path") else {}
     rows, used = [], set()
     for r in mine:
+        if r.get("unread"):
+            # G1.17 (T54): its own session file could not be read. Its row stays as it was, marked with the time
+            # this was first so; nothing of it is taken as changed and nothing as gone. The rest is written.
+            o = {k: v for k, v in old_by.get(r["session_id"], {}).items()
+                 if k not in ("lost_since", "not_started_since", "not_started_why")}    # it runs
+            if not o:
+                continue
+            if not o.get("unread_at"):
+                log(f"record: {display(o)}: its session file could not be read ({r['unread']}); its row is kept "
+                    "as it was, and it is not taken as gone")
+            rows.append(dict(o, unread_at=o.get("unread_at") or int(time.time())))
+            used.add((o["tmux_socket"], o["tmux_session"]))
+            continue
         if left_out_why(r):
             continue
         o = old_by.get(r["session_id"], {})
+        if not r["env_read"] and not o:
+            # G2.51: a new session whose environment could not be read. Which login it is on, and whether another
+            # session started it as its helper, is not known: nothing is written down for it this pass.
+            log(f"record: {display(r)}: its environment could not be read and it has no row yet; nothing is written "
+                "down for it until it can be read")
+            continue
+        login, login_keys, said = login_carried(r, o, PROCS_NOW[0], take=force or r["session_id"] == accept)
+        for line in said:
+            log(f"record: {display(r)}: {line}")
+            accepted = accepted or r["session_id"] == accept
         # labels from, in order: Herdr now, the record before, the table at tsv_path (G5.6)
         tab, ws = (labels[0].get((r["tmux_socket"], r["tmux_session"])) or labels[1].get(r["pid"])
                    or ((o.get("herdr_tab", ""), o.get("herdr_workspace", "")) if o.get("herdr_tab") else None)
@@ -1316,13 +2095,23 @@ def record():
             "effort": r["effort"], "mode": r["mode"], "add_dirs": r["add_dirs"], "flags": r["flags"],
             "dropped": r["dropped"], "host": r["host"],
             "tmux_socket": sock, "tmux_session": name, "herdr_tab": tab, "herdr_workspace": ws,
-            "config_dir": r["config_dir"], "token_keys": r["token_keys"], "token_print": r["token_print"],
-            "account": r["account"], "carry_env": r["carry_env"],
-            "last_seen": int(time.time()),
+            "config_dir": login["config_dir"], "token_keys": login["token_keys"], "token_print": login["token_print"],
+            "account": login["account"], "carry_env": login["carry_env"],
+            "last_seen": int(time.time()), **login_keys,
         })
+    if accept and not accepted:
+        log(f"record --accept: {display(old_by[accept])}: its row already has the login it runs on "
+            f"({login_text(old_by[accept])}); nothing to take")
     was = {r["session_id"]: r for r in old["lanes"]}
     for r in rows:              # a flag that cannot be carried is named once, when it is first seen (G2.39)
         o = was.get(r["session_id"], {})
+        if o and (o.get("tmux_socket"), o.get("tmux_session")) != (r["tmux_socket"], r["tmux_session"]):
+            # G5.28 (T109): a row whose place changed says so once, at the record that changed it. Seen: a record
+            # typed where 0.1.10.1 could not read tmux's pane list moved rows to the tool's own socket; the next
+            # record that reads the list puts each back, by its session id, with no second row.
+            log(f"record: {display(r)}: its place on the record is now tmux {os.path.basename(r['tmux_socket'])}:"
+                f"{r['tmux_session']} (the record had {os.path.basename(str(o.get('tmux_socket') or '?'))}:"
+                f"{o.get('tmux_session') or '?'})")
         if r["dropped"] and r["dropped"] != o.get("dropped"):
             log(f"record: {display(r)}: start flag(s) not carried: {'; '.join(r['dropped'])}")
         for f, what in FLAG_SAID.items():
@@ -1358,10 +2147,48 @@ def record():
     # a memory kill of many sessions leaves shells behind too, and that is a crash.
     EXIT_SIDS[:], HISTORY_SAY[:] = [r["session_id"] for r in gone], [True]
     exits = {r["session_id"]: exited_at(r) for r in gone}
+    # G1.17: a running Claude whose session file could not be read, and that the record cannot match to a row, may
+    # be any recorded session last seen outside tmux. Those rows stay, marked, unless their owner ended them.
+    maybe = [r for r in cannot_tell_rows(UNREAD_NOW, gone) if not exits[r["session_id"]] and not print_run(r)]
+    if maybe:
+        n = len([u for u in UNREAD_NOW if u["row"] is None and not u["in_tmux"] and not u["new"]])
+        if not all(r.get("unread_at") for r in maybe):
+            log(f"record: {n} running Claude process(es) outside tmux have a session file that could not be read, and "
+                f"the record cannot tell which session each is; kept as they were, not taken as gone: "
+                + ", ".join(display(r) for r in maybe))
+        rows += [dict(r, unread_at=r.get("unread_at") or int(time.time())) for r in maybe]
+        gone = [r for r in gone if r not in maybe]
+    for u in UNREAD_NOW:
+        if u["row"] is None and (u["in_tmux"] or u["new"]):
+            log(f"record: a running Claude (process {u['pid']}) has a session file that could not be read "
+                f"({u['why']}) and no row on the record; nothing is written down for it until the file can be read")
+    # G1.20 (T103): a row that a revive was starting and that was not seen loaded is not a session its owner ended.
+    # It stays on the list a revive reads until it is seen running, its owner's /exit, another session in its
+    # place, or `record --force`. No clock ends it. It is never part of a crash count.
+    asked = [r for r in gone if not r.get("not_started_since") and not exits[r["session_id"]] and not print_run(r)]
+    failed, unread_progress = ({}, "") if force else start_not_done(asked)
+    if unread_progress and failed:
+        log("record: the last revive's progress file could not be read, so which sessions it was starting is not "
+            "known. These are not running and stay on the list a revive reads: "
+            + ", ".join(display(r) for r in asked if r["session_id"] in failed))
+    not_started = []
+    for r in list(gone):
+        sid = r["session_id"]
+        if force or exits[sid] or print_run(r) or not (r.get("not_started_since") or sid in failed):
+            continue
+        gone.remove(r)
+        if sid in failed:
+            if not unread_progress:
+                log(f"record: {display(r)}: a revive was to start it and it has not been seen running since. It stays "
+                    "on the list a revive reads: `tardigrade revive` tries it again; `tardigrade record --force` "
+                    "moves every session that is not running to the down list.")
+            r = dict(r, not_started_since=failed[sid][0], not_started_why=failed[sid][1])
+        not_started.append(r)
     fresh = [r for r in gone if not r.get("lost_since") and not exits[r["session_id"]]]
     crash = not force and len(fresh) >= 3 and len(fresh) * 2 > len(old["lanes"])
     lost = []
     for r in gone:
+        r = {k: v for k, v in r.items() if k not in ("not_started_since", "not_started_why")}
         if print_run(r):            # a print-mode run is never kept as lost, crash or not (G2.47)
             down.append(dict({k: v for k, v in r.items() if k != "lost_since"}, down_since=now, ended="print-run"))
             continue
@@ -1380,7 +2207,7 @@ def record():
     if crash:
         log(f"record: {len(fresh)} of {len(old['lanes'])} recorded sessions vanished together (a crash?). They stay "
             f"on the record for {CFG['lost_keep_h']} h: `revive` brings them back; `record --force` lets them go.")
-    rows += lost
+    rows += lost + not_started
     if DRY:
         for r in rows:
             log("record (dry): " + json.dumps(r, sort_keys=True))
@@ -1399,7 +2226,7 @@ def tsv_labels():
     another tool before this one took over. Read only; a table that is not there gives nothing."""
     out = {}
     try:
-        with open(os.path.expanduser(str(CFG.get("tsv_path") or "")), encoding="utf-8") as f:
+        with open(os.path.expanduser(str(CFG.get("tsv_path") or "")), encoding="utf-8", errors="replace") as f:
             for line in f:
                 c = line.rstrip("\n").split("\t")
                 if line.startswith("#") or len(c) < 8:
@@ -1477,10 +2304,11 @@ def fill(template, r):
     return re.sub(r"\{(\w+)\}", sub, str(template))
 
 
-def claude_line(r):
-    """the one command that starts this session again"""
+def claude_words(r):
+    """the one command that starts this session again, in two parts: (the person's own command from the settings,
+    the words the tool puts behind it)"""
     if CFG.get("start_command"):
-        return fill(CFG["start_command"], r)
+        return fill(CFG["start_command"], r), []
     if r.get("account") and CFG.get("account_command"):
         head = fill(CFG["account_command"], r)       # a session pinned to an account starts through its wrapper
     else:
@@ -1489,7 +2317,13 @@ def claude_line(r):
         tail = ["--name", shlex.quote(r["name"])] if r.get("name") and not has_name_flag(r) else []
     else:
         tail = ["--resume", r["session_id"]]
-    return " ".join([head] + [shlex.quote(x) for x in flags_of(r)] + tail)
+    return head, [shlex.quote(x) for x in flags_of(r)] + tail
+
+
+def claude_line(r):
+    """the one command that starts this session again"""
+    head, rest = claude_words(r)
+    return " ".join([head] + rest)
 
 
 def env_file_pairs():
@@ -1504,7 +2338,7 @@ def env_file_pairs():
         return [], ["(the file could not be read)"]
     nul = "\0" in raw
     keep, left = [], []
-    for item in (raw.split("\0") if nul else raw.splitlines()):
+    for item in (raw.split("\0") if nul else cut_lines(raw)):
         if not nul:
             item = item.strip()
             if item.startswith("export "):
@@ -1552,10 +2386,20 @@ def launch_dir():
     return os.path.join(STATE, "launch")
 
 
+def mark_path(sid):
+    """G5.19 (T88): where a session's start file says how far it came. In the tool's own state folder, beside the
+    start file: never in the session's folder, never in the person's home."""
+    return os.path.join(launch_dir(), sid + ".mark")
+
+
 def launch_text(r):
     """what the start file for one session says"""
     sh = CFG["shell"]
     lines = ["# Windstorm Tardigrade start file. Written again at each revive; safe to delete."]
+    # G5.19 (T88): the shell's start files ran before this line, and they are the person's: they can ask, exit or
+    # start another program. This mark says they let the start file be read (`>|`: also under noclobber).
+    mark = shlex.quote(mark_path(r["session_id"]))
+    lines.append(f"{{ echo reached >| {mark}; }} 2>/dev/null")
     pairs, left = env_file_pairs()
     if left and not SAID.get("env_file"):
         SAID["env_file"] = True      # once per run, names only
@@ -1579,7 +2423,8 @@ def launch_text(r):
         lines.append(f"unset {acct}")
     # the session's own folder, whatever the shell's start files or the env_file said
     lines.append(f"cd -- {shlex.quote(r['cwd'] if os.path.isdir(r['cwd']) else HOME)} 2>/dev/null")
-    lines.append(f'{claude_line(r)}; echo; echo "[session ended; shell kept]"; exec {sh} -l')
+    lines.append(f'{claude_line(r)}; {{ echo "ended $?" >| {mark}; }} 2>/dev/null; echo; '
+                 f'echo "[session ended; shell kept]"; exec {sh} -l')
     return "\n".join(lines) + "\n"
 
 
@@ -1589,6 +2434,11 @@ def write_launch_file(r):
     matches by text could match it."""
     os.makedirs(launch_dir(), mode=0o700, exist_ok=True)
     path = os.path.join(launch_dir(), r["session_id"] + ".sh")
+    if is_ours(mark_path(r["session_id"]), "mark"):
+        try:
+            os.remove(mark_path(r["session_id"]))       # a new start: what the last one said is not this one's
+        except OSError:
+            pass
     fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f:
         f.write(launch_text(r))
@@ -1596,9 +2446,29 @@ def write_launch_file(r):
     return path
 
 
+NOT_SHOWN = ("(set) stands for a value that is not shown here. It is in your config.json and in the session's "
+             "start file; put it back in before you run such a line by hand.")
+NOT_SHOWN_BUT_FILE = ("(set) stands for a value that the start line above does not show. The start file printed under "
+                      "each line shows it: what is on this screen now holds the value.")
+# a word NAME=value: at the line's start, after a blank or one of ; & | ( and at the start of a quoted command
+_VALUE_WORD = re.compile(r"""(?<![^\s;&|('"])([A-Za-z_][A-Za-z0-9_]*)=(?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^\s'"\\;&|()<>])*""",
+                         re.S)
+
+
+def shown_line(r):
+    """G2.56 (T106): a session's start line as it is printed. In the person's own command (claude_command,
+    account_command, start_command) every word of the form VAR=value shows as VAR=(set), wherever it stands: before
+    the program, after `env` and its options, after `export`, at the start of a quoted command. A value there can be
+    a key or a token, and a printed line lands in whatever reads it. The words the tool puts behind the command are
+    unchanged. -> (the line to show, how many values it hides)"""
+    head, rest = claude_words(r)
+    head, n = _VALUE_WORD.subn(lambda m: m.group(1) + "=(set)", head)
+    return " ".join([head] + rest), n
+
+
 def launch_cmd(r):
     sh = CFG["shell"]
-    return f"{sh} -{'l' if sh == 'zsh' else ''}ic {shlex.quote('. ' + shlex.quote(write_launch_file(r)))}"
+    return f"exec {sh} -{'l' if sh == 'zsh' else ''}ic {shlex.quote('. ' + shlex.quote(write_launch_file(r)))}"
 
 
 def pace():
@@ -1677,8 +2547,123 @@ def login_words(r):
 
 
 def same_login(r, pid):
+    """True, False, or None when the session's environment could not be read: that is "cannot tell" (G2.51)"""
     want = login_print(r)
-    return want == "unknown" or env_facts(pid)["token_print"] == want
+    if want == "unknown":
+        return True
+    ef = env_facts(pid)
+    return (ef["token_print"] == want) if ef["read"] else None
+
+
+LOGIN_FACTS = {"account": "", "token_keys": [], "token_print": "", "config_dir": "", "carry_env": {}}
+
+
+def login_text(f):
+    """a login as a row or a read knows it, in words: never a token, never its fingerprint"""
+    t = (f"account {f['account']}" if f.get("account")
+         else "a login token in its environment" if login_print(f) else "this machine's own login")
+    return t + (f", Claude Code folder {f['config_dir']}" if f.get("config_dir") else "")
+
+
+def start_fault(r):
+    """why a session that a revive started from this row can come up on another login (G2.51)"""
+    return ("the account command gave another login, or none" if r.get("account") else
+            "its row has a login token and no account label, and a revive cannot give such a login back"
+            if login_print(r) else "its start gave it a login token, or another Claude Code folder, that its row "
+            "does not have")
+
+
+def login_now_text(was, got):
+    """the login a session runs on now, in words that differ from its row's whenever the login does: the same
+    account label with another token is not the same login"""
+    a, b = login_text(was), login_text(got)
+    pw, pg = login_print(was), login_print(got)
+    if a != b or pw == pg:
+        return b
+    if not got.get("account"):          # both are "a login token in its environment"
+        return "another " + b[2:]
+    return b + (" with another login token" if pw and pg else
+                " with no login token in its environment" if pw else " with a login token in its environment")
+
+
+def started_by(pid, sid, P, argv=None):
+    """G2.51 (T57): who started this running Claude. "tardigrade": a process above it is the shell a revive starts
+    for this very session (`<shell> -ic '. <its start file>'`). When Claude ends, the start file replaces that shell
+    with a plain login shell, so a session its owner starts again in the same place has no such process above it:
+    "owner". "unknown": a command line above it could not be read. Read from the process list a pass already took;
+    there is no marker of ours in any environment."""
+    argv = argv or argv_of
+    want = ". " + shlex.quote(os.path.join(launch_dir(), sid + ".sh"))
+    q, unknown = pid, False
+    for _ in range(16):
+        q = P.get(q, (0,))[0]
+        if q <= 1 or q not in P:
+            break
+        a = argv(q)
+        if not a:
+            unknown = True
+        elif len(a) == 3 and a[1] in ("-ic", "-lic") and a[2] == want:
+            return "tardigrade"
+    return "unknown" if unknown else "owner"
+
+
+def login_carried(r, o, P, take=False):
+    """G2.51 (T57): (the login facts this session's row gets, the row's other login keys, the lines to log).
+    r is the running session as this pass read it, o its row on the record ({} for a new one). The login facts are
+    those of a session's start, not of each pass:
+      * environment not read: the row keeps what it had, nothing is emptied;
+      * read, the same login: as read;
+      * read, another login, and its owner started it again: the row follows, and the pass says so;
+      * read, another login, and a revive started it (or who did cannot be told): the row keeps what it had and is
+        marked; only a person's word (record --accept, record --force) makes it follow;
+      * a row an older version wrote (no env_read): as read, and the pass says so when it differs."""
+    now = int(time.time())
+    got = {k: r[k] for k in LOGIN_FACTS}
+    if not o:
+        return got, {"env_read": True}, []
+    was = {k: o.get(k) or type(v)() for k, v in LOGIN_FACTS.items()}
+    keep = {k: o[k] for k in ("env_read", "login_seen", "login_changed") if o.get(k)}
+    if not r["env_read"]:
+        said = [] if o.get("env_unread_since") else [
+            f"its environment could not be read; its login is kept as recorded ({login_text(was)}), nothing is emptied"]
+        return was, dict(keep, env_unread_since=o.get("env_unread_since") or now), said
+    if login_key(was) == login_key(got):
+        said = [f"it runs on its recorded login again ({login_text(was)})"] if keep.pop("login_seen", None) else []
+        return got, dict(keep, env_read=True), said
+    a, b = login_text(was), login_now_text(was, got)
+    change = f"was {a}, now {b}"
+    sid = r["session_id"]
+    if not o.get("env_read"):
+        keep.pop("login_seen", None)
+        return got, dict(keep, env_read=True), [
+            f"its login is taken as read now ({change}); its row was written by an older version, which did not "
+            "write down whether a read had worked"]
+    if take:
+        keep.pop("login_seen", None)
+        keep.pop("login_changed", None)
+        return got, keep, [f"its row takes the login it runs on now, on a person's word ({change})"]
+    who = started_by(r["pid"], sid, P)
+    if who == "owner":
+        keep.pop("login_seen", None)
+        since = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["started_at"])) if r.get("started_at") else ""
+        keep["login_changed"] = {"was": a, "now": b, "at": now, "since": since, "boot": boot_id()}
+        return got, keep, [f"its owner started it again on another login{' at ' + since if since else ''}: {change}. "
+                           "The record follows it, and a revive starts it that way"]
+    seen = {k: got[k] for k in ("account", "token_print", "config_dir")}
+    prev = o.get("login_seen") or {}
+    first = {k: prev.get(k) for k in seen} != seen or prev.get("who") != who
+    keep["login_seen"] = dict(seen, who=who, now=b, at=now if first else prev.get("at", now))
+    if not first:
+        return was, keep, []
+    how = (f"a revive started it from its row and it runs on another login: {start_fault(was)}"
+           if who == "tardigrade" else
+           "it runs on another login than its row has, and who started it cannot be told (a command line above it "
+           "could not be read)")
+    return was, keep, [f"{how} ({change}). Its row keeps the recorded one. Next step: look at the login it shows; "
+                       f"if that is the right one, `record --accept {sid}` makes its row follow it"]
+
+
+OURS_MARK = "@tardigrade_session"      # G5.19: a tmux option on a session the tool made: the id it was made for
 
 
 # ---------- a # in what tmux is handed (T119) ----------
@@ -1708,7 +2693,10 @@ ASK_WHYS = {                       # every cause there is for no answer, in this
 # give-up line says after "its tmux session is gone": the next step is by hand, and the README has it
 NOT_ASKED_NOW = set()
 NOT_ASKED_NEXT = ('. It was not started for the # in the name of its tmux session (its NOT STARTED line above). '
-                  'To bring it back by hand: the README, under "Known edge until 0.1.11 (T103, T104)"')
+                  'The next revive asks tmux again: the one after the next restart, or one you run now. '
+                  'To bring it back by hand: the README, under "A # in a name or a folder (T119, cured in 0.1.10.3)"')
+# how the reason of such a session begins wherever it is kept (the run's report and progress file, the record)
+NOT_ASKED_HEAD = "the name of its tmux session holds a # and tmux could not be asked how it takes one ("
 
 
 def hashes_doubled(v):
@@ -1726,7 +2714,7 @@ def tmux_first(sock):
     """the start of a tmux call that may be the one that starts the server"""
     os.makedirs(os.path.dirname(sock), mode=0o700, exist_ok=True)
     ensure_server(sock)
-    argv = [CFG["tmux"], "-S", sock]
+    argv = tmux_own(sock)
     conf = os.path.expanduser(str(CFG.get("tmux_conf") or ""))
     if conf and os.path.isfile(conf):
         argv += ["-f", conf]         # read only when this call is the one that starts the server
@@ -1760,9 +2748,8 @@ def tmux_asked(sock):
     try:        # not run(): what tmux says when it makes none is on its error stream
         made = subprocess.run(argv + ["new-session", "-d", "-P", "-F", "#{session_id}\t#{session_name}",
                                       "-s", ASKS_AS, "-x", "200", "-y", "50", "-c", "/", "sleep 30"],
-                              capture_output=True, encoding="utf-8", errors="replace", timeout=wait_s,
-                              env=server_env())
-        rc, out, err = made.returncode, made.stdout, made.stderr
+                              capture_output=True, timeout=wait_s, env=server_env())
+        rc, out, err = made.returncode, as_text(made.stdout), as_text(made.stderr)
     except subprocess.TimeoutExpired:
         rc, out, err, how = 99, "", "", "no_answer"
     except OSError as e:
@@ -1812,6 +2799,13 @@ def title_for_tmux(sock, text):
     return hashes_doubled(text) if a["title"] else text
 
 
+def not_asked_why(r):
+    """the reason a session was not started for the # in its tmux name, with the cause of the last asking: the
+    words of its NOT STARTED line, kept as its why so that it is never shown without one"""
+    return (f"{NOT_ASKED_HEAD}{ASK_WHY[r['tmux_socket']]}), so it is not started under a guessed name. "
+            "Nothing of it is lost")
+
+
 def not_asked(r):
     """a session whose tmux name holds a # is not started under a guessed name: said once in a run, with the
     cause. The line names no step by hand: the session is down then, and this run asks again by itself."""
@@ -1819,42 +2813,59 @@ def not_asked(r):
     if r["session_id"] in SAID.setdefault("not_asked", set()):
         return
     SAID["not_asked"].add(r["session_id"])
-    log(f"  {display(r)}: NOT STARTED. The name of its tmux session holds a # and tmux could not be asked how it "
-        f"takes one ({ASK_WHY[r['tmux_socket']]}), so it is not started under a guessed name. "
-        "Nothing of it is lost. This run asks again at each try")
+    why = not_asked_why(r)
+    log(f"  {display(r)}: NOT STARTED. {why[0].upper()}{why[1:]}. This run asks again at each try")
 
 
-def new_session(sock, name, cwd, cmd):
+def new_session(sock, name, cwd, cmd, then=(), sid=""):
+    """a new tmux session running cmd. `then`: one more tmux command (a list) for the SAME call: tmux runs it
+    right after it made the session, so a stop of ours between the two cannot leave the session without it (G2.53).
+    98: the name of the tmux session holds a # and tmux could not be asked how it takes one (T119); nothing was
+    made."""
     argv = tmux_first(sock)
     handed = name_for_tmux(sock, name)
     if handed is None:
         return 98
     argv += ["new-session", "-d", "-s", handed, "-x", "200", "-y", "50", "-c", hashes_doubled(cwd), cmd]
+    # G5.19 (T88): a session comes back with no window attached. Where the person's tmux settings end such a session
+    # (destroy-unattached), this one session is asked to stay, in the call that makes it: a moment later it would be
+    # gone. The server's own setting, and every session the person makes, stay as they are.
+    argv += [";", "set-option", "-t", f"={name}:", "destroy-unattached", "off"]
+    if sid:     # G5.19: a later revive knows this place as made for this session, for as long as it lives
+        argv += [";", "set-option", "-t", f"={name}:", OURS_MARK, str(sid)]
+    if then:
+        argv += [";"] + list(then)
     return run(argv, env=server_env())[0]      # nothing of the caller's environment, and no value on a command line
 
 
 def start_lane(r, created):
     sock, name = r["tmux_socket"], r["tmux_session"]
-    cmd = launch_cmd(r)
     cwd = r["cwd"] if os.path.isdir(r["cwd"]) else HOME
+    if (sock, name) in created and has_session(sock, name) and not is_waiting(sock, name):
+        # a retry, or (G5.19) a place an earlier run made: it is started in only where it holds a shell with nothing
+        # under it (claude ended), or a pane whose program has ended and that tmux keeps (remain-on-exit). Read
+        # before the start file is written again: writing it takes away the mark that a start still at work left.
+        cur = pane_holds(r)
+        if cur is not None and cur not in SHELLS:
+            log(f"  {display(r)}: its tmux session is busy ({cur or 'could not be read'}); not touching it")
+            return False
+    cmd = launch_cmd(r)
     if (sock, name) in created and has_session(sock, name):
         if is_waiting(sock, name):
             # its turn: Claude replaces the waiting screen in the same pane, through the same start file.
             # The pane gets a new terminal, so nothing typed at the waiting screen reaches Claude.
             # tmux gives a respawned pane the PATH of the client that asks (tmux 3.4): ask with the clean
             # environment, as new_session does, or at boot the pane gets the boot service's PATH (G2.49).
-            rc = tmux(sock, "respawn-pane", "-k", "-t", f"={name}:", "-c", hashes_doubled(cwd), cmd, env=server_env())[0]
-            tmux(sock, "set-option", "-u", "-t", f"={name}:", WAIT_MARK)
+            # Claude takes the pane and the screen's mark comes off in one tmux call (G2.53): a run stopped right
+            # after it leaves no session that runs Claude and still carries the mark of a waiting screen
+            rc = tmux(sock, "respawn-pane", "-k", "-t", f"={name}:", "-c", hashes_doubled(cwd), cmd, ";",
+                      "set-option", "-u", "-t", f"={name}:", WAIT_MARK, env=server_env())[0]
+            planted_stop("respawned")
             tmux(sock, "clear-history", "-t", f"={name}:")
             return rc == 0
-        # a retry: the session this run made holds a shell because claude ended
-        cur = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_current_command}")[1].strip()
-        if cur not in SHELLS:
-            log(f"  {display(r)}: its tmux session is busy ({cur}); not touching it")
-            return False
         rc = tmux(sock, "respawn-pane", "-k", "-t", f"={name}:", "-c", hashes_doubled(cwd), cmd, env=server_env())[0]
     else:
-        rc = new_session(sock, name, cwd, cmd)
+        rc = new_session(sock, name, cwd, cmd, sid=r["session_id"])
         if rc == 98:
             not_asked(r)
             return False
@@ -1881,6 +2892,97 @@ def is_waiting(sock, name):
     return len(a) >= 3 and a[-2] == "wait" and any(x.endswith("tardigrade.py") for x in a)
 
 
+def ours_not_started(r):
+    """G5.19 (T88): the tmux session of this row's name, where it is not a waiting screen: is it a place this tool
+    made for this very session, in which the session is not running? True: its mark is this row's id and its pane
+    has ended or holds only a shell: a revive starts the session there, as it does in a waiting screen. False: no
+    mark of ours, a mark for another id, or a program runs in it: not touched. None: the mark or the pane could not
+    be read: not touched, and said so."""
+    sock, name = r["tmux_socket"], r["tmux_session"]
+    rc, out = tmux(sock, "show-options", "-qv", "-t", f"={name}:", OURS_MARK, timeout=6)
+    if rc != 0:
+        return None
+    cur = pane_holds(r)
+    if cur == "":
+        return None
+    if out.strip() != str(r["session_id"]):
+        return False
+    return cur is None or cur in SHELLS
+
+
+def free_name(sock, name):
+    """a tmux session name on this socket that no session has now, read: NAME-kept, NAME-kept-2, ..."""
+    for k in range(1, 50):
+        new = f"{name}-kept" + (f"-{k}" if k > 1 else "")
+        if not has_session(sock, new):
+            return new
+    return f"{name}-kept-{int(time.time())}"
+
+
+def claude_in(sock, name):
+    """does a Claude Code of this user run inside this tmux session now? True, False, or None when the process
+    list or the pane list could not be read"""
+    P, PN = procs(), panes()
+    if not P.ok or not PN.ok:
+        return None
+    for pid, (_, uid, comm) in P.items():
+        if is_claude(comm) and uid == os.getuid() and not left_alone(pid):
+            kind, detail = where(pid, P, PN)
+            if kind == "tmux" and tuple(detail[:2]) == (sock, name):
+                return True
+    return False
+
+
+def in_way_text(r, ours):
+    """G5.19 (T88): why a session was not started where a tmux session of its name is in the way, with the one next
+    step, printed whole. `ours`: what ours_not_started said (False or None)."""
+    sock, name = r["tmux_socket"], r["tmux_session"]
+    at = f"{CFG['tmux']} -S {shlex.quote(sock)}"
+    runs = None if ours is None else claude_in(sock, name)
+    if runs is None:
+        return (f"a tmux session named {name} is there, and whether Tardigrade made it for this session could not be "
+                "read (tmux or the process list gave no answer). Nothing in it was touched. Next step: run "
+                "`tardigrade revive` again.")
+    cur = pane_holds(r)
+    mine = tmux(sock, "show-options", "-qv", "-t", f"={name}:", OURS_MARK, timeout=6)[1].strip() == str(r["session_id"])
+    if runs:
+        return (f"its tmux session {name} runs Claude Code under another session id (a conversation started new in "
+                "the same place). Nothing was started beside it; the next record follows that one.")
+    if mine:
+        return (f"its tmux session {name} holds a running program (`{cur}`), and Tardigrade does not end it. Next "
+                f"step: end that program in its window (`{at} attach -t {q_target(name)}`), then run "
+                "`tardigrade revive`.")
+    holds = ("a pane whose program has ended" if cur is None else "a shell" if cur in SHELLS else f"`{cur}`")
+    # "does not know it as one it made": it carries no mark of ours for this session. That is a tmux session the
+    # person made, one this tool made for another session, or one a version before the mark made.
+    return (f"a tmux session named {name} is in the way, and Tardigrade does not know it as one it made for this "
+            "session (it "
+            f"holds {holds}). Nothing in it was touched. Next step: give it another name with "
+            f"`{at} rename-session -t {q_target(name)} {shlex.quote(free_name(sock, name))}`, then run "
+            "`tardigrade revive`.")
+
+
+def down_why(r, tried, kept=""):
+    """G5.19, G1.20: what holds a row that is not running back, read now: ("start it" | "bring it back", the words
+    with the one next step). tried: a revive started it and gave up. "" where there is nothing to say: its place
+    holds a waiting screen, or is free and no start was tried. kept: the why the last revive or the record kept for
+    the row. Where that is the reason of a session not started for the # in its tmux name (T119) and its place is
+    free, the kept reason is the answer: no start was made, so the why of a start that failed is not its why, and
+    what tmux would answer now is not read here (asking makes a tmux session, and a census only reads)."""
+    sock, name = r["tmux_socket"], r["tmux_session"]
+    if has_session(sock, name):
+        if is_waiting(sock, name):
+            return "", ""
+        ours = ours_not_started(r)
+        mark = tmux(sock, "show-options", "-qv", "-t", f"={name}:", OURS_MARK, timeout=6)[1].strip()
+        if ours is None or mark != str(r["session_id"]):
+            return "start it", in_way_text(r, ours)
+        return "bring it back", not_back_text(r)
+    if kept.startswith(NOT_ASKED_HEAD):
+        return "start it", kept + ". Next step: run revive again; it asks tmux again"
+    return ("bring it back", not_back_text(r)) if tried else ("", "")
+
+
 def show_waiting(todo, created):
     """At the start of a run: each session to be started gets its own tmux session at once, holding the
     waiting screen, so the place where it will appear says from the first minute that it is coming."""
@@ -1894,11 +2996,124 @@ def show_waiting(todo, created):
                 created.add((sock, name))
             continue
         cwd = r["cwd"] if os.path.isdir(r["cwd"]) else HOME
-        cmd = f"{shlex.quote(py)} -I {shlex.quote(script)} wait {shlex.quote(str(r['session_id']))}"
-        if new_session(sock, name, cwd, cmd) == 0:
+        cmd = f"exec {shlex.quote(py)} -I {shlex.quote(script)} wait {shlex.quote(str(r['session_id']))}"
+        # the screen and its mark in one tmux call: a run stopped right here never leaves a waiting screen that
+        # the next run cannot know as ours (it would take it for someone's session and start nothing in it)
+        if new_session(sock, name, cwd, cmd, then=["set-option", "-t", f"={name}:", WAIT_MARK, "1"],
+                       sid=r["session_id"]) == 0:
             created.add((sock, name))
-            tmux(sock, "set-option", "-t", f"={name}:", WAIT_MARK, "1")
+            planted_stop("screen_made")
             tmux(sock, "select-pane", "-t", f"={name}:", "-T", title_for_tmux(sock, f"{display(r)} (coming back)"))
+
+
+def pane_program(sock, name):
+    """the program a tmux session's pane runs now, as tmux names it: "" when it cannot be read, None when the pane's
+    program has ended and tmux keeps the pane (the person's remain-on-exit)"""
+    out = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_dead} #{pane_current_command}", timeout=6)[1].split()
+    return None if out[:1] == ["1"] else " ".join(out[1:])
+
+
+def pane_holds(r):
+    """G5.19 (T88): what the pane of this row's tmux session runs, for the question "may a revive start the session
+    there": as pane_program, and where tmux names a shell, a program that runs under that shell is named in the
+    shell's place, read from the process list. tmux names the shell while a program runs under it where the shell
+    is still in its start files (it reads them with job control off), where the program is a shell script, and
+    where it runs in the background. Shells under the shell with nothing else below them are "a shell". "" also
+    when the process list could not be read: then it cannot be told, and nothing is touched."""
+    sock, name = r["tmux_socket"], r["tmux_session"]
+    cur = pane_program(sock, name)
+    if not cur or cur not in SHELLS:
+        return cur
+    pid = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}", timeout=6)[1].strip()
+    P = procs()
+    if not pid.isdigit() or not P.ok:
+        return ""
+    kids, p = kids_of(P), int(pid)
+    for _ in range(40):
+        below = sorted(kids.get(p, ()))
+        if not below:
+            break
+        p = below[0]
+        if P[p][2] not in SHELLS:
+            return P[p][2]
+    return cur
+
+
+def start_mark(r):
+    """what the session's start file last said about itself: "" (not read by the shell), "reached", "ended N" """
+    p = mark_path(r["session_id"])
+    if not is_ours(p, "mark"):
+        return ""
+    try:
+        with open(p, encoding="utf-8") as f:
+            return f.read(64).strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def not_back_text(r):
+    """G5.19 (T88): why a session that was started is not there, read from what really happened (what its tmux
+    session holds, and the mark its start file leaves), with the one next step. Three cases: it ended at once and
+    tmux removed it; the shell's start files handed the pane to another program, or wait; its command ended with a
+    code. "" where the tmux session holds a waiting screen: holds_text says that one whole."""
+    sock, name = r["tmux_socket"], r["tmux_session"]
+    # the files that the shell the tool starts the session with reads before the session's start file (bash -ic;
+    # zsh -lic, by zsh's documentation). For any other shell no file is named: a wrong file is a wrong next step.
+    files = {"zsh": "~/.zshenv, ~/.zprofile, ~/.zshrc, ~/.zlogin", "bash": "~/.bashrc"}.get(CFG["shell"], "")
+    sf = f"the shell's start files ({files})" if files else "the shell's own start files"
+    key = ("start_command" if CFG.get("start_command") else
+           "account_command" if r.get("account") and CFG.get("account_command") else "claude_command")
+    try:
+        words = shlex.split(claude_line(r))
+    except ValueError:
+        words = []
+    # the program's name only: a start command may begin with VAR=value, and a value can be a key or a token
+    word = next((w for w in words if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w, re.S)), "claude")
+    mark = start_mark(r)
+    code = mark[6:] if mark.startswith("ended ") else ""
+    again = "then run `tardigrade revive`"
+    gone = not has_session(sock, name)
+    if gone or pane_program(sock, name) is None:
+        if not mark:
+            return ("it ended at once" + (" and tmux removed it" if gone else "") + ": the shell ended before it read "
+                    f"the session's start file. The usual cause is a line in {sf} that "
+                    "ends the shell, or that runs a program in the shell's place which ends (an `exit`, an "
+                    f"`exec tmux`). Next step: in that file, keep that line from running inside tmux, {again}.")
+        return ((f"`{word}` ended with exit code {code}" if code else f"its start file was read and `{word}` was started")
+                + (", and then its tmux session ended" if gone else ", and then the shell kept in its place ended too")
+                + ". Next step: `tardigrade revive --dry-run` shows the line that starts it; run that line in a "
+                f"terminal to read what it says, cure what it names, {again}.")
+    if is_waiting(sock, name):
+        return ""
+    look = f"`{CFG['tmux']} -S {shlex.quote(sock)} attach -t {q_target(name)}`"
+    if not mark:
+        cur = pane_holds(r)
+        if cur and cur not in SHELLS:
+            return (f"{sf} started another program in the pane (`{cur}`) and it "
+                    "has not ended, so the session's start file was not read. Tardigrade does not end that program. "
+                    f"Next step: in that file, keep the line that starts `{cur}` from running inside tmux, end that "
+                    f"program in its window ({look}), {again}.")
+        pid = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}", timeout=6)[1].strip()
+        own = argv_of(int(pid)) if pid.isdigit() else []
+        if cur and own and not any(launch_dir() in x for x in own):
+            # the pane's own process is no longer the shell that was to read the start file: another shell took
+            # its place (an `exec zsh`, an `exec fish` in the start files)
+            return (f"{sf} handed the pane to another shell (`{cur}`), so the "
+                    "session's start file was not read. Next step: in that file, keep the line that starts "
+                    f"`{cur}` from running inside tmux, {again}.")
+        return (f"{sf} had not finished when it was last looked at, so the session's "
+                f"start file was not read: a line there waits for an answer. Next step: {look}, answer it there, and "
+                "Claude Code starts in that window.")
+    if code == "127":
+        return (f"`{word}` ended with exit code 127, not found: the PATH that {sf} "
+                f"leave has no such program. Next step: set {key} in config.json to that program's whole path, "
+                f"{again}.")
+    if code:
+        return (f"`{word}` ended by itself with exit code {code}; what it said is in its window. "
+                f"Next step: {look} and read it, cure what it names, {again}.")
+    return (f"its start file was read and `{word}` has not started Claude Code yet. Next step: {look}: if it asks "
+            "something, answer it there and Claude Code starts in that window; if it is still at work, Claude Code "
+            "starts there when it is done.")
 
 
 def holds_text(r):
@@ -1907,7 +3122,10 @@ def holds_text(r):
         return "is gone"
     if is_waiting(r["tmux_socket"], r["tmux_session"]):
         return "still holds its waiting screen, which now says the restore stopped and to run `tardigrade revive`"
-    return "holds a shell"
+    cur = pane_holds(r)
+    if cur is None:
+        return "holds a pane whose program has ended (kept by remain-on-exit in your tmux settings)"
+    return "holds a shell" if not cur or cur in SHELLS else f"holds another program ({cur})"
 
 
 def end_waiting_screen(sock, name):
@@ -1995,14 +3213,14 @@ OTHER_DIALOG = re.compile(r"usage[ -]credits|extra[ -]usage|usage limit|limit re
 
 
 def bottom(screen, n):
-    return "\n".join([ln for ln in screen.splitlines() if ln.strip()][-n:])
+    return "\n".join([ln for ln in cut_lines(screen) if ln.strip()][-n:])
 
 
 def under_box(screen):
     """T36: how many lines with text are under the lowest rule on the screen (the input box's lower edge):
     notices, the status line, which a person can make any height, and the mode line. A fixed count from
     the foot missed the box on a machine whose status line is 13 lines tall. At most 40."""
-    lines = [SGR.sub("", ln) for ln in screen.splitlines() if SGR.sub("", ln).strip()]
+    lines = [SGR.sub("", ln) for ln in cut_lines(screen) if SGR.sub("", ln).strip()]
     for i in range(len(lines) - 1, -1, -1):
         if BOX_EDGE.match(lines[i]):
             return min(len(lines) - 1 - i, 40)
@@ -2127,7 +3345,7 @@ def box_empty(screen):
     ❯ right under a rule, with nothing after the ❯ but its dim placeholder (a session nobody wrote in shows
     one, such as 'Try "how does <filepath> work?"'). The screen is read with its styles (capture-pane -e),
     so typed text and the placeholder can be told apart. No box found means: not known to be empty."""
-    lines = [ln for ln in screen.splitlines() if SGR.sub("", ln).strip()][-(15 + under_box(screen)):]
+    lines = [ln for ln in cut_lines(screen) if SGR.sub("", ln).strip()][-(15 + under_box(screen)):]
     for i in range(len(lines) - 1, 0, -1):
         plain = SGR.sub("", lines[i]).lstrip()
         if plain.startswith("❯") and BOX_EDGE.match(SGR.sub("", lines[i - 1])):
@@ -2166,6 +3384,8 @@ class Watch:
         self.stale_limit = set()        # sessions whose last limit reply has reset since (G2.48)
         self.gone_at = {}               # sid: when the watch saw it go down (G3.17)
         self.after_due = {}             # sid: (when its note was typed, its screen just before, its row) (G2.45)
+        self.loaded = set()             # sessions seen loaded: their tmux session no longer carries our mark (G5.19)
+        self.on_loaded = None           # the run's own note of it, in its progress file (G1.20)
 
     def take_gone(self):
         out, self.gone_new = self.gone_new, []
@@ -2233,6 +3453,12 @@ class Watch:
                     self.answered.append(display(r))
                 waiting += 1
                 continue
+            if sid not in self.loaded:
+                # G5.19: it has loaded. Its place keeps the mark that names it: if its Claude Code ends later and
+                # leaves the shell, a revive that brings the session back starts it there, in the place made for it.
+                self.loaded.add(sid)
+                if self.on_loaded:
+                    self.on_loaded(sid)
             final = (HELD_CONV, HELD_ACCOUNT)
             if sid in self.note_for and sid not in self.noted_ids and self.held.get(sid) not in final:
                 # its own reasons first: an old limit reply in its conversation (looked at once), its screen now
@@ -2341,7 +3567,6 @@ class Watch:
 
 
 def revive():
-    os.makedirs(STATE, exist_ok=True)
     boot = "--boot" in ARGS
     if boot and not DRY:
         if not in_boot_window():
@@ -2352,6 +3577,9 @@ def revive():
             return 0
     lock = os.path.join(STATE, "lock")
     owner = os.path.join(lock, "owner")
+    if DRY and not os.path.lexists(lock):
+        return _revive(boot)        # G3.30 (T81): a dry run with no lock in its way takes none: it only reads
+    os.makedirs(STATE, exist_ok=True)
     try:
         os.mkdir(lock)
     except FileExistsError:
@@ -2376,7 +3604,7 @@ def revive():
         log("revive: a lock was left by a revive that did not finish (a reboot or a power cut during it); taking over")
         free_lock(lock)
         os.mkdir(lock)
-    with open(owner, "w") as f:
+    with open(owner, "w", encoding="utf-8", errors="backslashreplace") as f:
         f.write(f"{boot_id()} {os.getpid()}\n")
     try:
         return _revive(boot)
@@ -2431,10 +3659,54 @@ def _revive(boot):
         log("revive: tmux is not installed; nothing can be started. Install tmux, then run setup again.")
         return 1
     rows = read_table()["lanes"]
+    if starts_nothing():        # G5.36: said already, before anything else; here what it means for this run
+        log("revive: started nothing. On the record: " + (", ".join(
+            display(r) for r in rows if not in_skip_folder(r.get("cwd", ""))) or "no session") + ".")
+        if not DRY:
+            report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": [],
+                      "nothing_started": starts_nothing(), "at": int(time.time()), "boot": boot_id(),
+                      "on_record": len(rows), "began": int(time.time()), "uptime_at_start": int(uptime_s()),
+                      "boot_run": boot, "user_up_s": None, "boot_wait_s": int(float(CFG["boot_wait_s"]))}
+            write_json(os.path.join(STATE, "last-revive.json"), report)
+            on_done(report)
+        return 1
     want = ""
     if "--only" in ARGS and ARGS.index("--only") + 1 < len(ARGS):
         want = ARGS[ARGS.index("--only") + 1]
         rows = [r for r in rows if want in (r["name"], r["session_id"], r["tmux_session"])]
+        if not rows:
+            # G2.55 (T104): the census shows a row of the down list as on the record, so a person who names one is
+            # never told that it is not there. It is found; it is started, or one line says why not.
+            was = [r for r in read_table()["down"] if want in (r.get("name"), r["session_id"], r.get("tmux_session"))]
+            if len(was) > 1:
+                log(f"revive --only: {len(was)} sessions on the down list match {want!r}; started nothing. "
+                    "Give the session id of the one you mean:")
+                for r in was:
+                    log(f"  {r['session_id']}  {display(r)}  tmux {r.get('tmux_session', '')}  {r.get('cwd', '')}")
+                return 1
+            for r in was:
+                nm = display(r)
+                if r.get("ended") == "print-run" or print_run(r):
+                    log(f"revive --only: {nm} is on the down list as a print-mode run (claude -p), not a session a "
+                        "person sits in; such a run is never brought back.")
+                    return 1
+                if r.get("ended") == "exit" and want != r["session_id"]:
+                    log(f"revive --only: {nm} is on the down list: its owner ended it with /exit"
+                        + (f" at {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['ended_at']))}" if r.get("ended_at") else "")
+                        + f". To bring it back anyway: revive --only {r['session_id']}")
+                    return 1
+                # the person named it: it is wanted again. It goes back on the list a revive reads, marked as one a
+                # revive is to start, so that a start that fails keeps it there (G1.20).
+                row = {k: v for k, v in r.items() if k not in ("down_since", "ended", "ended_at")}
+                row["not_started_since"] = int(time.time())
+                rows = [row]
+                if not DRY:
+                    t = read_table()
+                    t["down"] = [x for x in t["down"] if x["session_id"] != r["session_id"]]
+                    t["lanes"] = [x for x in t["lanes"] if x["session_id"] != r["session_id"]] + [row]
+                    write_json(TABLE, t)
+                log(f"revive --only: {nm} was on the down list" + (" (ended by its owner)" if r.get("ended") == "exit" else "")
+                    + ("; a dry run leaves it there" if DRY else "; it is on the list a revive reads again"))
         if not rows:
             log(f"revive --only: no session on the record is named {want!r}")
             return 1
@@ -2455,6 +3727,9 @@ def _revive(boot):
         log(f"boot run began {int(uptime_s())} s after boot: "
             + (f"this user's services came up {int(up_s)} s after boot, then " if up_s is not None else "")
             + f"this service's own wait of {int(float(CFG['boot_wait_s']))} s (boot_wait_s)")
+        plug = plugin_facts()               # G3.19 (T60), G5.10 (T51): said in the log at each boot; the starts go ahead
+        if plug["line"]:
+            log(plug["line"])
     ids = [r["session_id"] for r in rows]
     twice = sorted({i for i in ids if ids.count(i) > 1})
     for i in twice:
@@ -2485,10 +3760,18 @@ def _revive(boot):
         time.sleep(gap)
         P = procs()
     held = running_sids(P)
+    # G1.17 (T54): a running Claude outside tmux whose session file could not be read, and that the record cannot
+    # match to a row, may be any recorded session last seen outside tmux: none of those is started beside it.
+    maybe = {r["session_id"] for r in cannot_tell_rows(unread_claudes(P), [r for r in rows if r["session_id"] not in held])}
     EXIT_SIDS[:], HISTORY_SAY[:] = [r["session_id"] for r in rows if r["session_id"] not in held
                                     and not in_skip_folder(r.get("cwd", ""))], [True]
     note = wake_note(boot)
     todo, report = [], {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": []}
+    mine_again = set()         # G5.19: tmux sessions an earlier run made for a row, where the session is not running
+    hidden = 0                 # G2.56: values a dry run's start lines did not show
+    held_back = []             # rows not started because a tmux session of their name is in the way, or unread
+    lr = read_json(os.path.join(STATE, "last-revive.json"), {})
+    last_failed = lr.get("failed_why") if isinstance(lr, dict) and isinstance(lr.get("failed_why"), dict) else {}
     # Nothing is typed into a session before its login is checked: a session that comes back on another
     # login than it had (possible where sessions on one machine are pinned to accounts) is listed as
     # "needs you" and gets no note, so nothing runs on the wrong account.
@@ -2506,6 +3789,13 @@ def _revive(boot):
         if r["session_id"] in held and not as_if_down:
             log(f"skip  {nm}: already running on this machine")
             report["skipped"].append(nm)
+            continue
+        if r["session_id"] in maybe and not as_if_down and want != r["session_id"]:
+            log(f"skip  {nm}: cannot tell whether it is running. A Claude is running outside tmux whose own session "
+                "file could not be read, and this session was last seen outside tmux: it may be that one, so it is "
+                f"not started beside it. If you know it is down: revive --only {r['session_id']}")
+            report["skipped"].append(nm)
+            report.setdefault("cannot_tell_rows", []).append(nm)
             continue
         ex = 0 if as_if_down or want == r["session_id"] else exited_at(r)
         if ex:
@@ -2526,28 +3816,45 @@ def _revive(boot):
             continue
         if has_session(r["tmux_socket"], r["tmux_session"]) and not as_if_down and not is_waiting(
                 r["tmux_socket"], r["tmux_session"]):
-            log(f"skip  {nm}: a tmux session named {r['tmux_session']} already exists")
-            report["skipped"].append(nm)
-            continue
+            # G5.19 (T88): a tmux session of that name is there. One read, three answers. It is never counted as
+            # "already running": the session is not running.
+            ours = ours_not_started(r)
+            if ours:
+                mine_again.add((r["tmux_socket"], r["tmux_session"]))     # started there, as in a waiting screen
+            else:
+                why = in_way_text(r, ours)
+                log(f"skip  {nm}: not started: {why}")
+                report.setdefault("not_started", {})[nm] = why
+                report.setdefault("unread" if ours is None else "in_way", []).append(nm)
+                held_back.append(r)
+                continue
+        again = r.get("not_started_why") or last_failed.get(nm) or ""
+        if again and not DRY:      # the person at the terminal knows what this run waits on (T103)
+            log(f"trying again {nm}: last time " + again.split(" Next step:")[0])
         log(f"start {nm} ({r['session_id'][:8]}, {r['mode']}, {r.get('model') or 'default model'}) in {r['cwd']}"
             + (f"  [account {r['account']}]" if r.get("account") else "")
             + ("  [pinned login: checked before anything is typed]" if login_print(r) else ""))
         if DRY:
-            log(f"      tmux {os.path.basename(r['tmux_socket'])}:{r['tmux_session']}   {claude_line(r)}")
+            shown, n_hidden = shown_line(r)
+            hidden += n_hidden
+            log(f"      tmux {os.path.basename(r['tmux_socket'])}:{r['tmux_session']}   {shown}")
             if "--start-file" in ARGS:      # to the screen only, never to the log: it holds the env_file's values
                 print(launch_text(r), end="")
         todo.append(r)
     if DRY:
+        if hidden:
+            log(NOT_SHOWN_BUT_FILE if "--start-file" in ARGS else NOT_SHOWN)
         return 0
     try:        # start files of sessions that are no longer on the record
-        on_record = {r["session_id"] + ".sh" for r in read_table()["lanes"]}
+        on_record = {r["session_id"] + end for r in read_table()["lanes"] for end in (".sh", ".mark")}
         for f in os.listdir(launch_dir()):
             p = os.path.join(launch_dir(), f)
-            if f not in on_record and is_ours(p, "start"):      # G3.28: only start files we wrote
+            # G3.28: only start files we wrote, and (G5.19) the marks they left
+            if f not in on_record and is_ours(p, "mark" if f.endswith(".mark") else "start"):
                 os.remove(p)
     except OSError:
         pass
-    created, came, note_for = set(), [], {}
+    created, came, note_for = set(mine_again), [], {}
     pending = {r["session_id"]: [r, 0] for r in todo}
     try:
         os.remove(herdr_wait_path())       # G4.10: what an earlier run found about Herdr is not this run's
@@ -2558,6 +3865,9 @@ def _revive(boot):
             "boot_wait_s": int(float(CFG["boot_wait_s"])),
             "sessions": {r["session_id"]: {"name": display(r), "state": "waiting",
                                            "place": f"{r['tmux_socket']}:{r['tmux_session']}"} for r in todo}}
+    for r in held_back:       # G1.20: the record reads here that this run was to start them, and did not
+        prog["sessions"][r["session_id"]] = {"name": display(r), "state": "not_started",
+                                             "place": f"{r['tmux_socket']}:{r['tmux_session']}"}
     write_progress(prog)
     show_waiting(todo, created)
     if todo:
@@ -2574,6 +3884,12 @@ def _revive(boot):
     if note:                   # spaced notes take longer: the watch lasts until each could have its turn
         watch_s = max(watch_s, len(todo) / max(1, int(float(CFG.get("notes_per_min") or 6))) * (6 if TESTING else 60) + 30)
     w = Watch(note_for, rows)
+
+    def loaded(sid):
+        if sid in prog["sessions"]:
+            prog["sessions"][sid]["state"] = "loaded"
+            write_progress(prog)
+    w.on_loaded = loaded
     w.tabs()                   # each tab at once, to its session's waiting screen
     next_try, last_up, tries_done, said = 0.0, time.time(), False, False
     cannot_tell = ""      # T52: why the last pass started nothing, when its read failed
@@ -2588,14 +3904,20 @@ def _revive(boot):
         last_up = time.time()
         child = ("CLAUDE_CODE_CHILD_SESSION PRESENT (BAD: this session does not save its transcript)"
                  if env_facts(pid)["child"] else "child marker absent")
-        if same_login(r, pid):
+        same = same_login(r, pid)
+        if same:
             log(f"  {nm}: up ({child}" + ("; same login as before)" if login_print(r) else ")"))
             report["started"].append(nm)
             if note and not r.get("fresh") and wants_note(r):
                 note_for[sid] = note
+        elif same is None:
+            log(f"needs you  {nm}: it is up, and its environment could not be read, so which login it came back on "
+                "is not known. It is idle and nothing was typed. Next step: look at the login it shows.")
+            report["needs_you"].append(nm)
         else:
-            log(f"needs you  {nm}: it came back on a different login than it had before. "
-                "It is idle and nothing was typed. Close it and start it your usual way.")
+            log(f"needs you  {nm}: it came back on a different login than it had before ({start_fault(r)})"
+                ". It is idle and nothing was typed. Next step: look at the login it shows; if that is the right "
+                f"one, `record --accept {sid}` makes its row follow it; if not, close it and start it your usual way.")
             report["needs_you"].append(nm)
         pending.pop(sid, None)
         prog["back"] += 1
@@ -2737,6 +4059,7 @@ def _revive(boot):
                         r["tmux_socket"], r["tmux_session"]):
                     w.reattach(sid)    # its waiting screen was closed: a new session, and its tab attached again
                 if start_lane(r, created):
+                    planted_stop("claude_started")
                     inflight[sid] = (r, time.time())
                     report.setdefault("first_start", int(time.time()))
                     report["last_start"] = int(time.time())
@@ -2745,15 +4068,28 @@ def _revive(boot):
                     pending[sid][1] += 1
                     log(f"  {nm}: not running yet (attempt {pending[sid][1]}); will retry")
                 time.sleep(float(CFG["stagger_s"]))
+                planted_stop("between")
             settle(wait_all=True)
             next_try = time.time() + float(CFG["retry_gap_s"])
         if not tries_done and (not pending or time.time() >= deadline):
             tries_done = True
             for sid, (r, n) in pending.items():
+                # a session not started for the # in its tmux name (T119) was never started: the why of a start
+                # that failed (G5.19) is not its why. Its why is the reason its NOT STARTED line gave: kept, so
+                # that the census never shows it with none. Its give-up line does not say it twice (the NOT
+                # STARTED line stands above) and ends with its own next step
+                why = not_asked_why(r) if sid in NOT_ASKED_NOW else not_back_text(r)
+                said = "" if sid in NOT_ASKED_NOW else why
+                prog["sessions"].setdefault(sid, {}).update(state="failed", why=why)
                 log(f"  {display(r)}: GAVE UP after {n} attempt(s); its tmux session {holds_text(r)}"
-                    + (f". Not started at the last pass: {cannot_tell}" if cannot_tell else "")
+                    + (f": {said}" if said else "")
+                    + (f"{' ' if said else '. '}Not started at the last pass: {cannot_tell}" if cannot_tell else "")
                     + (NOT_ASKED_NEXT if sid in NOT_ASKED_NOW else ""))
                 report["failed"].append(display(r))
+                if why:
+                    report.setdefault("failed_why", {})[display(r)] = why
+            if pending:
+                write_progress(prog)
             report.update(at=int(time.time()), boot=boot_id(), on_record=len(rows), began=prog["began"],
                           uptime_at_start=prog["uptime_at_start"], boot_run=boot, user_up_s=up_s,
                           boot_wait_s=prog["boot_wait_s"])
@@ -2770,7 +4106,7 @@ def _revive(boot):
                 write_marker("by hand " + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
                 whole_by_hand = False
             log(f"revive: {len(report['started'])} started, {len(report['skipped'])} already running, "
-                f"{len(report['failed'])} failed, {len(report['needs_you'])} need you"
+                f"{len(report['failed'])} failed, {len(report['needs_you'])} need you" + not_started_count(report)
                 + (f", {len(report['left_out'])} never started (print-mode runs, folders left alone)" if report["left_out"] else ""))
             if whole_by_hand:
                 log(f"revive: the record file ({TABLE}) could not be read as a record, so this run is not counted as "
@@ -2851,6 +4187,13 @@ def say_tab(r):
         log(f"revive --only {display(r)}: tab: not attached (Herdr did not answer, or its tmux session is not there)")
 
 
+def not_started_count(rep):
+    """G5.19 (T88): a session that was not started is counted as that, never among the ones already running"""
+    way, unread = len(rep.get("in_way") or []), len(rep.get("unread") or [])
+    return ((f", {way} not started: a tmux session of that name is in the way" if way else "")
+            + (f", {unread} not started: its tmux session could not be read" if unread else ""))
+
+
 def on_done(report):
     """G2.38: with on_done set, that command is run once a restore ends, with the counts, so a person or a
     program is told instead of having to look. The counts are in its {placeholders} and in TARDIGRADE_* variables."""
@@ -2860,7 +4203,7 @@ def on_done(report):
     counts = {"started": len(report.get("started", [])), "loaded": len(report.get("loaded", [])),
               "not_loaded": len(report.get("not_loaded", [])), "down": len(report.get("down_again", [])),
               "failed": len(report.get("failed", [])), "needs_you": len(report.get("needs_you", []))}
-    if report.get("cannot_tell"):      # T53: the count could not read the process list: no number stands for it
+    if report.get("cannot_tell") or report.get("nothing_started"):      # T53: no count was taken: no number stands for it
         counts.update(loaded="unknown", not_loaded="unknown", down="unknown")
     no_herdr = int((report.get("tabs") or {}).get("herdr_not_running") or 0)      # G4.10
     line = cmd.replace("{herdr_tabs_not_attached}", str(no_herdr))
@@ -2938,14 +4281,18 @@ def herdr_back():
 
 
 def herdr_wait_now():
-    """census (G4.10): {"tabs": N, "running": the restore still waits for it} while this boot's restore found Herdr
-    not running and it is still not, else {}"""
+    """census (G4.10): {"tabs": N, "running": the restore still waits for it, "asked": Herdr was asked just now}
+    while this boot's restore found Herdr not running and it is still not, else {}. G4.11 (T94): "is not running"
+    is said only from Herdr's own answer at this moment. With the Herdr settings off here nothing is asked, and
+    "asked" is False: the words then say what the restore read and when, not what is so now."""
     w = read_json(herdr_wait_path(), {})
     if not isinstance(w, dict) or w.get("boot") != boot_id() or not int(w.get("tabs") or 0):
         return {}
-    if CFG["herdr"] and CFG["herdr_tabs"] and herdr_up():
+    asked = bool(CFG["herdr"] and CFG["herdr_tabs"])
+    if asked and herdr_up():
         return {}
-    return {"tabs": int(w["tabs"]), "since": int(w.get("since") or 0), "running": alive(int(w.get("pid") or 0))}
+    return {"tabs": int(w["tabs"]), "since": int(w.get("since") or 0), "running": alive(int(w.get("pid") or 0)),
+            "asked": asked}
 
 
 MADE = {}      # workspace label -> what this run made again: {"ws", "tab", "pane", "used"}
@@ -2958,7 +4305,7 @@ def idle_shell(pane):
     if not (len(fg) == 1 and fg[0].get("pid") == pi.get("shell_pid")):
         return False, "it is running something else"
     rc, out = run([CFG["herdr"], "pane", "read", pane, "--source", "visible"], timeout=40)
-    last = [ln for ln in out.splitlines() if ln.strip()][-1:] or [""]
+    last = [ln for ln in cut_lines(out) if ln.strip()][-1:] or [""]
     if not re.search(r"[$%#❯]\s*$", last[0]):
         return False, "it has text typed after the prompt"
     return True, ""
@@ -3096,6 +4443,9 @@ def census_data():
             and r["session_id"] not in held_now]
     coming = [r for r in down if r.get("tmux_session") and is_waiting(r["tmux_socket"], r["tmux_session"])]
     down = [r for r in down if r not in coming]
+    # G1.17 (T54): a row that may be a running Claude whose session file could not be read is not said to be down
+    cannot_tell = cannot_tell_rows(UNREAD_NOW, [r for r in down if not r.get("ended")])
+    down = [r for r in down if r not in cannot_tell]
     going = restore_now()
     stopped = [] if going else coming        # a waiting screen left by a restore that is no longer running
     coming = coming if going else []
@@ -3154,12 +4504,28 @@ def census_data():
         "waiting": len([r for r in mine if r["status"] in ("waiting", "trust?")]),
         "trust": len([r for r in mine if r["status"] == "trust?"]),
         "lost": len([r for r in down if r.get("lost_since") and not r.get("ended")]),
+        "not_started": len([r for r in down if r.get("not_started_since") and not r.get("ended")]),
         "record_not_written": record_not_written(),
         "ended": len([r for r in down if r.get("ended")]),
+        "down_list": len([r for r in down if r.get("down_since") and r.get("ended") not in ("exit", "print-run")]),
         "auto_revive": bool(CFG["auto_revive"]), "recorded_at": table.get("recorded_at", 0),
         "on_record": len(table["lanes"]), "last_revive": read_json(os.path.join(STATE, "last-revive.json"), {}),
         "not_kept": not_kept, "replaced": replaced, "coming_back": len(coming), "waiting_stopped": len(stopped), "restore": going, "same_name": same_name,
         "herdr_not_running": herdr_wait_now(),
+        "unread": [{"name": display(r), "session_id": r["session_id"], "why": r["unread"],
+                    "since": int(next((x.get("unread_at") or 0 for x in table["lanes"]
+                                       if x["session_id"] == r["session_id"]), 0))} for r in mine if r.get("unread")],
+        "unread_no_row": len([u for u in UNREAD_NOW if u["row"] is None]),
+        # G2.51 (T57): a session that runs on another login than its row keeps, and one whose owner moved it
+        "login_differs": [{"name": display(r), "session_id": r["session_id"], "recorded": login_text(r),
+                           "fault": start_fault(r),
+                           "now": r["login_seen"].get("now", ""), "who": r["login_seen"].get("who", ""),
+                           "since": int(r["login_seen"].get("at") or 0)}
+                          for r in table["lanes"] if r.get("login_seen") and r["session_id"] in live_ids],
+        "login_changed": [{"name": display(r), "session_id": r["session_id"], "was": r["login_changed"].get("was", ""),
+                           "now": r["login_changed"].get("now", ""), "at": int(r["login_changed"].get("at") or 0)}
+                          for r in table["lanes"] if (r.get("login_changed") or {}).get("boot") == boot_id()],
+        "cannot_tell_running": cannot_tell,
         "down_during_restore": down_during_restore(live_ids),
         "by_hand": [{"name": r["name"], "session_id": r["session_id"], "in_place_of": r["by_hand"]}
                     for r in mine if r.get("by_hand")],
@@ -3225,13 +4591,47 @@ def cannot_tell_text(why):
             "then run census again.")
 
 
+class OnceMended:
+    """the screen, where each whole line that names a step or a promise gets the condition at its end"""
+    def __init__(self, out):
+        self.out, self.part = out, ""
+
+    def write(self, text):
+        *lines, self.part = (self.part + text).split("\n")
+        for line in lines:
+            hint = HINTS.search(line) and not line.startswith("Comes back after a reboot: ")     # it has its own words
+            self.out.write(line + (ONCE_MENDED if hint else "") + "\n")
+        return len(text)
+
+    def flush(self):
+        self.out.flush()
+
+
 def census():
+    """the census; while nothing is started (G5.36), every line of it that names a step or a promise says that it holds
+    only once the settings file is mended: an agent that reads a hint acts on it"""
+    if not starts_nothing() or "--json" in ARGS:
+        return census_lines()
+    was, sys.stdout = sys.stdout, OnceMended(sys.stdout)
+    try:
+        return census_lines()
+    finally:
+        sys.stdout = was
+
+
+def census_lines():
     d = census_data()
     d["comes_back"] = comes_back()      # read here, not in census_data: the report does not say it, so asks nothing
+    d["stored_programs"] = stored_programs()
     d["yours_on_the_services"] = list(YOURS)
     d["next_step_line"] = STEP_LINE[0]
+    d["settings_said"] = settings_lines()
     folders = open_folder_lines()
     d["open_folders"] = folders[1:]
+    places = setup_places()
+    d["setup_places"] = {"links": places[0], "folders_made": places[1]}
+    plug = plugin_facts()
+    d["plugin"] = {k: plug[k] for k in ("answer", "installed", "plugin", "rows")}
     if d.get("cannot_tell"):
         if "--json" in ARGS:
             print(json.dumps(d, indent=1, sort_keys=True))
@@ -3264,6 +4664,16 @@ def census():
         print(line)
     for line in folders:
         print(line)
+    if places[0] or places[1]:      # G3.26 (T73): what setup put here besides its copy and units
+        print("Setup also put here: "
+              + ("; ".join(x for x in (
+                  ("systemd's two links for it, " + " and ".join(places[0])) if places[0] else "",
+                  ("these folders, which were not there before, " + ", ".join(places[1])) if places[1] else "") if x))
+              + ". Uninstall takes the links away, and each folder when it is empty.")
+    for line in after_uninstall_lines():    # G3.32 (T92)
+        print(line)
+    if plug["line"]:                        # G3.19 (T60), G5.10 (T51)
+        print(plug["line"])
     if os.environ.get("TMUX_TMPDIR") and not CFG.get("tmux_tmpdir"):     # G5.15: a person's setting that chose
         print(f"tmux sockets are looked for in {tmux_dir()} (from TMUX_TMPDIR; the boot service does not have it: "
               "set tmux_tmpdir in config.json to the same folder).")
@@ -3284,15 +4694,38 @@ def census():
         print(f"Down during the restore: {x['name']} (at {clock(x['at'])}): it started, then went down; it may have "
               "failed to load. `tardigrade report` has the restore's account.")
     hw = d["herdr_not_running"]
-    if hw:
+    if hw and hw["asked"]:
         print(f"Herdr is not running: {hw['tabs']} tab(s) not attached"
               + ("; the restore attaches them when Herdr appears (Tardigrade does not start it)." if hw["running"] else
                  ". Tardigrade does not start Herdr; start it, then `tardigrade revive --only NAME` attaches one."))
+    elif hw:                                # G4.11 (T94): not asked now, so what was read, and when
+        print(f"This boot's restore found Herdr not running at {clock(hw['since'])}: {hw['tabs']} tab(s) were not "
+              "attached then. This census did not ask Herdr (herdr_tabs is off in the settings, or it found no herdr program), "
+              "so it does not say whether Herdr is running now."
+              + (" The restore is still running." if hw["running"] else ""))
+    for u in d["unread"]:                   # G1.17 (T54)
+        print(f"Session file could not be read: {u['name']} is running, and its own session file could not be read "
+              f"({u['why']}"
+              + (f"; first at {clock(u['since'])}" if u["since"] else "")
+              + "). Its row on the record is kept as it was; it is not taken as gone.")
+    for u in d["login_differs"]:            # G2.51 (T57)
+        print(f"Login differs: {u['name']} is recorded on {u['recorded']} and runs on {u['now']} (first seen "
+              f"{clock(u['since'])}). "
+              + (f"A revive started it from its row: {u['fault']}. "
+                 if u["who"] == "tardigrade" else "Who started it cannot be told. ")
+              + "Its row keeps the recorded one. Next step: look at the login it shows; if that is the right one, "
+              f"`record --accept {u['session_id']}` makes its row follow it.")
+    for u in d["login_changed"]:
+        print(f"Login changed: {u['name']} was started again by its owner on another login (seen {clock(u['at'])}): "
+              f"was {u['was']}, now {u['now']}. The record follows it, and a revive starts it that way.")
     lr = d["last_revive"]
     if lr:
         print(f"Last revive: {time.strftime('%Y-%m-%d %H:%M', time.localtime(lr.get('at', 0)))}: "
               f"{len(lr.get('started', []))} started, {len(lr.get('failed', []))} failed, "
-              f"{len(lr.get('needs_you', []))} need you")
+              f"{len(lr.get('needs_you', []))} need you" + not_started_count(lr))
+
+    not_back = lr.get("failed_why") if isinstance(lr.get("failed_why"), dict) else {}
+    not_started = lr.get("not_started") if isinstance(lr.get("not_started"), dict) else {}
 
     def table(title, rows, down=False):
         if not rows:
@@ -3300,28 +4733,45 @@ def census():
         print(f"\n{title}")
         for r in sorted(rows, key=lambda x: display(x).lower()):
             if down:
-                t = r.get("down_since") or r.get("last_seen") or 0
+                how_not = ""
+                if (display(r) in not_started or display(r) in not_back or r.get("not_started_since")) \
+                        and r.get("tmux_session") and not r.get("ended"):
+                    # G5.19, G1.20: said under the row while it is down, and read NOW, so that the step it names
+                    # is true for the state the row's place is in at this moment, not the one a revive found
+                    kept = not_back.get(display(r)) or r.get("not_started_why") or ""
+                    kind, why = down_why(r, bool(kept), kept if isinstance(kept, str) else "")
+                    if why:
+                        how_not = f"\n      A revive did not {kind}: {why}"
+                t = r.get("last_seen") or r.get("down_since") or 0
                 how = {"exit": "   ended by its owner (/exit)",
                        "shell": "   ended (its pane holds the shell it left)",
                        "print-run": "   a print-mode run (claude -p), never brought back"}.get(r.get("ended"), "")
-                print(f"  {display(r):<34} last seen {ago(now - t)} ago   {r.get('cwd', '')}{how}")
+                print(f"  {display(r):<34} last seen {ago(now - t)} ago   {r.get('cwd', '')}{how}{how_not}")
             else:
                 q = ago(now - r["updated_at"]) if r["updated_at"] else "?"
                 mark = "   STARTED BY HAND while its session was coming back" if r.get("by_hand") else ""
                 print(f"  {display(r):<34} {r['status'] or '?':<8} quiet {q:<8} {where_text(r):<30} {r['cwd']}{mark}")
 
-    if stopped := d["sessions"]["waiting_stopped"]:
+    stopped = d["sessions"]["waiting_stopped"]
+    if stopped:
         print(f"\nWAITING, STOPPED: a waiting screen holds its place, but no restore is running ({len(stopped)})."
               " Run `tardigrade revive` to bring them back.")
         for r in sorted(stopped, key=lambda x: display(x).lower()):
             print(f"  {display(r):<34} tmux {os.path.basename(r['tmux_socket'])}:{r['tmux_session']}")
-    if coming := d["sessions"]["coming_back"]:
+    coming = d["sessions"]["coming_back"]
+    if coming:
         print(f"\nCOMING BACK: a waiting screen holds its place ({len(coming)})")
         for r in sorted(coming, key=lambda x: display(x).lower()):
             print(f"  {display(r):<34} tmux {os.path.basename(r['tmux_socket'])}:{r['tmux_session']}")
     table("HIDDEN: running, but no window shows them", d["sessions"]["hidden"])
     table("WITH A WINDOW", d["sessions"]["with_window"])
     table("DOWN: on the record, not running now", d["sessions"]["down"], down=True)
+    if d["cannot_tell_running"]:
+        print(f"\nCANNOT TELL ({len(d['cannot_tell_running'])}): on the record, last seen outside tmux. A Claude is "
+              "running outside tmux whose own session file could not be read, and each of these may be that one. "
+              "They are not counted as down, and revive does not start them beside it.")
+        for r in sorted(d["cannot_tell_running"], key=lambda x: display(x).lower()):
+            print(f"  {display(r):<34} last seen {ago(now - (r.get('last_seen') or 0))} ago   {r.get('cwd', '')}")
     if d["replaced"]:
         # T138: while the record waits for this boot's revive the next record takes nothing, the new id neither
         takes = ("the record waits for this boot's revive and takes the new id after it: run tardigrade revive"
@@ -3332,6 +4782,13 @@ def census():
     if d["lost"]:
         print(f"\n{d['lost']} of the sessions under DOWN vanished together, which looks like a crash. They are still "
               f"on the record: `tardigrade revive` brings them back. If you ended them yourself: record --force")
+    if d.get("down_list"):      # G2.55 (T104)
+        print(f"\n{d['down_list']} of the sessions under DOWN are on the down list: a plain `tardigrade revive` does not "
+              "start them. To bring one back: `tardigrade revive --only NAME` (its id where two carry one name).")
+    if d.get("not_started"):
+        print(f"\n{d['not_started']} of the sessions under DOWN: a revive was to start them and they were not seen "
+              "running since. They stay on the list a revive reads: `tardigrade revive` tries them again. To let "
+              "them go: `tardigrade record --force` (it moves every session that is not running to the down list).")
     if d["same_name"]:
         print("\nSAME NAME: more than one session carries it. A name is not enough to tell them apart; use the id.")
         for nm, ids in sorted(d["same_name"].items()):
@@ -3342,7 +4799,8 @@ def census():
     if d["other_users"]:
         print(f"\nOther users on this machine: {d['other_users']} Claude process(es). Not yours; counted by program name only.")
     if d["helpers"]:
-        print(f"Helper sessions started by other sessions: {d['helpers']} (not brought back after a reboot).")
+        print(f"Claude runs not counted as sessions: {d['helpers']} (in print mode, by an SDK, with no terminal, inside "
+              "another session, or marked not interactive; none is brought back after a reboot).")
     if d.get("left_alone"):
         print(f"Left alone in a skip_cwd_prefix folder: {d['left_alone']} Claude process(es). Only their folder read; not brought back.")
     if d["not_kept"]:
@@ -3371,6 +4829,9 @@ def report_cmd():
 
     began, ups = rep["began"], rep.get("uptime_at_start") or 0
     booted = began - ups
+    plug = plugin_facts()["line"]           # G3.19 (T60), G5.10 (T51): read now, said first
+    if plug:
+        print(plug)
     print(f"Windstorm Tardigrade: the last restore ({'after a boot' if rep.get('boot_run') else 'by hand'}), "
           f"times are this machine's ({time.strftime('%Z')})")
     if rep.get("boot_run"):
@@ -3380,7 +4841,9 @@ def report_cmd():
     print(f"  run began             {at(began)}" + (f"   ({began_text(rep)})" if rep.get("boot_run") else ""))
     print(f"  first start           {at(rep.get('first_start'))}")
     print(f"  last start            {at(rep.get('last_start'))}")
-    if rep.get("cannot_tell") and not rep.get("counted_at"):
+    if rep.get("nothing_started"):
+        print(f"  counted               -   not counted: it started nothing. {rep['nothing_started']}")
+    elif rep.get("cannot_tell") and not rep.get("counted_at"):
         # T53: a run that gave up was not counted; zeros here would read like a count
         print(f"  counted               -   not counted: it started nothing, as it could not tell which sessions "
               f"already run ({rep['cannot_tell']})")
@@ -3391,6 +4854,7 @@ def report_cmd():
         print(f"  counted               {at(rep.get('counted_at'))}   {len(rep.get('started', []))} started, "
               f"{len(rep.get('loaded', []))} loaded, {len(rep.get('not_loaded', []))} not loaded, "
               f"{len(rep.get('down_again', []))} down again, {len(rep.get('skipped', []))} already running"
+              + not_started_count(rep)
               + (f", {len(rep['left_out'])} never started (print-mode runs, folders left alone)" if rep.get("left_out") else "")
               + (f"   ({ago(rep['counted_at'] - booted)} after boot)" if rep.get("boot_run") and rep.get("counted_at") else ""))
     tabs = rep.get("tabs") or {}
@@ -3523,7 +4987,7 @@ def shown(path):
 def cannot_carry(py, script):
     """the one line for a path that this machine's service file cannot carry as one value, or '' (before any write)"""
     tail = (" Nothing was installed and no file was written (only Tardigrade's own settings and state folders, "
-            "which every command makes, empty if they were not there).")
+            "which every command makes, empty if they were not there)." + of_the_copy())
 
     def text(v):
         try:
@@ -3623,22 +5087,193 @@ def user_env():
                 DBUS_SESSION_BUS_ADDRESS=os.environ.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path={rt}/bus")
 
 
+NOTHING_MADE = "Nothing was installed, and no file or folder was made."
+# systemctl --user with no bus to reach: "Failed to connect to bus: No medium found" (systemd 255), "Failed to connect
+# to user scope bus via local transport: No such file or directory" (systemd 262)
+NO_BUS = re.compile(r"Failed to connect to (?:\S+ ){0,3}bus\b")
+
+
+def will_refuse():
+    """G5.17 (T83 a) and G5.22 (T95), family rule 11: what will refuse is asked before the first write. On a Mac,
+    launchd loads a job for an account only while that account is logged in at the screen: `launchctl print
+    gui/<uid>` answers exit 125 when it is not. On Linux, systemctl --user that reaches no user manager answers
+    nothing on stdout and "Failed to connect to bus" on stderr: there is none, or one runs that this shell cannot
+    reach (G5.32, T133: seen), and the line says only that none was reached. Returns the stop line for those two
+    answers and None for every other one: any other answer is not a "no", so setup goes on as it did before this
+    read."""
+    if MAC:
+        uid = os.getuid()
+        rc, _, err = run_err(["launchctl", "print", f"gui/{uid}"], timeout=10)
+        if rc != 125:
+            return None
+        said = (cut_lines(err.strip()) or [""])[0].strip()[:200]
+        return (f"NOT set up: this account is not logged in at this Mac's screen, and launchd loads a job for an "
+                f"account only while it is. `launchctl print gui/{uid}` answered exit 125"
+                + (f" (\"{said}\")" if said else "") + ".")
+    rc, out, err = run_err(["systemctl", "--user", "is-enabled", BOOT_UNITS[0]], timeout=10, env=user_env())
+    said = [x.strip() for x in cut_lines(err) if NO_BUS.search(x)]
+    if out.strip() or not said:
+        return None
+    return ("NOT set up: this shell cannot reach a systemd user manager to hand the boot service to. "
+            f"`systemctl --user` answered \"{said[0][:200]}\" (exit {rc}).")
+
+
+SYSTEM_PY = "/usr/bin/python3"
+APPLE_OWNED = ("Xcode's folder", "the folder of Apple's command line tools")
+
+
+def updater_owned(path):
+    """G5.26 (T101), family rule 29 (f): the updater whose folder a program's path lies in, or "". Such a folder goes
+    when that thing is updated or removed, and a stored command that names it then stops without a word."""
+    for mark, what in ((".app/Contents/Developer/", APPLE_OWNED[0]), ("/CommandLineTools/", APPLE_OWNED[1]),
+                       ("/Cellar/", "Homebrew's Cellar")):
+        if mark in path:
+            return what
+    for shape, what in ((r"/versions/[^/]+/bin/[^/]+$", "a pyenv version folder"),
+                        (r"/installs/[^/]+/[^/]+/bin/[^/]+$", "a mise or asdf version folder"),
+                        (r"/pkgs/[^/]+/bin/[^/]+$", "a conda package folder")):
+        if re.search(shape, path):
+            return what
+    return ""
+
+
+def meets_floor(py):
+    """does this program answer as a Python at the floor or above? Asked by running it."""
+    rc, out = run([py, "-I", "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"], timeout=20)
+    try:
+        return rc == 0 and tuple(int(x) for x in out.split()[:2]) >= FLOOR
+    except ValueError:
+        return False
+
+
+def stored_python():
+    """G5.26 (T101): the python that setup writes into the units and the launchd files. -> (the python that runs
+    this setup, the one to write, a line to say when they differ, a stop). The path as the person ran it, not
+    resolved further, unless it lies in a folder an updater owns: Apple's python is written as /usr/bin/python3
+    (the name that stays when Xcode moves), a Homebrew python by its opt or bin folder, never by its Cellar; for a
+    version folder (pyenv, mise, asdf, a conda package folder) the system's python3 where that meets the floor.
+    Where there is no such python, setup stops before its first write; the `python` setting is the person's word."""
+    ran = sys.executable or shutil.which("python3") or SYSTEM_PY
+    floor = "%d.%d" % FLOOR
+    cfgf = os.path.join(CFG_DIR, "config.json")
+    want = os.path.expanduser(str(CFG.get("python") or ""))
+    if want:
+        if meets_floor(want):
+            return ran, want, "", ""
+        return ran, "", "", (f"NOT set up: the `python` setting names {want}, and that did not answer as a Python "
+                             f"{floor} or newer. {NOTHING_MADE}{of_the_copy()} Next step: correct `python` in {cfgf} or take it out, "
+                             "then run setup again.")
+    own = updater_owned(ran) or (updater_owned(os.path.realpath(ran)) if MAC else "")
+    if MAC and not own:
+        rc, out = run(["xcode-select", "-p"], timeout=10)
+        dev = out.strip()
+        if rc == 0 and dev.startswith("/") and (os.path.realpath(ran) + "/").startswith(os.path.realpath(dev) + "/"):
+            own = APPLE_OWNED[0]
+    if not own:
+        return ran, ran, "", ""
+    pick = ""
+    if MAC and own in APPLE_OWNED:
+        pick = SYSTEM_PY        # Apple's own name for the python that runs this setup; it is not run again to ask
+    else:
+        m = re.match(r"(.*)/Cellar/([^/]+)/[^/]+/bin/([^/]+)$", ran)
+        cands = [f"{m.group(1)}/opt/{m.group(2)}/bin/{m.group(3)}", f"{m.group(1)}/bin/{m.group(3)}"] if m else []
+        cands = [c for c in cands if os.path.isfile(c) and os.path.realpath(c) == os.path.realpath(ran)]
+        system = (TESTING and os.environ.get("TARDIGRADE_FAKE_SYSTEM_PYTHON")) or SYSTEM_PY
+        # on a Mac without Apple's developer tools, /usr/bin/python3 opens their install window: it is not run there
+        if not MAC or run(["xcode-select", "-p"], timeout=10)[0] == 0:
+            cands.append(system)
+        for c in cands:
+            if not updater_owned(c) and meets_floor(c):
+                pick = c
+                break
+    if pick:
+        return ran, pick, (f"The python written into the boot service and the record timer is {pick}, not {ran} that "
+                           f"runs this setup: that one is in {own}, which goes when it is updated or removed."), ""
+    return ran, "", "", (f"NOT set up: the python that runs this setup, {ran}, is in {own}, which goes when it is "
+                         "updated or removed; the boot service would then stop without a word. Tardigrade found no "
+                         f"other Python {floor} or newer to name ({SYSTEM_PY} is not there or is older). {NOTHING_MADE}{of_the_copy()} "
+                         f"Next step: put {{\"python\": \"/whole/path/to/python3\"}} into {cfgf} (make the file if it "
+                         f"is not there), naming a Python {floor} or newer that stays where it is, then run setup "
+                         "again.")
+
+
+def program_state(path):
+    """G5.26: is a stored program still there? -> ("there" | "gone" | "not a program" | "unread", why)"""
+    try:
+        st = os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return "gone", ""
+    except OSError as e:
+        return "unread", e.strerror or type(e).__name__
+    if not stat.S_ISREG(st.st_mode) or not os.access(path, os.X_OK):
+        return "not a program", ""
+    return "there", ""
+
+
+def program_named(text, kind):
+    """the python a unit or a launchd file of ours names, read in each form a version of the tool has written; ""
+    where none is found. From 0.1.10.4 on a unit's start line holds it as one quoted word with each percent sign
+    doubled, and a launchd file holds each argument as a string of its own (T132); before that the path stood as it
+    was, on a Mac inside one shell line."""
+    if kind == "unit":
+        m = re.search(r'^ExecStart="([^"]*)" -I ', text, re.M)
+        if m:
+            return m.group(1).replace("%%", "%")
+        m = re.search(r"^ExecStart=(.+?) -I ", text, re.M)
+        return m.group(1) if m else ""
+    from xml.sax.saxutils import unescape
+    m = re.search(r"<key>ProgramArguments</key><array>(.*?)</array>", text, re.S)
+    words = [unescape(w) for w in re.findall(r"<string>(.*?)</string>", m.group(1), re.S)] if m else []
+    if "-I" in words[1:]:
+        return words[words.index("-I", 1) - 1]
+    m = re.search(r"<string>(?:sleep \d+; )?exec (.+?) -I ", text)
+    return m.group(1) if m else ""
+
+
+def stored_programs():
+    """G5.26 (T101), family rule 29 (f) (ii): the python each unit or launchd file of ours names, read from the file
+    itself, and whether it is still there. No path lasts for ever, and a job whose program is gone cannot say so."""
+    out = []
+    for p, kind in our_places(os.path.join(INSTALL_DIR, "tardigrade.py")):
+        if kind not in ("unit", "plist") or p.endswith(".timer") or not os.path.lexists(p) or not is_ours(p, kind):
+            continue
+        what = ("the boot service" if "revive" in os.path.basename(p) else "the record service") if kind == "unit" \
+            else os.path.basename(p)[:-len(".plist")]
+        row = {"file": p, "what": what, "program": "", "state": "unread", "why": ""}
+        try:
+            with open(p, encoding="utf-8", errors="surrogateescape") as f:
+                text = f.read()
+        except OSError as e:
+            row["why"] = e.strerror or type(e).__name__
+            out.append(row)
+            continue
+        named = program_named(text, kind)
+        if not named:
+            row["why"] = "its program line was not found"
+        else:
+            row["program"] = named
+            row["state"], row["why"] = program_state(named)
+        out.append(row)
+    return out
+
+
 def setup():
-    py = sys.executable or shutil.which("python3") or "/usr/bin/python3"
+    ran, py, py_note, py_stop = stored_python()
     script = os.path.join(INSTALL_DIR, "tardigrade.py")
     if sys.platform.startswith("win"):
         print("Windows is not supported yet. Under WSL, run setup inside the Linux system.")
         return 1
-    cannot = cannot_carry(py, script)
+    # G5.26: where setup has no python to write (py_stop, said below at its place), there is no path of one to carry
+    cannot = "" if py_stop else cannot_carry(py, script)
     if cannot:          # G5.31: a path the service file cannot carry stops setup before its first write
         print(cannot)
         return 1
     if "--print-units" in ARGS:
-        for name, text in units(py, script).items():
+        for name, text in units(py or ran, script).items():
             print(f"### {name}\n{text}")
         return 0
     if not CFG["tmux"]:
-        print("tmux is not installed. Tardigrade starts sessions inside tmux, so they outlive their windows.\n"
+        print("tmux is not installed. Tardigrade starts sessions inside tmux, so they outlive their windows." + of_the_copy() + "\n"
               "Install it (apt install tmux, dnf install tmux or brew install tmux), then run setup again.")
         return 1
     bad = note_problem(str(CFG.get("wake_text") or ""))
@@ -3651,41 +5286,118 @@ def setup():
         print("NOT set up: Tardigrade did not write these, so they are yours, and setup does not write over them:")
         for p in theirs:
             print(f"  {p}")
-        print("Move them out of the way, then run setup again. Nothing was installed and no file was written (only "
-              "Tardigrade's own settings and state folders, which every command makes, empty if they were not there).")
+        print("Move them out of the way, then run setup again. " + NOTHING_MADE if not of_the_copy() else
+              NOTHING_MADE + of_the_copy() + " Move the files named above out of the way, then run setup again.")
         return 1
+    refused = will_refuse()
+    if refused:         # G5.17 (a), G5.22: the stop comes before the first write, and a dry run says it too
+        step = unread_step()
+        print(refused + " " + NOTHING_MADE + of_the_copy() + " " + step[0].upper() + step[1:] + ".")
+        return 1
+    if CFG_READ["state"] == "unread":       # G5.36 (T143): the person's file is not written over, and nothing else is either
+        until = ("" if not starts_nothing() else
+                 " Until it is mended this version brings nothing back. " + copy_line()
+                 if copy_line() else " Until it is mended nothing is brought back, by a restart or by a revive.")
+        print(settings_stop("Setup did nothing.", until))
+        return 4
+    if py_stop:         # G5.26: no python to name that stays; said before the first write, and by a dry run too
+        print(py_stop)
+        return 1
+    # G5.10 (T51): a script older than the installed copy stops here, having changed nothing
+    had = os.path.lexists(script)
+    was = version_of(script) if had else ""
+    if was and vkey(was) > vkey(VERSION) and "--downgrade" not in ARGS:
+        print(f"NOT set up: the installed copy is version {was}, and this script is the older version {VERSION}. Setup "
+              f"from it would move this computer back, so it stopped. {NOTHING_MADE}{of_the_copy()} To go on with {was}, run setup from "
+              f"version {was} or newer. To move back to {VERSION} on purpose: setup --downgrade. That word is the "
+              "person's choice: an agent does not give it for them unasked.")
+        return 1
+    before = (f"version {was}" + (" (the same)" if was == VERSION else "")) if was else (
+        "a copy whose version could not be read" if had else "none")
+    new, older = not_there_yet(), read_made()       # G3.26 (T73): read before the first write
     if DRY:
         print(f"would copy this script to {script}, install the boot service and the 5-minute record timer, and record once")
+        print(f"this script is version {VERSION}; installed now: {before}")
+        if py_note:
+            print(py_note)
+        if not MAC:
+            print("would have `systemctl --user enable` make its two links: "
+                  + " and ".join(link for link, _ in wants_links()))
+        if new:
+            print("would make these folders, which are not there now (uninstall takes them away again when they "
+                  "are empty): " + ", ".join(new))
         return 0
+    READS[0] = False        # from here setup writes: its two own folders first, closed to others (G3.30)
+    keep_settings()
+    private_dirs()
     os.makedirs(INSTALL_DIR, exist_ok=True)
     os.makedirs(STATE, exist_ok=True)
     if os.path.abspath(__file__) != script:
         shutil.copyfile(os.path.abspath(__file__), script)
-    reload_rc = 0       # the answer of the manager's reload after the unit files are written (Linux); said only
-    if MAC:             # where the read back then finds a start line not held as written
+    # the answer of the manager's reload after the unit files are written (Linux); said only where the read back
+    # then finds a start line not held as written
+    reload_rc = 0
+    if MAC:
+        os.makedirs(os.path.join(HOME, "Library", "LaunchAgents"), exist_ok=True)
+    else:
+        os.makedirs(os.path.join(HOME, ".config", "systemd", "user"), exist_ok=True)
+    source = from_kept(setup_from() if os.path.abspath(__file__) == script else os.path.abspath(__file__))
+    write_made(new, older, source)      # kept from the first folder on: a setup that stops later has left its list
+    if MAC:
         la = os.path.join(HOME, "Library", "LaunchAgents")
         os.makedirs(la, exist_ok=True)
         uid = str(os.getuid())
+        wrote = [script]
         for label, extra in (
                 ("ai.thewindstorm.tardigrade-revive", "<key>RunAtLoad</key><true/>"),
                 ("ai.thewindstorm.tardigrade-record", "<key>StartInterval</key><integer>300</integer>")):
             p = os.path.join(la, label + ".plist")
-            with open(p, "w", encoding="utf-8") as f:
+            with open(p, "w", encoding="utf-8", errors="surrogateescape") as f:
                 f.write(plist(label, py, script, extra))
-            run(["launchctl", "bootout", f"gui/{uid}/{label}"])
-            if run(["launchctl", "bootstrap", f"gui/{uid}", p])[0] != 0:
-                print(f"NOT set up: launchd did not take {label}. Nothing comes back by itself yet.")
-                return 1
+            wrote.append(p)
+            # G5.27 (T107), family rule 30: the job from before is told off and READ gone before this one is loaded
+            state, why, _ = job_off(label)
+            if state == "gone":
+                rc, _, err = run_err(["launchctl", "bootstrap", f"gui/{uid}", p])
+                if rc == 0:
+                    continue
+                # G5.17 (b): the stop says what launchd answered, what it holds now, what is on disk and the step
+                said = (cut_lines(err.strip()) or [""])[0].strip()[:200]
+                print(f"NOT set up: launchd did not take {label} (exit {rc}" + (f": \"{said}\"" if said else "")
+                      + "). Nothing comes back by itself yet.")
+                now, now_why = job_read(label)
+                print("Read after that: " + ("launchd does not have it." if now == "gone" else
+                                             "launchd holds a job of that name." if now == "there" else now_why + "."))
+                code = 1
+            elif state == "there":
+                print(f"NOT set up: {label} was not loaded again, because the one from before did not go: {why}. "
+                      "That job from before is still loaded.")
+                code = 1
+            else:
+                print(f"Setup could not read whether launchd let go of {label}: {why}. So it did not load that job "
+                      "again, and it does not say it is set up.")
+                code = 3
+            took = [x for x in BOOT_JOBS if x != label and os.path.join(la, x + ".plist") in wrote]
+            if took:
+                print(f"launchd took {took[0]} before that, and it stays loaded.")
+            print("Setup had written these before launchd answered, and they are on disk:")
+            for w in wrote:
+                print(f"  {w}")
+            print("macOS loads the launch agents in that folder at your next login at this Mac's screen, so "
+                  "they may be loaded then. Run setup again: it ends by reading what is loaded. To take them "
+                  "off, run uninstall.")
+            return code
     else:
         ud = os.path.join(HOME, ".config", "systemd", "user")
         os.makedirs(ud, exist_ok=True)
         for name, text in units(py, script).items():
-            with open(os.path.join(ud, name), "w", encoding="utf-8") as f:
+            with open(os.path.join(ud, name), "w", encoding="utf-8", errors="surrogateescape") as f:
                 f.write(text)
         env = user_env()
         reload_rc = run(["systemctl", "--user", "daemon-reload"], env=env)[0]
         run(["systemctl", "--user", "enable", "windstorm-tardigrade-revive.service"], env=env)
         run(["systemctl", "--user", "enable", "--now", "windstorm-tardigrade-record.timer"], env=env)
+        write_made(new, older, source)  # again: the two .wants folders are there only now, when systemd made them
     # an earlier setup under a wide-open umask left these writable by others: close what is ours (G3.29)
     for p, kind in [(INSTALL_DIR, "")] + our_places(script):
         try:
@@ -3742,7 +5454,12 @@ def setup():
         if step_line([], unread):
             print(step_line([], unread))
         return 3
-    print("\nWindstorm Tardigrade is set up. After a restart, your sessions come back by themselves.")
+    print(f"Installed copy: version {VERSION} now; before this setup: {before}.")
+    if py_note:
+        print(py_note)
+    print("\nWindstorm Tardigrade is set up. " + ("After a restart, your sessions come back by themselves." if not starts_nothing()
+          else f"Until {CFG_FILE} is mended, so that {' and '.join(f'{k} holds {kind_said(k)}' for k in CFG_READ['lines'])}, nothing is "
+               "brought back, by a restart or by a revive. Once it is, your sessions come back by themselves after a restart:"))
     for line in who_logs_in():
         print(line)
     for line in open_folder_lines():
@@ -3806,6 +5523,213 @@ def mac_facts():
 
 BOOT_UNITS = ("windstorm-tardigrade-revive.service", "windstorm-tardigrade-record.timer")
 BOOT_JOBS = ("ai.thewindstorm.tardigrade-revive", "ai.thewindstorm.tardigrade-record")
+
+
+OUR_UNITS = (("windstorm-tardigrade-record.timer", "the record timer"),
+             ("windstorm-tardigrade-record.service", "the record service"),
+             ("windstorm-tardigrade-revive.service", "the boot service"))
+OFF_WAIT_S = 3.0 if TESTING else 30.0   # how long a job or unit that was told off is read for
+NO_SCREEN = "this account is not logged in at this Mac's screen, so launchd holds no job for it"
+NO_MANAGER = ("no systemd user manager runs for this account (the process list has no `systemd` of yours), so no "
+              "unit of Tardigrade's runs")
+NO_BUS_HERE = "a systemd user manager runs for this account, and this shell cannot reach it"
+BOOT_DONE = ("its work for this boot is done (systemd says: active, exited); uninstall never stops it, because the "
+             "tmux server it started lives in its group")
+
+
+def own_line(verb):
+    """this tool's own command line for one verb, whole: a step a person can take while this file is there. It names
+    the python that is running this file, never the bare word python3: where a person ran another python because
+    their python3 is older than the floor, a step with python3 in it would stop at the floor check."""
+    return f"{shlex.quote(sys.executable or 'python3')} -I {shlex.quote(os.path.abspath(__file__))} {verb}"
+
+
+def job_read(label):
+    """G5.27 (T107): one read of a launchd job of this account -> ("gone" | "there" | "unread", why). 113 is
+    launchctl's own answer for a job it does not have and 0 its answer for one it holds; no other answer is a read."""
+    rc = run(["launchctl", "print", f"gui/{os.getuid()}/{label}"], timeout=10)[0]
+    if rc == 0:
+        return "there", ""
+    if rc == 113:
+        return "gone", ""
+    return "unread", f"launchctl gave no answer about {label} (exit {rc})"
+
+
+def no_screen_login():
+    """Mac: `launchctl print gui/<uid>` answers 125 for an account that is not logged in at the Mac's screen, and for
+    its jobs too; launchd holds no job for such an account. Only 125 means that: any other answer is a domain that
+    is there, or no read."""
+    return run(["launchctl", "print", f"gui/{os.getuid()}"], timeout=10)[0] == 125
+
+
+def job_off(label):
+    """G5.27 (T107), family rule 30: tell a launchd job off and READ it gone -> ("gone" | "there" | "unread", why,
+    held): held is True where launchd held the job before this run told it off, False where it did not, None where
+    that first read gave no answer. That read is for the words alone: the bootout is sent whatever it says.
+    `launchctl bootout` returns before a job whose process is still ending is gone (seen on a Mac: such a job was
+    still named by the first read after bootout and gone 0.2 s later), and a `bootstrap` over a job that is still
+    there answers code 5 and leaves nothing loaded. So nothing loads a job again, and nothing says "off", before
+    this has read it gone. An account with no login at the screen has no job to tell off: gone, said as that."""
+    if no_screen_login():
+        return "gone", NO_SCREEN, False
+    held = {"there": True, "gone": False}.get(job_read(label)[0])
+    run(["launchctl", "bootout", f"gui/{os.getuid()}/{label}"])
+    t0 = time.time()
+    while True:
+        state, why = job_read(label)
+        if state != "there":
+            return state, why, held
+        if time.time() - t0 >= OFF_WAIT_S:
+            return "there", f"launchd still holds it, {int(OFF_WAIT_S)} s after it was told to let it go", held
+        time.sleep(0.1)
+
+
+def unit_read(unit, what, env):
+    """G5.27 (T107): one read of a unit of ours -> (state, why, fields): "gone" (stopped, or the boot service whose
+    work for this boot is done), "there" (on, or on its way) or "unread". A read is exit 0 with ActiveState AND
+    SubState both there; a missing field, a bus that cannot be reached or no answer in time is no read. The fields
+    are read from standard output alone; fields["failed"] is systemctl's exit code where it failed, and
+    fields["no bus"] is set where its own words on standard error say it could not connect."""
+    rc, out, err = run_err(["systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "SubState"],
+                           timeout=10, env=env)
+    f = dict(x.split("=", 1) for x in cut_lines(out) if "=" in x)
+    active, sub = f.get("ActiveState", "").strip(), f.get("SubState", "").strip()
+    if rc != 0:
+        said = next((x.strip()[:160] for x in cut_lines(err) if x.strip()), "")
+        f.update({"failed": str(rc), "no bus": "yes" if NO_BUS.search(err) else ""})
+        return "unread", f"systemctl gave no answer about {what} (exit {rc}" + (f': "{said}"' if said else "") + ")", f
+    if not active or not sub:
+        return "unread", f"systemctl's answer about {what} had no ActiveState or no SubState", f
+    if active in ("inactive", "failed"):
+        return "gone", f"systemd says: {active}", f
+    if unit == BOOT_UNITS[0] and (active, sub) == ("active", "exited"):
+        return "gone", BOOT_DONE, f
+    return "there", f"systemd says: {active}, {sub}", f
+
+
+def manager_runs():
+    """Linux, past the user bus: does a systemd user manager of this account run? -> "yes" | "no" | "unread".
+    pgrep's own answers: 0 with a process number, 1 for none; any other exit is no read."""
+    rc, out = run(["pgrep", "-u", str(os.getuid()), "-x", "systemd"], timeout=10)
+    return "yes" if rc == 0 and out.strip() else "no" if rc == 1 else "unread"
+
+
+def units_off(stop=True):
+    """G5.27 (T107), family rule 30, Linux: every unit of ours read off -> [(unit, what, state, why, told)], state
+    as unit_read's; told is "stop" where this run sent the unit a stop, "never" for a boot service that is on (it is
+    never told), "" where nothing was sent: the unit is as it was found. stop=False: read only.
+    THE BOOT SERVICE IS NEVER TOLD TO STOP, in any state. It starts the person's tmux server, and that server lives
+    in the service's control group. Seen on a throwaway unit of the same shape: with its unit file gone a stop ended
+    the tmux server every time, and with the file in place (KillMode=process) a stop ended it in six tries of
+    eight. So it is read: ended (active, exited) it has done its work for this boot and counts as off; on its way
+    it is named as still on (uninstall waits for it before it comes here).
+    A stop goes only to the timer and to the record service, each by name in a call of its own, with its unit file
+    in place or gone (a stop by name was seen to stop a unit whose file was gone). Neither can end anything of the
+    person's: a timer has no process, and the record service's group holds the record run alone, which starts
+    nothing that lives on and writes the record by rename. Its unit sets no KillMode, so a stop ends its whole
+    group with the file in place too.
+    Only when systemctl itself failed is the process list asked whether a user manager runs at all: none, and no
+    unit of ours can run (gone, said as that); one that this shell cannot reach is still "could not be read", and so
+    is an answer that came with a field missing."""
+    env, res, manager = user_env(), [], None
+    for unit, what in OUR_UNITS:
+        state, why, f = unit_read(unit, what, env)
+        told = ""
+        if state == "there" and stop:
+            if unit == BOOT_UNITS[0]:
+                told = "never"
+                why += "; uninstall never stops the boot service: the tmux server it starts lives in its group"
+            else:
+                run(["systemctl", "--user", "stop", unit], timeout=OFF_WAIT_S + 5, env=env)     # the ONE stop
+                told = "stop"
+                t0 = time.time()
+                while True:
+                    state, why, f = unit_read(unit, what, env)
+                    if state != "there" or time.time() - t0 >= OFF_WAIT_S:
+                        break
+                    time.sleep(0.2)
+                if state == "there":
+                    why += f", {int(OFF_WAIT_S)} s after it was told to stop"
+                elif state == "unread":
+                    why += ", after this run told it to stop"
+        if state == "unread" and f.get("failed"):
+            manager = manager or manager_runs()     # asked once
+            if manager == "no":
+                state, why, told = "gone", NO_MANAGER, ""
+            elif manager == "yes" and f.get("no bus"):
+                why += "; " + NO_BUS_HERE
+            elif manager == "unread":
+                why += "; whether a systemd user manager runs for this account could not be read either"
+        res.append((unit, what, state, why, told))
+    return res
+
+
+def boot_on_its_way():
+    """Linux: systemd's words for a boot service that is neither off nor ended ("" when it is, or was not read)"""
+    state, why, _ = unit_read(BOOT_UNITS[0], "the boot service", user_env())
+    return why if state == "there" else ""
+
+
+def not_off(offs, boot_on=False):
+    """G5.27 (T107), family rule 30: uninstall's stop when a job or unit of ours was not read off. Nothing has been
+    removed, so the step is a line that still works: this file's own, and never a systemctl line for the person.
+    offs: (name, state, why, stopped): stopped is True where this run stopped the unit (or took the job off), False
+    where it was off already, None where what it was before could not be read. boot_on: the boot service is on its
+    way (it is never told to stop). -> the exit code: 1 when one was read still on, 3 when the only trouble is a
+    read that gave no answer. The first line says which: "NOT off" only where one was read still on, because where
+    nothing was read it is not known that anything of Tardigrade's is here at all."""
+    kind = "job" if MAC else "unit"
+    on = any(state == "there" for _, state, _, _ in offs)
+    print(("Tardigrade is NOT off this computer, and nothing was removed: uninstall" if on else
+           "Uninstall could not read whether everything of Tardigrade's is off, and removed nothing: it")
+          + f" takes nothing away before it has read every {kind} of Tardigrade's off. What it read of each:")
+    for name, state, why, stopped in offs:
+        if state == "gone":
+            print(f"  {name}: " + (("off, taken off by this run" if MAC else "off, stopped by this run") if stopped
+                                   else "off already" if stopped is False else
+                                   "off now; whether launchd held it before this run could not be read")
+                  + (f" ({why})" if why else ""))
+        elif state == "there":
+            print(f"  {name}: STILL ON ({why})")
+        else:
+            print(f"  {name}: could not be read ({why})")
+    print("Whatever of Tardigrade's is installed here stays as it is, and "
+          + ("macOS loads it again at your next login at this Mac's screen" if MAC else
+             "what is enabled starts again at the next boot or login") + ", until uninstall has run to its end.")
+    starter = BOOT_JOBS[1] if MAC else BOOT_UNITS[1]        # what has a record taken every five minutes
+    if any(name == starter and state == "gone" and stopped for name, state, _, stopped in offs):
+        # the person may walk away here with Tardigrade installed: what this run switched off is said, with the way back
+        print(("The record job was taken off by this run: no record is taken until your next login at this Mac's screen"
+               if MAC else
+               "The record timer was stopped by this run: no record is taken until the next boot or login")
+              + ", and a restart before that brings sessions back from the record as it is now. To have records taken "
+              f"again now, run setup again: {own_line('setup')}")
+    print("Running sessions were not touched.")
+    # family rule 7: "run it again" comes with what a second run can find different, and with what has to change
+    # where it does not. The tool cannot tell a manager that is busy from one that will never answer, so it says both
+    line, mgr = own_line("uninstall"), "launchd" if MAC else "systemd"
+    if on:
+        if boot_on:
+            print("Next step: the boot service ends by itself when its wait (boot_wait_s, "
+                  f"{int(float(CFG['boot_wait_s']))} s) and its run are over; after that, run: {line}")
+        else:
+            print("What a second run can find different: "
+                  + ("a job whose process was still ending has gone, and the job is told off" if MAC else
+                     "a record run that was going has ended by itself, and the stop is sent")
+                  + f" again with another {int(OFF_WAIT_S)} s to take hold. If these same lines come back then, "
+                  "running it again changes nothing: what is STILL ON has to go off first, and that is "
+                  f"{mgr}'s to do (a restart of this computer gives your account a new {mgr}).")
+            print(f"Next step: run: {line}")
+        return 1
+    if any(NO_BUS_HERE in why for _, _, why, _ in offs):
+        print("Next step: this shell cannot reach your account's own systemd (it has no user bus), so run uninstall "
+              f"again from a login of your own to this computer, such as ssh or a terminal at the screen: {line}")
+    else:
+        print(f"What a second run can find different: {mgr} answering. One that was busy or still starting answers a "
+              "little later. If these same lines come back then, running it again changes nothing: what stands in "
+              "the brackets above has to be put right first.")
+        print(f"Next step: run uninstall again: {line}")
+    return 3
 
 
 BUS_ESC = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11, "\\": 92, '"': 34, "'": 39}
@@ -4042,7 +5966,7 @@ def boot_read():
         for unit, verb, good, what in ((BOOT_UNITS[0], "is-enabled", "enabled", "boot service"),
                                        (BOOT_UNITS[1], "is-active", "active", "record timer")):
             rc, out = run(["systemctl", "--user", verb, unit], timeout=10, env=env)
-            word = (out.strip().splitlines() or [""])[0].strip()
+            word = (cut_lines(out.strip()) or [""])[0].strip()
             seen.append(f"{what}: {word or 'no answer'}")
             if word == good:
                 continue
@@ -4099,11 +6023,25 @@ def boot_read():
                 seen.append("start lines: " + ("as written" if not other else "not as written" if any(
                     m.startswith(NOT_AS_WRITTEN) for m in other) else "as written, but not once and first"))
                 missing += other
+    # G5.26 (T101): the python each unit or launchd file names, read from the file: still there?
+    by = {}
+    for row in stored_programs():
+        by.setdefault((row["state"], row["program"] or row["file"], row["why"]), []).append(row["what"])
+    for (state, prog, why), whats in sorted(by.items()):
+        who = "the python " + " and ".join(whats) + (" run with" if len(whats) > 1 else " runs with")
+        if state == "gone":
+            missing.append(f"{who} is gone: {prog}")
+        elif state == "not a program":
+            missing.append(f"{who} is not a program this user can run: {prog}")
+        elif state == "unread":
+            unread.append(f"{who}, {prog} ({why})")
     return missing, unread, "   ".join(seen)
 
 
 def unread_step(unread=()):
     """the one next step when boot_read() got no answer; setup and the census both say it"""
+    if unread and all(u.startswith("the python ") for u in unread):
+        return "run setup again: it writes the python it is run with"
     if unread and all(u == OLDER_SETUP for u in unread):
         return "run setup again"
     if unread and all(u.startswith(NO_WORD_LIST) for u in unread):
@@ -4123,6 +6061,12 @@ def unread_step(unread=()):
 def comes_back():
     """the census's short answer to: after a reboot, do the sessions come back?"""
     STEP_LINE[0] = ""
+    if starts_nothing():        # what a restart runs is the installed copy, and an older one may start sessions
+        said, what = installed_copy()
+        step = f" (mend {CFG_FILE}, then run setup again)"
+        return (f"not known: the installed copy is version {what}, not this version" + step if said == "older" else
+                "not known: the installed copy could not be read" + step if said == "unread" else
+                "NO: the settings file has to be mended first (its own line says why, and the step)")
     if not CFG["auto_revive"]:
         return "NO (run setup)"
     missing, unread, _ = boot_read()
@@ -4178,7 +6122,213 @@ def our_places(script):
     else:
         ud = os.path.join(HOME, ".config", "systemd", "user")
         units_at = [(os.path.join(ud, name), "unit") for name in units("", "")]
-    return [(script, "copy")] + units_at
+    return [(script, "copy")] + units_at + [(made_list(), "made")]
+
+
+def wants_links():
+    """Linux: the two links `systemctl --user enable` makes for our units, each with the unit it points at"""
+    ud = os.path.join(HOME, ".config", "systemd", "user")
+    return [(os.path.join(ud, "default.target.wants", BOOT_UNITS[0]), os.path.join(ud, BOOT_UNITS[0])),
+            (os.path.join(ud, "timers.target.wants", BOOT_UNITS[1]), os.path.join(ud, BOOT_UNITS[1]))]
+
+
+def our_link(link, unit):
+    """True when link is a link to our unit: the one `systemctl --user enable` made when setup asked for it"""
+    try:
+        return os.path.islink(link) and os.path.normpath(
+            os.path.join(os.path.dirname(link), os.readlink(link))) == unit
+    except OSError:
+        return False
+
+
+def made_list():
+    return os.path.join(INSTALL_DIR, "folders-made.json")
+
+
+def not_there_yet():
+    """G3.26 (T73): the folders setup, or `systemctl --user enable` for it, makes because they are not there:
+    read before setup's first write, from the home down"""
+    if MAC:
+        tops = [INSTALL_DIR, STATE, CFG_DIR, os.path.join(HOME, "Library", "LaunchAgents")]
+    else:
+        tops = [INSTALL_DIR, STATE, CFG_DIR] + [os.path.dirname(link) for link, _ in wants_links()]
+    out = []
+    for top in tops:
+        chain, d = [], top
+        while d.startswith(HOME + os.sep):
+            chain.append(d)
+            d = os.path.dirname(d)
+        for d in reversed(chain):
+            if d not in out and not os.path.lexists(d):
+                out.append(d)
+    return out
+
+
+def read_made():
+    """the folders an earlier setup made, as whole paths, or None when the list is not there or cannot be read. A
+    path that is not inside this home makes the whole list unreadable: nothing is removed on its word."""
+    if not is_ours(made_list(), "made"):
+        return None
+    d = read_json(made_list(), None)
+    made = d.get("made") if isinstance(d, dict) else None
+    if not isinstance(made, list) or not all(isinstance(x, str) and x for x in made):
+        return None
+    out = []
+    for rel in made:
+        p = os.path.normpath(os.path.join(HOME, rel))
+        if os.path.isabs(rel) or ".." in rel.split("/") or not p.startswith(HOME + os.sep):
+            return None
+        out.append(p)
+    return out
+
+
+def write_made(new, older, source):
+    """keep setup's own notes: the folders an earlier setup made and this one made, each only while it is a real
+    folder, and the script setup ran from (G3.19: only a copy set up from the plugin's folder can say the plugin
+    is gone)"""
+    made = sorted({os.path.relpath(p, HOME) for p in (older or []) + new
+                   if os.path.isdir(p) and not os.path.islink(p)})
+    text = json.dumps({"written_by": "Windstorm Tardigrade setup", "made": made, "from": source}, indent=1)
+    write_private(made_list(), text + "\n")
+
+
+def from_kept(source):
+    """G5.25 (T100): what setup keeps of the script it ran from. Run from a plugin, only the part up to
+    /plugins/cache: Claude Code removes a plugin's older version folder after an update, so nothing of ours names
+    a path below that folder. That part is all the tool reads (the copy came from a plugin, and where Claude Code's
+    folder is). A clone's path is kept whole. A list an older version wrote is cut the same way at the next setup."""
+    m = re.fullmatch(r"(.+/plugins/cache)/.+", source or "")
+    return m.group(1) if m else source
+
+
+def setup_from():
+    """where setup ran from, as setup wrote it down (a clone's script, or a plugin cache folder; a list written
+    before 0.1.11 holds the script's whole path there), or "" when that cannot be read"""
+    if not is_ours(made_list(), "made"):
+        return ""
+    d = read_json(made_list(), None)
+    src = d.get("from") if isinstance(d, dict) else ""
+    return src if isinstance(src, str) else ""
+
+
+def version_of(path):
+    """the version a Tardigrade script says it is, or "" when that cannot be read"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            m = re.search(r'^VERSION = "([0-9]+(?:\.[0-9]+)*)"', f.read(40000), re.M)
+    except OSError:
+        return ""
+    return m.group(1) if m else ""
+
+
+def vkey(v):
+    return tuple(int(x) for x in v.split("."))
+
+
+PLUGIN = "windstorm-tardigrade"
+UNINSTALL_LINE = "python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py uninstall"
+
+
+def plugin_registry(base):
+    """Claude Code's own list of installed plugins under its folder base. Three answers (family rule 24):
+    ("rows", [...]) when it has rows for this plugin, ("no-row", []) when it reads fine and has none (an emptied
+    row counts as none), ("unread", why) when the file is not there, cannot be read or is not the shape known.
+    G5.24 (T99): EVERY row is given, under every key (Claude Code keeps one key per catalog the plugin was installed
+    from, and under a key one row per scope), each as {"id", "scope", "version"}; a row whose version cannot be read
+    is given with version "", never left out. The version is the row's own, never a folder's name."""
+    p = os.path.join(base, "plugins", "installed_plugins.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+    except OSError as e:
+        return "unread", f"{p}: {e.strerror or e.__class__.__name__}"
+    except ValueError:
+        return "unread", f"{p} is not JSON"
+    plugins = d.get("plugins") if isinstance(d, dict) else None
+    if not isinstance(plugins, dict):
+        return "unread", f"{p} does not look as expected"
+    found = []
+    for key, rows in plugins.items():
+        if not (isinstance(key, str) and key.split("@")[0] == PLUGIN):
+            continue
+        for row in (rows if isinstance(rows, list) else [None]):
+            v = row.get("version") if isinstance(row, dict) else None
+            sc = row.get("scope") if isinstance(row, dict) else None
+            found.append({"id": key, "scope": sc if isinstance(sc, str) else "", "version": v if isinstance(v, str) else ""})
+    return ("rows", found) if found else ("no-row", [])
+
+
+def plugin_facts():
+    """G3.19 (T60) and G5.10 (T51): what Claude Code's registry says of the plugin, beside the installed copy.
+    {"answer": ..., "line": the one line for the person or "", and both versions}. Answers:
+    "no copy"; "removed" (the copy was set up from the plugin's folder, the registry reads fine and has no row);
+    "same"; "differs"; "unread" (the registry or a version could not be read); "none" (no plugin to speak of).
+    G5.24 (T99): with more than one row, "same" only when every row is the same, "differs" when any differs; "rows"
+    lists each, and "plugin" is the one version they share, else the first that differs."""
+    script = os.path.join(INSTALL_DIR, "tardigrade.py")
+    out = {"answer": "none", "line": "", "installed": "", "plugin": "", "rows": []}
+    if not is_ours(script, "copy"):
+        return dict(out, answer="no copy")
+    out["installed"] = version_of(script)
+    m = re.fullmatch(r"(.+)/plugins/cache(?:/.+)?", setup_from())      # G5.25: both what 0.1.11 keeps and older
+    base = m.group(1) if m else os.path.join(HOME, ".claude")
+    ans, x = plugin_registry(base)
+    if ans == "unread":
+        if not m and not os.path.lexists(os.path.join(base, "plugins", "installed_plugins.json")):
+            return out          # set up from a clone, and Claude Code keeps no list here: no plugin to speak of
+        why = f"Claude Code's list of plugins could not be read ({x})"
+        return dict(out, answer="unread", line=why + ", so whether its Tardigrade plugin is there, and at which "
+                    "version, is not known. Nothing changes: sessions are brought back as before.")
+    if ans == "no-row":
+        if not m:
+            return out          # a copy set up from a clone never had a row: a missing row says nothing
+        return dict(out, answer="removed", line="Claude Code removed the Tardigrade plugin. What setup installed is "
+                    "still here: sessions are still brought back after a restart. To take it off: " + UNINSTALL_LINE)
+    out["rows"] = x
+    if len(x) > 1:
+        return plugin_rows_facts(out, x)
+    x = x[0]["version"]
+    out["plugin"] = x
+    if not x or not out["installed"]:
+        return dict(out, answer="unread", line="The version of the Claude Code plugin or of the installed copy could "
+                    "not be read, so whether they match is not known.")
+    if x == out["installed"]:
+        return dict(out, answer="same")
+    newer = vkey(x) > vkey(out["installed"])
+    return dict(out, answer="differs", line=f"The Claude Code plugin is version {x}; the copy that runs at boot is "
+                f"version {out['installed']}. " + ("Run setup again from the plugin to bring the copy up to it." if newer
+                                                 else "Setup run from that plugin stops, so that it does not move this "
+                                                 "computer back: update the plugin in Claude Code."))
+
+
+def plugin_rows_facts(out, rows):
+    """G5.24 (T99): Claude Code holds the plugin more than once (from two catalogs, or for two scopes). Every row is
+    named; one of another version than the installed copy is not hidden behind one that matches."""
+    inst = out["installed"]
+    ids = [r["id"] for r in rows]
+
+    def named(r):
+        return (r["id"] + (f" (scope {r['scope'] or 'not named'})" if ids.count(r["id"]) > 1 else "") + " at "
+                + (f"version {r['version']}" if r["version"] else "a version that could not be read"))
+    differ = [r for r in rows if r["version"] and inst and r["version"] != inst]
+    unread = [r for r in rows if not r["version"]]
+    versions = {r["version"] for r in rows}
+    line = (f"Claude Code holds the Tardigrade plugin {len(rows)} times: " + "; ".join(named(r) for r in rows) + ". "
+            + (f"The copy that runs at boot is version {inst}. " if inst else
+               "The version of the copy that runs at boot could not be read. "))
+    catalogs = sorted(set(ids))
+    if len(catalogs) > 1:
+        line += "That is more than one skill of one name: an agent may load any of them, and each runs its own script. "
+    if any(vkey(r["version"]) < vkey(inst) for r in differ):
+        line += "Setup run from an older one stops, so that it does not move this computer back. "
+    if any(vkey(r["version"]) > vkey(inst) for r in differ):
+        line += "Setup run from a newer one brings the copy up to it. "
+    if len(catalogs) > 1:
+        line += ("Next step: keep one. In a terminal, " + " or ".join(f"`claude plugin uninstall {i}`" for i in catalogs)
+                 + " takes that one off; which one is yours to say.")
+    return dict(out, line=line.strip(), plugin=(versions.pop() if len(versions) == 1 else
+                                                (differ[0]["version"] if differ else "")),
+                answer="differs" if differ else "unread" if unread or not inst else "same")
 
 
 def group_accounts(gid):
@@ -4309,8 +6459,9 @@ def open_folder_lines():
     return lines
 
 
-def remove_ours(path, kind, kept, failed):
-    """remove path when it is ours; a person's file there is kept and named (G3.28)"""
+def remove_ours(path, kind, kept, failed, gone=None):
+    """remove path when it is ours; a person's file there is kept and named (G3.28). What went is read back from
+    the disk, never taken from the call (G5.12)."""
     if not os.path.lexists(path):
         return
     if not is_ours(path, kind):
@@ -4320,71 +6471,361 @@ def remove_ours(path, kind, kept, failed):
         os.remove(path)
     except OSError as e:
         failed.append(f"{path}: {e.strerror}")
+        return
+    if os.path.lexists(path):
+        failed.append(f"{path}: it is still there")
+    elif gone is not None:
+        gone.append(path)
+
+
+def revive_holding():
+    """the process number of a revive that holds the lock now (this boot's, its process alive), else 0"""
+    lock = os.path.join(STATE, "lock")
+    if not os.path.isdir(lock) or lock_not_ours(lock):
+        return 0
+    try:
+        with open(os.path.join(lock, "owner")) as f:
+            o_boot, o_pid = f.read().split()
+        return int(o_pid) if o_boot == boot_id() and alive(int(o_pid)) else 0
+    except (OSError, ValueError):
+        return 0
+
+
+def still_on():
+    """G5.12 (T59), G5.27 (T107): after an uninstall's steps, asked of systemd or launchd itself once more: (what of
+    ours still runs; what could not be read). On Linux a timer or a record service found running again is told to
+    stop once more, by name, and read (units_off); the person is handed the command for the timer only where that
+    did not stop it, and never one for the boot service."""
+    on, unread = [], []
+    if MAC:
+        uid = str(os.getuid())
+        if no_screen_login():
+            return on, unread       # not logged in at the screen: launchd holds no job for this account now
+        for label in BOOT_JOBS:
+            state, why = job_read(label)
+            if state == "there":
+                on.append(f"launchd still holds {label}. To make it let go: launchctl bootout gui/{uid}/{label}")
+            elif state == "unread":
+                unread.append(why)
+    else:
+        for unit, what, state, why, _ in units_off():
+            if state == "there":        # the tool's own stop did not do it: only then a command, and for the timer only
+                on.append(f"{what} still runs ({why})." + (f" To stop it: systemctl --user stop {unit}"
+                                                             if unit == BOOT_UNITS[1] else ""))
+            elif state == "unread":
+                unread.append(why)
+    return on, unread
+
+
+def in_folder(d):
+    """the names in folder d, a folder marked with / and how many things it holds; [] when it is not there"""
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        q = os.path.join(d, n)
+        if os.path.isdir(q) and not os.path.islink(q):
+            try:
+                out.append(f"{n}/ ({len(os.listdir(q))} inside)")
+            except OSError:
+                out.append(f"{n}/")
+        else:
+            out.append(n)
+    return out
+
+
+def setup_places():
+    """G3.26 (T73): (the links `systemctl --user enable` made for our units that are there now, the folders on
+    setup's own list that are there now)"""
+    links = [] if MAC else [link for link, unit in wants_links() if our_link(link, unit)]
+    return links, [d for d in (read_made() or []) if os.path.isdir(d)]
+
+
+def after_uninstall_lines():
+    """G3.32 (T92): for the census after an uninstall (the settings file says auto_revive false in so many words and
+    no copy is installed): what is kept, and what a setup does with each"""
+    raw = read_json(os.path.join(CFG_DIR, "config.json"), None)
+    if not isinstance(raw, dict) or raw.get("auto_revive") is not False \
+            or os.path.lexists(os.path.join(INSTALL_DIR, "tardigrade.py")):
+        return []
+    return ["Tardigrade was taken off this computer (uninstall). Kept, and what a setup does with each:"] + kept_lines()
+
+
+def kept_lines():
+    """G3.31, G3.32 (T82, T92): what is in Tardigrade's settings and state folders now, each with what a setup
+    after this does with it. Only what is there is named."""
+    lines, named = [], set()
+    cfgf = os.path.join(CFG_DIR, "config.json")
+    if os.path.isfile(cfgf) or CFG_READ["state"] == "unread":
+        named.add(cfgf)
+        lines.append(f"  your settings: {cfgf}. A setup after this does nothing until that file reads." if
+                     CFG_READ["state"] == "unread" else
+                     f"  your settings: {cfgf}. A setup after this uses them as they are and switches automatic "
+                     "revive on again.")
+    if os.path.isfile(CFG_COPY):        # kept only where the settings file could not be read
+        named.add(CFG_COPY)
+        lines.append(f"  your settings as last read whole, without your own command lines: {CFG_COPY} ({CFG_READ['date']}). "
+                     "A setup after this does nothing with it until the settings file reads." if CFG_READ["copy"] == "read" else
+                     f"  Tardigrade's copy of your settings, which could not be read: {CFG_COPY}. Nothing uses it.")
+    if os.path.isfile(TABLE):
+        named.add(TABLE)
+        lines.append(f"  your record: {TABLE} ({len(read_table()['lanes'])} session(s)). A setup after this keeps it: "
+                     "the sessions still running then stay on it and are brought back after the next restart."
+                     + (ONCE_MENDED if CFG_READ["state"] == "unread" or starts_nothing() else ""))
+    if os.path.isfile(LOG):
+        named.add(LOG)
+        lines.append(f"  the log: {LOG}. A setup after this goes on writing it.")
+    for d in (CFG_DIR, STATE):
+        rest = [n for n in in_folder(d) if os.path.join(d, n) not in named]
+        if rest:
+            lines.append(f"  also in {d}: {', '.join(rest)}")
+    return lines
+
+
+def marked_sessions():
+    """G5.19 (T88): how many running tmux sessions carry the mark of the session this tool made them for, asked of
+    every tmux server in this user's tmux folder. -> (how many, why for each server that could not be read). A
+    socket nobody listens on (a server gone at a reboot) is not a failed read. Read only."""
+    n, unread = 0, []
+    for s in sockets():
+        if not CFG["tmux"]:
+            unread.append(f"tmux was not found, and a tmux socket is there ({s})")
+            continue
+        rc, out, err = run_err(tmux_own(s) + ["list-sessions", "-F", "#{" + OURS_MARK + "}"], timeout=6)
+        if rc == 0:
+            n += sum(1 for line in cut_lines(out) if line.strip())
+        elif rc == 99 or not ("no server running" in err or "error connecting to" in err):
+            unread.append(f"the tmux server at {s} did not list its sessions ("
+                          + ("no answer within 6 s)" if rc == 99 else f"tmux ended with code {rc})"))
+    return n, unread
 
 
 def uninstall():
     if DRY:
         print("would remove the boot service, the record timer and the installed copy; the record and the log stay")
         return 0
+    # G5.12 (T59): a revive that is starting sessions is waited for, never cut under and never a refusal
+    # G5.27 (T107): and a boot service that is on its way (its wait, then its revive) is waited for in the same
+    # way: uninstall never stops it (see units_off)
+    said = 0.0
+    try:
+        while True:
+            pid = revive_holding()
+            way = "" if pid or MAC else boot_on_its_way()
+            if not pid and not way:
+                break
+            if time.time() - said >= 60:
+                said = time.time()
+                if pid:
+                    print(f"Waiting: a revive is starting sessions right now (process {pid}), and uninstall takes "
+                          "nothing away under it. Nothing has been removed yet. Uninstall goes on by itself when that "
+                          "revive ends; to stop waiting, press Ctrl-C and run uninstall again later.", flush=True)
+                else:
+                    print(f"Waiting: the boot service is on its way ({way}): its wait of "
+                          f"{int(float(CFG['boot_wait_s']))} s, then this boot's revive. Uninstall never stops it, "
+                          "because the tmux server it starts lives in its group. Nothing has been removed yet. "
+                          "Uninstall goes on by itself when the service has ended; to stop waiting, press Ctrl-C and "
+                          "run uninstall again later.", flush=True)
+            time.sleep(0.2 if TESTING else 2)
+    except KeyboardInterrupt:           # the person left the wait, as the line says they can: said, with the step
+        print("\nStopped waiting. Nothing was removed and nothing was told to stop. Next step: run uninstall again "
+              f"later: {own_line('uninstall')}", flush=True)
+        return 130
     # A person's file in one of our folders never stops the leave (family rule 8): everything of ours goes, what
     # is theirs stays and is named, with why each folder stayed, and the exit code is success.
-    kept, failed = [], []
+    # G5.27 (T107), family rule 30: every job or unit of ours is told off and READ off before anything is removed.
+    # One that is not read off stops the leave here, with nothing removed: a copy and its keys are never taken from
+    # under a job that may still run, and the step it prints is a line that still works.
+    read, cleared = ([] if MAC else units_off()), []
+    offs = ([(label,) + job_off(label) for label in BOOT_JOBS] if MAC else
+            [(unit, state, why, told == "stop") for unit, _, state, why, told in read])
+    if any(state != "gone" for _, state, _, _ in offs):
+        return not_off(offs, any(state == "there" and told == "never" for _, _, state, _, told in read))
+    kept, failed, gone = [], [], []
     script = os.path.join(INSTALL_DIR, "tardigrade.py")
     places = our_places(script)
-    if MAC:
-        for label in ("ai.thewindstorm.tardigrade-revive", "ai.thewindstorm.tardigrade-record"):
-            run(["launchctl", "bootout", f"gui/{os.getuid()}/{label}"])
-        for p, kind in places[1:]:
-            remove_ours(p, kind, kept, failed)
-    else:
+    made = read_made()          # G3.26: read before the list itself goes
+    was_here = any(os.path.lexists(p) for p, _ in places)
+    if not MAC:
         env = user_env()
-        run(["systemctl", "--user", "disable", "--now", "windstorm-tardigrade-record.timer"], env=env)
-        run(["systemctl", "--user", "disable", "windstorm-tardigrade-revive.service"], env=env)
-        for p, kind in places[1:]:
-            remove_ours(p, kind, kept, failed)
+        run(["systemctl", "--user", "disable", BOOT_UNITS[1]], env=env)   # read stopped above; no stop from here on
+        run(["systemctl", "--user", "disable", BOOT_UNITS[0]], env=env)
+        for link, unit in wants_links():    # where systemd could not be asked, its links to our units go by our hand
+            if our_link(link, unit):
+                was_here = True
+                try:
+                    os.remove(link)
+                    gone.append(link)
+                except OSError as e:
+                    failed.append(f"{link}: {e.strerror}")
+    for p, kind in places[1:]:
+        remove_ours(p, kind, kept, failed, gone)
+    if CFG_READ["state"] != "unread" and os.path.isfile(CFG_COPY):
+        # G5.36: the copy holds nothing the settings file does not, so it goes; where the file could not be read it stays
+        remove_ours(CFG_COPY, "settings copy", kept, failed, gone)
+    if not MAC:
         run(["systemctl", "--user", "daemon-reload"], env=env)
-    remove_ours(script, "copy", kept, failed)
+        # a boot service stopped inside its wait is left "failed" by systemd (seen); its unit is gone, so that goes
+        # too. What "cleared" stands on is a read after it, not reset-failed's exit code
+        for unit, what, _, why, _ in read:
+            if why == "systemd says: failed":
+                rc = run(["systemctl", "--user", "reset-failed", unit], env=env)[0]
+                cleared.append((what, rc) + unit_read(unit, what, env)[:2])
+    remove_ours(script, "copy", kept, failed, gone)
     cache = os.path.join(INSTALL_DIR, "__pycache__")
     try:
         names = [] if os.path.islink(cache) or not os.path.isdir(cache) else sorted(os.listdir(cache))
     except OSError:
         names = []
     for f in names:            # Python's cache of our script only; anything else in there is the person's
-        remove_ours(os.path.join(cache, f), "cache", kept, failed)
-    stayed = []                # (folder, why) for each of our folders that is still there
+        remove_ours(os.path.join(cache, f), "cache", kept, failed, gone)
+    try:                       # G5.19: the marks start files left
+        marks = sorted(f for f in os.listdir(launch_dir()) if f.endswith(".mark"))
+    except OSError:
+        marks = []
+    for f in marks:
+        remove_ours(os.path.join(launch_dir(), f), "mark", kept, failed, gone)
+    stayed, went = [], []      # (folder, why) for each of our folders that is still there; folders taken away
     for d in (cache, INSTALL_DIR):
         if os.path.islink(d) or not os.path.isdir(d):
             continue
         try:
             os.rmdir(d)        # only when nothing is left in it
+            went.append(d)
         except OSError:
-            try:
-                inside = sorted(os.listdir(d))
-            except OSError:
-                inside = []
-            stayed.append((d, "it holds " + (", ".join(inside[:5]) + (f" and {len(inside) - 5} more" if len(inside) > 5 else "")
+            inside = in_folder(d)
+            stayed.append((d, "it holds " + (", ".join(x.split("/ (")[0] for x in inside[:5])
+                                             + (f" and {len(inside) - 5} more" if len(inside) > 5 else "")
                                              if inside else "something that could not be read")))
-    save_cfg_key("auto_revive", False)
-    print("Tardigrade's timer and boot service are off, and its units and installed copy are removed.")
+    # G3.26, G3.31: the folders setup made, by its own list, deepest first, each only when it is empty
+    full = []
+    for d in sorted(made or [], key=lambda x: (-x.count(os.sep), x)):
+        if d in went or os.path.islink(d) or not os.path.isdir(d):
+            continue
+        try:
+            os.rmdir(d)
+            went.append(d)
+        except OSError:
+            full.append(d)
+    unread_settings = CFG_READ["state"] == "unread"
+    if not unread_settings and CFG.get("auto_revive"):
+        save_cfg_key("auto_revive", False)
+    on, unread = still_on()
+    if not (on or unread):
+        # setup's own record of the two paths it wrote into the service files (G5.31) goes with those files: a key
+        # the tool wrote for itself is not left in the person's settings (G3.31). While a service is still on, or
+        # could not be read, the record stays: the read back compares with it
+        drop_cfg_keys(("service_python", "service_script"))
+    cfgf = os.path.join(CFG_DIR, "config.json")
+    if not (was_here or gone or went or failed or on or unread or kept):
+        print("Tardigrade is already off this computer: its boot service, its record timer and its installed copy "
+              "are not here, and nothing of it runs.")
+    elif on or unread:
+        print("Tardigrade's units and installed copy are taken away as listed below, but it is not all off yet.")
+    else:
+        print("Tardigrade's timer and boot service are off, and its units and installed copy are removed.")
+    if gone:
+        print("Removed:")
+        for x in gone:
+            print(f"  {x}")
+    if went:
+        print("Removed, being empty now, these folders that setup had made:")
+        for x in went:
+            print(f"  {x}")
+    if made is None and was_here:
+        print(f"No folder above them was removed: the list of the folders setup made ({made_list()}) is not there or "
+              "could not be read, so Tardigrade cannot know which were made for it. A copy set up by a version before "
+              "0.1.11 has no such list.")
     if kept:
         print("Kept, because Tardigrade did not write them (they are yours, and they stay as they are):")
-        for p in kept:
-            print(f"  {p}")
+        for x in kept:
+            print(f"  {x}")
     for d, why in stayed:
         print(f"Kept the folder {d}: {why}.")
-    print(f"Kept: your record and log in {STATE}, and your settings in {CFG_DIR}; running sessions were not touched.")
+    if full:
+        print("Folders setup had made that stay, because they are not empty: " + ", ".join(full))
+    things = kept_lines()
+    if things:
+        print("Kept, and what a setup after this does with each:")
+        for x in things:
+            print(x)
+    if unread_settings and (was_here or gone):
+        print(f"Your settings file {cfgf} could not be read ({CFG_READ['why']}), so uninstall left it as it is, and "
+              "automatic revive was not switched off in it.")
+    elif os.path.isfile(cfgf) and not CFG.get("auto_revive") and (was_here or gone):
+        print(f"Automatic revive is switched off in your settings now (auto_revive false in {cfgf}). That line stays: "
+              "with it, a record made by hand does not wait for a boot revive that no longer runs.")
+    print("Running sessions were not touched.")
+    for said in dict.fromkeys(why for _, _, why, _ in offs if why in (NO_SCREEN, NO_MANAGER)):
+        # G5.27: where nothing could be asked, how "off" is known is said, never passed over
+        print(("Not asked of launchd: " if MAC else "Not asked of systemd: ") + said + ".")
+    for what, rc, state, why in cleared:
+        if state == "gone" and why != "systemd says: failed":
+            print(f"systemd listed {what} as failed from before; that entry is cleared now.")
+        else:
+            print(f"systemd listed {what} as failed from before. Clearing that entry gave exit {rc}, and the read "
+                  "after it " + ("says it is still listed as failed" if state == "gone" else f"gave this: {why}")
+                  + ". A failed entry starts nothing.")
+    if any(why == BOOT_DONE for _, _, why, _ in offs):
+        # family rule 8: what stays is named. Seen: with its unit file gone, a stop of this service ends its whole group
+        print("systemd still lists the boot service as ended (active, exited), for as long as your account's systemd "
+              "runs. It does nothing more. Uninstall did not stop it, and you should not: the tmux server it started "
+              "lives in its group, and a `systemctl --user stop` of it can end that server and the sessions in it.")
+    # G5.19, family rule 8: the mark on a tmux session the tool made stays (uninstall touches no session), and a
+    # later setup reads it. So it is named here: a count, or that it could not be read, never "none" for that.
+    marked, mark_unread = marked_sessions()
+    if mark_unread:
+        print(f"Whether a running tmux session still carries Tardigrade's mark (the tmux option {OURS_MARK}) could "
+              "not be read: " + "; ".join(mark_unread) + ". Uninstall touches no session; a mark ends with its tmux "
+              "session.")
+    elif marked:
+        one = marked == 1
+        print(f"{marked} tmux session{'' if one else 's'} that Tardigrade made still carr{'ies' if one else 'y'} its "
+              f"mark (the tmux option {OURS_MARK}: the id of the session {'it' if one else 'each'} was made for). "
+              "Uninstall touches no session, so the mark is not taken off; it ends with "
+              f"{'that' if one else 'each'} tmux session.")
     if failed:
         print("These are Tardigrade's, but they could not be removed:")
         for x in failed:
             print(f"  {x}")
-        print("Tardigrade's timer and boot service are off, but not all of its files are gone: they are named above.")
+    for x in on:
+        print("Still on: " + x)
+    if unread:
+        step = (f"log in at this Mac's screen as this user and run: launchctl print gui/{os.getuid()}/{BOOT_JOBS[0]}" if MAC else
+                f"in a login where `systemctl --user` answers, run: systemctl --user stop {BOOT_UNITS[1]}")
+        print("Could not be read, so it is not said to be off: " + "; ".join(unread) + ". The unit files are gone, so "
+              "nothing of Tardigrade starts at the next boot or login; what may still run until then is the record "
+              "timer. Next: " + step + ".")
+    if failed or on:
+        print("Tardigrade is not all off this computer yet: what is left is named above.")
         return 1
+    if unread:
+        return 3
     print("Tardigrade is off this computer: nothing comes back by itself any more. What stayed is named above.")
+    if os.path.abspath(__file__) == script:
+        # family rule 7: what the person must hear is a numbered line, the last thing before the stop. The line that
+        # ran this cannot answer a second time: the copy it names went with the rest (leaving a stub would break G3.31)
+        print("1. The line that ran this named the installed copy, and that copy is gone with the rest. If the same "
+              "line is run again, Python answers that it cannot open the file: that answer means Tardigrade is off.")
     return 0
+
+
+def settings_stop(did, until=""):
+    """the words where a command writes nothing because the settings file could not be read: one numbered line"""
+    at = CFG_READ["why"]
+    return (f"{did} Your settings file could not be read ({at}), and Tardigrade does not write over it. The file is "
+            f"as you left it.{until}\n1. Mend {CFG_FILE}, "
+            + ("so that it reads as JSON" if not CFG_READ["held"] else
+               " and ".join(f"so that {k} holds {kind_said(k)}" for k in CFG_READ["held"])) + ", then run this again.")
 
 
 def trust_cmd():
     arg = (ARGS or [""])[0]
+    if arg in ("on", "off") and CFG_READ["state"] == "unread":
+        print(settings_stop("Nothing was changed."))
+        return 4
     if arg == "on":
         save_cfg_key("answer_trust", True)
     elif arg == "off":
@@ -4406,12 +6847,13 @@ COMMANDS = {"wait": wait_screen, "report": report_cmd, "trust": trust_cmd, "reco
             "setup": setup, "uninstall": uninstall}
 
 if __name__ == "__main__":
-    # T115: a name the tool did not write (a folder whose name is not UTF-8) ends no run at a print: such a
-    # character is written as its backslash form. The log's write does the same.
-    for stream in (sys.stdout, sys.stderr):
+    # G2.57 (T114): THE TOOL NEVER ENDS ON A CHARACTER. A value it did not write (a folder's name, a session's name,
+    # another program's words) may hold what the screen's encoding cannot say; such a character is written out as
+    # a backslash form instead of raising in the middle of a run.
+    for _stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(errors="backslashreplace")
-        except (AttributeError, ValueError):
+            _stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError, OSError):
             pass
     cmd = (sys.argv[1:] or ["census"])[0]
     if cmd in ("-h", "--help", "help"):
@@ -4426,16 +6868,21 @@ if __name__ == "__main__":
     # G3.29 (T80), family rule 28: nothing we make has a group or other write bit, whatever umask we were started
     # with (a job runner on a shared machine was seen starting every job with umask 000)
     os.umask(os.umask(0o022) | 0o022)
+    # G3.30 (T81): a census, a report, a dry run and a bare `trust` only read; setup reads until its first write;
+    # uninstall takes away and makes no folder
+    READS[0] = DRY or cmd in ("census", "status", "report", "setup", "uninstall") or (cmd == "trust" and not ARGS)
     private_dirs()
     if TESTING_IGNORED:     # G5.15: the first line of the run, on the screen (stderr, so --json stays whole) and in the log
         said = ("found TARDIGRADE_TESTING and ignored it: there is no test marker in this home, so this run behaves "
                 "exactly as it does for a person (no shorter waits, no stand-in facts, nothing handed on)")
         print(said, file=sys.stderr, flush=True)
-        try:
-            fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as f:
+        try:        # a run that only reads adds this line to a log that is there, and makes none (G3.30)
+            fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | (0 if READS[0] else os.O_CREAT), 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8", errors="backslashreplace") as f:
                 f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {said}\n")
         except OSError:
             pass
     load_cfg()
+    settings_first(cmd)
+    keep_settings()
     sys.exit(COMMANDS[cmd]() or 0)
