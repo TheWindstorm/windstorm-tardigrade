@@ -545,8 +545,11 @@ Setup tells you this for your machine. It never changes it for you.
   that run failed, until you run `tardigrade revive`. Where that start cannot be read, the next login brings nothing back; run `tardigrade revive` first at that login, before you start
   another session: once one is running, Tardigrade can take the ended ones as closed by you within a few
   minutes, and revive then no longer brings them back (the census still lists them under DOWN with their
-  folders). When sessions end this way, the system lists your account's service manager as failed until your
-  next login. With lingering on they stay.
+  folders). When sessions ended this way up to 0.1.10, the system listed your account's service manager as
+  failed until your next login (seen, below). From 0.1.11 the shell of each session Tardigrade started ends when the
+  service manager stops it, once Claude Code has returned, instead of staying until the stop's time runs out
+  (tested with stand-in sessions; not yet seen at a real last logout, and a real session slower to end than that
+  time is still killed: not seen). With lingering on they stay.
   What was seen of these limits with the 0.1.10.4 work, before the first two were cured in 0.1.11, on 2026-11-26 on a
   stock Ubuntu 24.04 virtual machine (systemd 255) with lingering off and stand-in sessions throughout. The
   first limit, two trials: with nothing changed, a first
@@ -802,7 +805,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 286 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 287 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

@@ -2778,6 +2778,11 @@ def launch_text(r):
         lines.append(f"export {acct}={shlex.quote(str(r['account']))}")
     elif acct:
         lines.append(f"unset {acct}")
+    # G2.70 (T154), part E: a stop of the pane's scope (the service manager's, at a last logout with lingering off)
+    # sends TERM to its shell too, which an interactive shell ignores, so the stop waited out its time and the manager
+    # was listed as failed. With this trap the shell ends once Claude Code has returned, before the kept shell. Claude
+    # Code ending by itself keeps the shell as before: the exec of the kept shell drops the trap.
+    lines.append("trap 'exit 143' TERM")
     # the session's own folder, whatever the shell's start files or the env_file said
     lines.append(f"cd -- {shlex.quote(r['cwd'] if os.path.isdir(r['cwd']) else HOME)} 2>/dev/null")
     lines.append(f'{claude_line(r)}; {{ echo "ended $?" >| {mark}; }} 2>/dev/null; echo; '

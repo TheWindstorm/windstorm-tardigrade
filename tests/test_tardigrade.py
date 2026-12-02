@@ -3506,6 +3506,37 @@ class Revive(Base):
         rc, out = self.tg("revive", TARDIGRADE_FAKE_UPTIME_S=100)
         self.assertIn("another revive is running", out)
 
+    def test_G2_70_a_term_to_the_shell_of_a_pane_tardigrade_started_ends_it_once_claude_code_returns(self):
+        """T154, seen 2026-11-26 with lingering off: at the last logout the pane scopes, each with its shell still in
+        it, outlived the service manager's stop time; the manager was killed and listed as failed. A stop sends TERM to
+        every process of a scope, and an interactive shell ignores TERM. Part E of the one design: a trap in the start
+        file ends the shell once Claude Code has returned."""
+        sid = self.recorded_then_rebooted()
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        row = self.wait_launches(n + 1)[-1]
+        shell = int(self.pane("pane_pid"))
+        self.assertEqual(cmdline_of(shell).split()[:2], ["bash", "-ic"], out)
+        self.assertIn("trap 'exit 143' TERM\n", fread(self.state(os.path.join("launch", sid + ".sh"))))
+        # 1. TERM to the shell alone: it waits for Claude Code, which goes on
+        self.assertTrue(self.kill(shell))          # by its exact id, shown to be this test's
+        time.sleep(1)
+        self.assertTrue(self.pid_there(shell) and self.pid_there(row["pid"]))
+        # 2. TERM to Claude Code too, as a stop of the scope sends it: the shell ends, no shell is kept, the pane goes
+        self.kill(row["pid"])
+        self.until(lambda: not self.pid_there(shell), "the pane's shell to end")
+        self.until(lambda: self.tmux(self.sock, "has-session", "-t", "=alpha")[0] != 0, "its tmux session to go")
+        cen = self.tg("census")[1]
+        self.assertIn("Alpha Lane", cen.split("\nDOWN")[1], cen)
+        # 3. CLAUDE CODE ENDING BY ITSELF: the shell is kept in its place, as before
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        row = self.wait_launches(n + 1)[-1]
+        shell = int(self.pane("pane_pid"))
+        self.kill(row["pid"])
+        self.until(lambda: self.pane("pane_current_command") == "bash", "the shell kept in its place")
+        self.assertTrue(self.pid_there(shell))
+
     def test_G2_71_a_lock_left_by_a_revive_names_only_the_cause_it_can_tell_and_a_stopped_boot_run_says_so(self):
         # T155: seen 2026-11-26, a last logout ended the boot run before its count; the next revive took its lock over
         # with "(a reboot or a power cut during it)", a cause that was neither
