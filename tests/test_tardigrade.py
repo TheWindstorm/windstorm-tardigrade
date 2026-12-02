@@ -3037,6 +3037,9 @@ class Revive(Base):
                 self.assertEqual(rc, 1, (form, out))
                 self.assertIn(line, out, form)
                 self.assertNotIn("Traceback", out, form)
+                said = "this run's lines are printed and not kept in the log"
+                self.assertEqual(out.count(said), 1 if "log:" in over.get("TARDIGRADE_FAKE_REFUSE", "log:") else 0,
+                                 (form, out))
                 self.assertEqual(len(self.launches()), n, (form, out))
                 self.assertFalse(os.path.lexists(self.state("lock")), form)
                 self.assertEqual([x for x in (os.listdir(state) if os.path.isdir(state) else [])

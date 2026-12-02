@@ -245,12 +245,12 @@ def log(msg):
         with os.fdopen(fd, "a", encoding="utf-8", errors="backslashreplace") as f:
             f.write(line + "\n")
     except OSError as e:
-        # G2.73 (T160): a log the system refuses (a full disk) never ends the run; the lines stay on the screen, and
-        # the first refusal says so once
+        # G2.73 (T160): a log the system refuses (a full disk) never ends the run; its lines are still printed (a
+        # boot run has no screen: they go where the service manager keeps its output), and the first refusal says so once
         if not LOG_REFUSED:
             LOG_REFUSED.append(e)
             print(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} the log could not be written "
-                  f"({e.strerror or e}): {LOG}; this run's lines are on the screen only", flush=True)
+                  f"({e.strerror or e}): {LOG}; this run's lines are printed and not kept in the log", flush=True)
 
 
 LOG_REFUSED = []
