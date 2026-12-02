@@ -3021,6 +3021,51 @@ class Revive(Base):
         rc, out = self.tg("revive", TARDIGRADE_FAKE_UPTIME_S=100)
         self.assertIn("another revive is running", out)
 
+    def test_G2_73_a_revive_whose_lock_the_system_refuses_ends_in_its_own_words(self):
+        self.start_lane("alpha", "Alpha Lane")
+        self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        state = os.path.dirname(self.state("lock"))
+        n = len(self.launches())
+
+        def refused(why, step, **over):
+            for form, more in ((("revive", "--boot"), {"TARDIGRADE_FAKE_UPTIME_S": "100"}), (("revive",), {})):
+                rc, out = self.tg(*form, **over, **more)
+                line = (f"revive: could not make its lock in {state}: {why}, so no session was started. {step}, then "
+                        "run revive.")
+                self.assertEqual(rc, 1, (form, out))
+                self.assertIn(line, out, form)
+                self.assertNotIn("Traceback", out, form)
+                self.assertEqual(len(self.launches()), n, (form, out))
+                self.assertFalse(os.path.lexists(self.state("lock")), form)
+                self.assertEqual([x for x in (os.listdir(state) if os.path.isdir(state) else [])
+                                  if x.startswith("revived-")], [], form)
+        # a full disk where the state folder is, planted where the tool makes its lock and writes its log
+        refused("no space left there", "Free space there", TARDIGRADE_FAKE_REFUSE="lock:ENOSPC,log:ENOSPC")
+        # the lock made, its owner file refused: what was made of the lock is taken back
+        refused("no space left there", "Free space there", TARDIGRADE_FAKE_REFUSE="lock_owner:ENOSPC,log:ENOSPC")
+        # a real refusal, no stand-in: the state folder is not there and its parent cannot be written
+        if os.geteuid() != 0:
+            parent, kept = os.path.dirname(state), state + "-kept"
+            os.rename(state, kept)
+            os.chmod(parent, 0o500)
+            try:
+                refused("the system refused it (Permission denied)", f"Make {state} a folder you can write")
+            finally:
+                os.chmod(parent, 0o755)
+                os.rename(kept, state)
+        # the room given back: the boot run brings both back
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
+        self.assertEqual(rc, 0, out)
+        self.wait_launches(n + 2)
+        self.assertEqual(sorted(jload(self.state("last-revive.json"))["started"]), ["Alpha Lane", "Beta Lane"])
+        self.assertFalse(os.path.lexists(self.state("lock")))
+        # tests only: without the suite's two keys the planted refusal is not read at all
+        src = fread(SCRIPT)
+        body = src[src.index("def planted_refusal(point, path):"):src.index("CFG = {")]
+        self.assertLess(body.index("if not TESTING:"), body.index('os.environ.get("TARDIGRADE_FAKE_REFUSE"'))
+
     def test_G2_10_only_brings_back_just_that_one(self):
         self.start_lane("alpha", "Alpha Lane")
         b = self.start_lane("beta", "Beta Lane")
@@ -11439,7 +11484,7 @@ class Invariants(unittest.TestCase):
     def test_INV6_standard_library_only_and_no_network(self):
         import re
         mods = set(re.findall(r"^\s*import (\w+)", self.src, re.M)) | set(re.findall(r"^\s*from (\w+) import", self.src, re.M))
-        self.assertLessEqual(mods, {"glob", "grp", "hashlib", "pwd", "json", "os", "re", "shlex", "shutil", "stat", "subprocess", "sys", "time", "datetime",
+        self.assertLessEqual(mods, {"errno", "glob", "grp", "hashlib", "pwd", "json", "os", "re", "shlex", "shutil", "stat", "subprocess", "sys", "time", "datetime",
                                     "signal", "termios", "select",    # the waiting screen (G4.4): standard, no network
                                     "ctypes",    # macOS only: a process's own argument list from the kernel (G2.39)
                                     "zoneinfo"})  # the zone a limit reply names, to read when it resets (G2.48)

@@ -114,6 +114,10 @@
    "note": "read only with both keys; ends the run at a planted point, for the test of a revive stopped part way"
   },
   {
+   "name": "TARDIGRADE_FAKE_REFUSE",
+   "note": "read only with both keys; has the system refuse a write at a planted point (a full disk, a folder that cannot be written), for the test of a revive whose lock is refused"
+  },
+  {
    "name": "TARDIGRADE_FAKE_ENV_UNREAD",
    "note": "read only with both keys; every read of a session's environment in that run answers 'not read', for the test of a failed read"
   },

@@ -57,6 +57,7 @@ if too_old(sys.version_info):
     sys.stderr.write(too_old(sys.version_info) + "\n")
     sys.exit(2)
 
+import errno
 import glob
 import hashlib
 import json
@@ -110,6 +111,20 @@ def planted_stop(point):
     PASSED[point] = PASSED.get(point, 0) + 1
     if TESTING and os.environ.get("TARDIGRADE_FAKE_STOP_AT", "") == f"{point}:{PASSED[point]}":
         os._exit(137)
+
+
+def planted_refusal(point, path):
+    """G2.73 (T160), tests only (both keys): TARDIGRADE_FAKE_REFUSE="<point>:<ERRNO>[,...]" has the system refuse the
+    write at that point, as a full disk (ENOSPC) or a folder that cannot be written (EACCES) would. Outside the tests
+    this does nothing."""
+    if not TESTING:
+        return
+    asked = os.environ.get("TARDIGRADE_FAKE_REFUSE", "") if TESTING else ""
+    for item in asked.split(","):
+        at, _, name = item.partition(":")
+        if at == point and isinstance(getattr(errno, name, None), int):
+            code = getattr(errno, name)
+            raise OSError(code, os.strerror(code), path)
 
 
 CFG = {
@@ -220,13 +235,25 @@ def log(msg):
     print(line, flush=True)
     if READS[0]:        # G3.30 (T81): a run that only reads says its lines on the screen and writes no log
         return
-    os.makedirs(STATE, exist_ok=True)
-    fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    os.fchmod(fd, 0o600)
-    # G2.57 (T114): a line may name a folder, and a byte of a folder's name that is not UTF-8 is a lone surrogate
-    # here. Written strictly it raised, and a boot's revive ended at its first start line with nothing brought back.
-    with os.fdopen(fd, "a", encoding="utf-8", errors="backslashreplace") as f:
-        f.write(line + "\n")
+    try:
+        planted_refusal("log", LOG)
+        os.makedirs(STATE, exist_ok=True)
+        fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        os.fchmod(fd, 0o600)
+        # G2.57 (T114): a line may name a folder, and a byte of a folder's name that is not UTF-8 is a lone surrogate
+        # here. Written strictly it raised, and a boot's revive ended at its first start line with nothing brought back.
+        with os.fdopen(fd, "a", encoding="utf-8", errors="backslashreplace") as f:
+            f.write(line + "\n")
+    except OSError as e:
+        # G2.73 (T160): a log the system refuses (a full disk) never ends the run; the lines stay on the screen, and
+        # the first refusal says so once
+        if not LOG_REFUSED:
+            LOG_REFUSED.append(e)
+            print(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} the log could not be written "
+                  f"({e.strerror or e}): {LOG}; this run's lines are on the screen only", flush=True)
+
+
+LOG_REFUSED = []
 
 
 def as_text(data):
@@ -3584,8 +3611,38 @@ def revive():
     owner = os.path.join(lock, "owner")
     if DRY and not os.path.lexists(lock):
         return _revive(boot)        # G3.30 (T81): a dry run with no lock in its way takes none: it only reads
+    try:
+        took = take_lock(lock, owner)
+    except OSError as e:
+        return lock_refused(e, lock)
+    if took is not True:
+        return took
+    try:
+        return _revive(boot)
+    finally:
+        free_lock(lock)
+
+
+def lock_refused(e, lock):
+    """G2.73 (T160): a lock the system refused ends in one line of the tool's own: where, why, the one step. Nothing
+    was started; what was made of the lock is taken back."""
+    if os.path.isdir(lock) and not lock_not_ours(lock):
+        free_lock(lock)
+    if e.errno in (errno.ENOSPC, errno.EDQUOT):
+        why = "no space left there" if e.errno == errno.ENOSPC else "your disk quota there is used up"
+        step = "Free space there"
+    else:
+        why, step = f"the system refused it ({e.strerror or e})", f"Make {STATE} a folder you can write"
+    log(f"revive: could not make its lock in {STATE}: {why}, so no session was started. {step}, then run revive.")
+    return 1
+
+
+def take_lock(lock, owner):
+    """True where the lock is ours now; else the exit code, the reason said. A refused write raises OSError."""
+    planted_refusal("lock", STATE)
     os.makedirs(STATE, exist_ok=True)
     try:
+        planted_refusal("lock", lock)
         os.mkdir(lock)
     except FileExistsError:
         theirs = lock_not_ours(lock)
@@ -3608,13 +3665,12 @@ def revive():
             return 0
         log("revive: a lock was left by a revive that did not finish (a reboot or a power cut during it); taking over")
         free_lock(lock)
+        planted_refusal("lock", lock)
         os.mkdir(lock)
+    planted_refusal("lock_owner", owner)
     with open(owner, "w", encoding="utf-8", errors="backslashreplace") as f:
         f.write(f"{boot_id()} {os.getpid()}\n")
-    try:
-        return _revive(boot)
-    finally:
-        free_lock(lock)
+    return True
 
 
 def lock_not_ours(lock):
