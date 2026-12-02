@@ -4307,11 +4307,12 @@ def say_not_back(report, not_back):
         # rule of T110: no backtick, and each command alone on a line of its own. This line is printed right after a
         # run in which sessions were not seen back and is the one most often handed on: inside a shell's double
         # quotes a backtick would run the force step, which lets go every session that is not running
+        # the force step is the real line (own_line), as setup's steps are; the only-NAME step carries a value the
+        # person gives, so it is plain words in the sentence, never a line with a placeholder to paste
         log("revive: a session that will not come back (its folder or its conversation is gone) is let go with the "
-            "record command's force word, which moves every session that is not running to the down list:")
-        log("tardigrade record --force", bare=True)
-        log("revive: one is brought back from the down list by its name:")
-        log("tardigrade revive --only NAME", bare=True)
+            "record command's force word, which moves every session that is not running to the down list (the "
+            "command is on the next line); revive --only with the session's name then brings one back from there.")
+        log(own_line("record --force"), bare=True)
 
 
 def say_tab(r):

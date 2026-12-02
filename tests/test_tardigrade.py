@@ -3115,11 +3115,13 @@ class Revive(Base):
         outcome of a revive uses, means one did not: not started, given up, or started and ended again."""
         def last_lines(out, n):
             return [re.sub(r"^\d{4}-\d\d-\d\dT\S+ ", "", x) for x in out.splitlines() if x.strip()][-n:]
-        # each command alone on a line of its own (no time in front on the screen), and no backtick (T110's rule)
+        # the command alone on a line of its own, the real line (no time in front on the screen), no backtick (T110's
+        # rule); the only-NAME step carries a value the person gives, so it stays in the sentence as plain words
+        force = f"{shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} record --force"
         let_go = ["revive: a session that will not come back (its folder or its conversation is gone) is let go with "
-                  "the record command's force word, which moves every session that is not running to the down list:",
-                  "tardigrade record --force", "revive: one is brought back from the down list by its name:",
-                  "tardigrade revive --only NAME"]
+                  "the record command's force word, which moves every session that is not running to the down list "
+                  "(the command is on the next line); revive --only with the session's name then brings one back from "
+                  "there.", force]
         a = self.start_lane("alpha", "Alpha Lane")
         b = self.start_lane("beta", "Beta Lane")
         self.tg("record", "--force")
@@ -3134,13 +3136,13 @@ class Revive(Base):
         self.assertEqual(rc, 10, out)
         self.assertIn("Beta Lane: GAVE UP after", out)
         self.assertIn("revive: 1 started, 0 already running, 1 failed, 0 need you", out)
-        self.assertEqual(last_lines(out, 6), [
+        self.assertEqual(last_lines(out, 4), [
             "revive: exit code 10: 1 of the sessions it set out to bring back is not running now:",
             "  Beta Lane: gave up (its GAVE UP line above says why)"] + let_go, out)
-        self.assertEqual([x for x in out.splitlines() if x.startswith("tardigrade ")], let_go[1::2], out)   # bare
-        self.assertNotIn("`", "\n".join(out.splitlines()[-6:]), out)
-        for x in [y for y in out.splitlines() if y.strip()][-6:]:     # bare is for a command only: a sentence keeps its time
-            self.assertEqual(bool(re.match(r"\d{4}-\d\d-\d\dT", x)), not x.startswith("tardigrade "), out)
+        self.assertEqual([x for x in out.splitlines() if x == force], [force], out)     # bare: alone on its line
+        self.assertNotIn("`", "\n".join(out.splitlines()[-4:]), out)
+        for x in [y for y in out.splitlines() if y.strip()][-4:]:     # bare is for a command only: a sentence keeps its time
+            self.assertEqual(bool(re.match(r"\d{4}-\d\d-\d\dT", x)), x != force, out)
         self.assertEqual(jload(self.state("last-revive.json"))["exit_code"], 10)
         self.wait_launches(n + 1)
         rc, out = self.tg("revive")                              # again: the one that runs is left alone, the code stays
@@ -3148,13 +3150,17 @@ class Revive(Base):
         self.assertIn("revive: 0 started, 1 already running, 1 failed, 0 need you", out)
         rc, out = self.tg("revive", "--only", "Beta Lane")
         self.assertEqual(rc, 10, out)
-        self.assertEqual(last_lines(out, 4), let_go, out)
+        self.assertEqual(last_lines(out, 2), let_go, out)
         rc, out = self.tg("revive", "--only", "Alpha Lane")      # one that runs: back
         self.assertEqual(rc, 0, out)
         self.assertNotIn("exit code 10", out)
+        # the force step, as printed, through a shell in this test's made home: Beta goes to the down list
+        r = subprocess.run(["/bin/sh", "-c", force], capture_output=True, text=True, timeout=240, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual([x["name"] for x in self.table()["down"]], ["Beta Lane"], r.stdout)
         os.remove(os.path.join(self.home, "failsid"))
         n = len(self.launches())
-        rc, out = self.tg("revive")
+        rc, out = self.tg("revive", "--only", "Beta Lane")       # and by its name it comes back from there
         self.assertEqual(rc, 0, out)
         self.wait_launches(n + 1)
         self.assertNotIn("exit code 10", out)
@@ -3165,7 +3171,7 @@ class Revive(Base):
             f.write(b)
         rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_BOOT_ID="boot-t121", TARDIGRADE_FAKE_UPTIME_S=100)
         self.assertEqual(rc, 10, out)
-        self.assertEqual(last_lines(out, 5)[0], "  Beta Lane: gave up (its GAVE UP line above says why)", out)
+        self.assertEqual(last_lines(out, 3)[0], "  Beta Lane: gave up (its GAVE UP line above says why)", out)
         os.remove(os.path.join(self.home, "failsid"))
         # started and ended again: it came up, did not load, and was gone at the count
         self.reboot()
@@ -3174,7 +3180,7 @@ class Revive(Base):
         rc, out = self.tg("revive")
         self.assertEqual(rc, 10, out)
         self.assertIn("count: started=2 LOADED=1 UP-NOT-LOADED=0 DOWN=1", out)
-        self.assertEqual(last_lines(out, 6)[:2], [
+        self.assertEqual(last_lines(out, 4)[:2], [
             "revive: exit code 10: 1 of the sessions it set out to bring back is not running now:",
             "  Beta Lane: it started and ended again (its DOWN line above says why)"], out)
         os.remove(os.path.join(self.home, "endsid"))
