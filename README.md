@@ -57,8 +57,12 @@ Some versions of git print `warning: refs/tags/<the tag> ... is not a commit!` f
 
 Setup copies that one file to `~/.local/share/windstorm-tardigrade/`, installs a boot service and a 5-minute timer for
 your user (systemd on Linux, launchd on macOS), and writes down the sessions that are running now. It needs no
-administrator rights and it tells you who has to log in after a restart (see below). Setup is what refreshes that
-copy: run it again after you update the plugin, while your sessions are running or after `tardigrade revive`,
+administrator rights and it tells you who has to log in after a restart (see below). Nothing of Tardigrade's runs
+all the time: the timer starts a fresh run of the installed copy every five minutes, so a new version runs within five
+minutes of setup, and the boot service runs the copy that is there at boot. From 0.1.11 setup writes the copy and each
+service file whole or not at all (into a new file beside it, then renamed over the old one), and a write the system
+refuses ends with setup's own words and exit code 1, with what stood there before as it was. Setup is what refreshes
+that copy: run it again after you update the plugin, while your sessions are running or after `tardigrade revive`,
 never between a restart and their return. Until 0.1.11, setup typed in that gap with one session of yours
 already running lets the others go, and neither the boot run nor revive brings them back (seen once, 2026-11-26,
 on a stock Ubuntu 24.04 virtual machine with lingering off and stand-in sessions; not seen: setup typed there
@@ -764,7 +768,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 274 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 275 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

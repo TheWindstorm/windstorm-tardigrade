@@ -693,16 +693,39 @@ def drop_cfg_keys(keys):
         CFG[k] = ""
 
 
+def write_whole(path, data, mode):
+    """G3.25 (T72): write a file whole or not at all: into a new file in the same folder, renamed over the old one
+    only once it is written. A write the system refuses (no room, a size limit, a folder that cannot be written)
+    raises OSError; the old file is then as it was, and the new one is taken away."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".new"
+    data = data.encode("utf-8", "surrogateescape") if isinstance(data, str) else data
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        with os.fdopen(fd, "wb") as f:
+            os.fchmod(f.fileno(), mode)          # a .new left from before keeps its old mode otherwise
+            f.write(data[:len(data) // 2])
+            planted_refusal("write " + os.path.basename(path), path)    # tests only: refused part-way
+            f.write(data[len(data) // 2:])
+        os.replace(tmp, path)
+    except OSError as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        # a refused write names no file of its own; the file it was for is the one to name
+        raise OSError(e.errno, e.strerror, path) from e
+
+
 def write_private(path, text):
     """Write a file that this user only can read (0600), whole or not at all. The record holds start flags
     word for word, and a home folder or ~/.config is not always closed to other users (a Mac's is 755)."""
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = path + ".new"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)                  # a .new left from before keeps its old mode otherwise
-    with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    write_whole(path, text, 0o600)
+
+
+def write_table(t):
+    """G3.25 (T72): every record names the version of the program that wrote it ("version" is the table's format)"""
+    write_json(TABLE, dict(t, tardigrade=VERSION))
 
 
 def write_json(path, obj):
@@ -2158,7 +2181,7 @@ def record():
         if pr and not DRY:
             gone = {r["session_id"] for r in pr}
             now = int(time.time())
-            write_json(TABLE, dict(old, lanes=[r for r in old["lanes"] if r["session_id"] not in gone],
+            write_table(dict(old, lanes=[r for r in old["lanes"] if r["session_id"] not in gone],
                                    down=old["down"] + [dict(r, down_since=now, ended="print-run") for r in pr]))
         return 0
     now, keep = int(time.time()), int(CFG["down_keep_days"]) * 86400
@@ -2247,8 +2270,8 @@ def record():
     if os.path.exists(TABLE):
         shutil.copyfile(TABLE, TABLE + ".prev")
         os.chmod(TABLE + ".prev", 0o600)       # the record's copy holds start flags too (G2.42)
-    write_json(TABLE, {"version": 1, "recorded_at": now, "boot": boot_id(), "lanes": rows, "down": down})
-    log(f"record: {len(rows)} session(s), {len(down)} down -> {TABLE}")
+    write_table({"version": 1, "recorded_at": now, "boot": boot_id(), "lanes": rows, "down": down})
+    log(f"record: {len(rows)} session(s), {len(down)} down -> {TABLE} (tardigrade {VERSION})")
     write_tsv(rows)
     return 0
 
@@ -3765,7 +3788,7 @@ def _revive(boot):
                     t = read_table()
                     t["down"] = [x for x in t["down"] if x["session_id"] != r["session_id"]]
                     t["lanes"] = [x for x in t["lanes"] if x["session_id"] != r["session_id"]] + [row]
-                    write_json(TABLE, t)
+                    write_table(t)
                 log(f"revive --only: {nm} was on the down list" + (" (ended by its owner)" if r.get("ended") == "exit" else "")
                     + ("; a dry run leaves it there" if DRY else "; it is on the list a revive reads again"))
         if not rows:
@@ -5389,12 +5412,29 @@ def setup():
                   "are empty): " + ", ".join(new))
         return 0
     READS[0] = False        # from here setup writes: its two own folders first, closed to others (G3.30)
+    try:
+        return setup_writes(script, py, new, older, before, py_note)
+    except OSError as e:
+        # G3.25 (T72): a write the system refused ends in the tool's own words, never a traceback; every file setup
+        # writes is written whole or not at all, so what stood under that name is as it was
+        where = e.filename or "one of its files"
+        print(f"NOT set up: the system refused the write of {where} ({e.strerror or e}). Setup did not finish. "
+              + ("What stood there before is whole." if e.filename and os.path.lexists(e.filename) else
+                 "Nothing stood there before, and nothing half-written is there now.")
+              + " Run setup again once the system takes the write"
+              + (" (no space left: free space there first)." if e.errno in (errno.ENOSPC, errno.EDQUOT) else "."))
+        return 1
+
+
+def setup_writes(script, py, new, older, before, py_note):
+    """setup from its first write on (G3.25: a refused write raises OSError, to setup's own NOT line)"""
     keep_settings()
     private_dirs()
     os.makedirs(INSTALL_DIR, exist_ok=True)
     os.makedirs(STATE, exist_ok=True)
     if os.path.abspath(__file__) != script:
-        shutil.copyfile(os.path.abspath(__file__), script)
+        with open(os.path.abspath(__file__), "rb") as f:
+            write_whole(script, f.read(), 0o644)
     # the answer of the manager's reload after the unit files are written (Linux); said only where the read back
     # then finds a start line not held as written
     reload_rc = 0
@@ -5413,8 +5453,7 @@ def setup():
                 ("ai.thewindstorm.tardigrade-revive", "<key>RunAtLoad</key><true/>"),
                 ("ai.thewindstorm.tardigrade-record", "<key>StartInterval</key><integer>300</integer>")):
             p = os.path.join(la, label + ".plist")
-            with open(p, "w", encoding="utf-8", errors="surrogateescape") as f:
-                f.write(plist(label, py, script, extra))
+            write_whole(p, plist(label, py, script, extra), 0o644)
             wrote.append(p)
             # G5.27 (T107), family rule 30: the job from before is told off and READ gone before this one is loaded
             state, why, _ = job_off(label)
@@ -5452,8 +5491,7 @@ def setup():
         ud = os.path.join(HOME, ".config", "systemd", "user")
         os.makedirs(ud, exist_ok=True)
         for name, text in units(py, script).items():
-            with open(os.path.join(ud, name), "w", encoding="utf-8", errors="surrogateescape") as f:
-                f.write(text)
+            write_whole(os.path.join(ud, name), text, 0o644)
         env = user_env()
         reload_rc = run(["systemctl", "--user", "daemon-reload"], env=env)[0]
         run(["systemctl", "--user", "enable", "windstorm-tardigrade-revive.service"], env=env)

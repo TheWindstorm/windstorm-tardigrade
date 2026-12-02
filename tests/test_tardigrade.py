@@ -5385,6 +5385,86 @@ class Setup(Base):
         self.assertIn("OnUnitActiveSec=5min", out)
         self.assertIn(os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py"), out)
 
+    def test_G3_25_every_record_names_its_version_and_setup_writes_each_file_whole_or_not_at_all(self):
+        import resource
+        self.boot_answers("enabled", "active", copy=False)
+        self.bus_meant()
+        self.start_lane("alpha", "Alpha Lane")
+        version = re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1)
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        ud = os.path.join(self.home, ".config", "systemd", "user")
+        files = [copy] + [os.path.join(ud, n) for n in ("windstorm-tardigrade-revive.service",
+                                                        "windstorm-tardigrade-record.service",
+                                                        "windstorm-tardigrade-record.timer")]
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Windstorm Tardigrade is set up.", out)
+        # every record names the version that wrote it, as a key of its own and in the record run's line
+        self.assertEqual(self.table()["tardigrade"], version)
+        rc, out = self.tg("record", "--force")
+        self.assertIn(f"record: 1 session(s), 0 down -> {os.path.join(self.home, '.config', 'windstorm-tardigrade', 'lanes.json')}"
+                      f" (tardigrade {version})", out)
+        self.assertEqual(self.table()["tardigrade"], version)
+        # each file is renamed into place: a setup leaves a new file under the name, never the old one written over
+        inode = {f: os.stat(f).st_ino for f in files}
+        self.assertEqual(self.tg("setup")[0], 0)
+        self.assertEqual([f for f in files if os.stat(f).st_ino == inode[f]], [])
+
+        def mark_before():
+            held = {}
+            for f in files:
+                with open(f, "ab") as h:
+                    h.write(b"\n# as it stood before\n")
+                held[f] = fread(f)
+            return held
+
+        def leftovers():
+            return sorted(n for d in (os.path.dirname(copy), ud) for n in os.listdir(d) if n.endswith(".new"))
+        step = " Run setup again once the system takes the write (no space left: free space there first)."
+        # a write the system refuses part-way, for the copy and for each service file in turn
+        for f in files:
+            held = mark_before()
+            rc, out = self.tg("setup", TARDIGRADE_FAKE_REFUSE=f"write {os.path.basename(f)}:ENOSPC")
+            self.assertEqual(rc, 1, (f, out))
+            self.assertIn(f"NOT set up: the system refused the write of {f} (No space left on device). Setup did not "
+                          "finish. What stood there before is whole." + step, out)
+            self.assertNotIn("Traceback", out, f)
+            self.assertNotIn("is set up.", out, f)
+            self.assertEqual(fread(f), held[f], f)
+            self.assertEqual(leftovers(), [], f)
+        # where nothing stood before: nothing half-written stands there after
+        os.remove(files[3])
+        rc, out = self.tg("setup", TARDIGRADE_FAKE_REFUSE="write windstorm-tardigrade-record.timer:ENOSPC")
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"NOT set up: the system refused the write of {files[3]} (No space left on device). Setup did not "
+                      "finish. Nothing stood there before, and nothing half-written is there now." + step, out)
+        self.assertFalse(os.path.lexists(files[3]))
+        self.assertEqual(leftovers(), [])
+        # a real refusal, no stand-in: a file size limit below the copy's size, as seen on 2026-11-26
+        with open(copy, "ab") as h:
+            h.write(b"\n# as it stood before\n")
+        held = fread(copy)
+        limit = len(fread(SCRIPT).encode("utf-8")) // 2
+
+        def small():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+        r = subprocess.run([sys.executable, "-I", SCRIPT, "setup"], capture_output=True, text=True, env=self.env,
+                           timeout=240, preexec_fn=small)
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(f"NOT set up: the system refused the write of {copy} (File too large). Setup did not finish. "
+                      "What stood there before is whole. Run setup again once the system takes the write.", out)
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(fread(copy), held)
+        self.assertEqual(leftovers(), [])
+        # given room, setup writes each whole again
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(fread(copy), fread(SCRIPT))
+        # the README says that nothing runs all the time, and when a new version runs
+        self.assertIn("Nothing of Tardigrade's runs\nall the time: the timer starts a fresh run of the installed copy every "
+                      "five minutes", fread(os.path.join(ROOT, "README.md")))
+
     def test_G5_9_setup_keeps_sessions_that_are_down_on_the_record(self):
         # T35: on a real Linux machine whose sessions had vanished together, setup's first record was a forced
         # one and moved all of them to the down list, out of reach of a revive
@@ -8661,7 +8741,8 @@ end(0)
         self.assertEqual(ast.literal_eval(re.search(r"^BOOT_UNITS = (\(.*\))$", src, re.M).group(1))[0],
                          "windstorm-tardigrade-revive.service")
         now = [(f, w) for f, w, _ in lists if "--now" in w]
-        self.assertEqual(now, [("setup", ["systemctl", "--user", "enable", "--now", "windstorm-tardigrade-record.timer"])])
+        # setup_writes is setup from its first write on (G3.25: a refused write ends in setup's own words)
+        self.assertEqual(now, [("setup_writes", ["systemctl", "--user", "enable", "--now", "windstorm-tardigrade-record.timer"])])
         # no line the tool prints, and no text of ours, hands a person a stop, restart or kill of the boot service
         hands = re.compile(r"systemctl --user (stop|restart|try-restart|kill)\b[^\n]*revive")
         self.assertEqual(hands.findall(src), [])
