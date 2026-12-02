@@ -4267,6 +4267,8 @@ def _revive(boot):
     report["tabs"] = TAB_LOG
     not_back = not_back_now(report)
     report["exit_code"] = NOT_ALL_BACK if not_back else 0
+    report["mono_us"] = int(time.monotonic() * 1e6)     # G3.43 (T159): ordered against the manager's own stamps
+    report["whole_run"] = not want      # G3.43 (T159): only a whole revive takes a failed boot run out of the way
     write_json(os.path.join(STATE, "last-revive.json"), report)
     if want:
         say_tab(rows[0])
@@ -4769,7 +4771,9 @@ def census():
 
 def census_lines():
     d = census_data()
+    LAST_RUNS[0] = {}
     d["comes_back"] = comes_back()      # read here, not in census_data: the report does not say it, so asks nothing
+    d["last_runs"] = LAST_RUNS[0] or None   # G3.43 (T159): None where the census did not come as far as asking
     d["stored_programs"] = stored_programs()
     d["yours_on_the_services"] = list(YOURS)
     d["next_step_line"] = STEP_LINE[0]
@@ -5779,6 +5783,115 @@ def unit_read(unit, what, env):
     return "there", f"systemd says: {active}, {sub}", f
 
 
+def last_run(unit):
+    """G3.43 (T159): how a service of ours last ran, as the service manager holds it -> {"state": "failed" | "clean"
+    | "unread", ...}. "failed" is systemd's own word for the unit (ActiveState), with when it went failed (as systemd
+    prints it, and its monotonic stamp in usec, 0 where not given), its exit code and its result. A unit that never
+    ran, or whose last run ended clean, is "clean". A failed state lasts only for this manager's life: it is of this
+    start by construction. A non-zero exit or a field missing is no read, never "clean"."""
+    if MAC:
+        label = BOOT_JOBS[0] if unit == BOOT_UNITS[0] else BOOT_JOBS[1]
+        rc, out = run(["launchctl", "print", f"gui/{os.getuid()}/{label}"], timeout=10)
+        if rc != 0:
+            return {"state": "unread", "why": f"launchctl gave no answer about {label} (exit {rc})"}
+        m = re.search(r"^\s*last exit (?:code|status) = (-?\d+)\s*$", out, re.M)
+        if not m or m.group(1) == "0":
+            return {"state": "clean"}
+        return {"state": "failed", "when": "", "mono": 0, "code": m.group(1), "result": ""}
+    rc, out, err = run_err(["systemctl", "--user", "show", unit, "-p", "ActiveState", "-p", "Result", "-p",
+                            "ExecMainStatus", "-p", "StateChangeTimestamp", "-p", "StateChangeTimestampMonotonic"],
+                           timeout=10, env=user_env())
+    f = {k: v.strip() for k, v in (x.split("=", 1) for x in cut_lines(out) if "=" in x)}
+    if rc != 0:
+        said = next((x.strip()[:160] for x in cut_lines(err) if x.strip()), "")
+        return {"state": "unread",
+                "why": f"systemctl gave no answer (exit {rc}" + (f': "{said}"' if said else "") + ")"}
+    if not f.get("ActiveState") or not f.get("Result"):
+        return {"state": "unread", "why": "systemctl's answer had no ActiveState or no Result"}
+    if f["ActiveState"] != "failed":
+        return {"state": "clean"}
+    mono = f.get("StateChangeTimestampMonotonic", "")
+    return {"state": "failed", "when": shown_time(f.get("StateChangeTimestamp", "")),
+            "mono": int(mono) if mono.isdigit() else 0, "code": f.get("ExecMainStatus", ""), "result": f["Result"]}
+
+
+def shown_time(text):
+    """G3.43 (T159), by the maintainer's limit: systemd's own time string is a value the tool did not write. It is shown
+    only in a fixed form (letters, digits, spaces, colon, hyphen, plus; at most 40 characters); else no time at all.
+    No wall time is made from the monotonic stamp: after a suspend it would be false."""
+    return text if re.fullmatch(r"[A-Za-z0-9 :+-]{1,40}", text or "") else ""
+
+
+def boot_failure_answered(r, lr):
+    """G3.43 (T159): the way back to yes is the tool's own record, never the service manager: a revive of this boot
+    that ended with every session back (exit code 0), later than the failed run. Later is read on the monotonic clock,
+    the manager's and the run's own; where the failed run's stamp is not given (a Mac), a revive typed by hand counts.
+    A WHOLE revive only (no --only), by the maintainer's limit."""
+    if lr.get("boot") != boot_id() or lr.get("exit_code") != 0 or lr.get("whole_run") is not True:
+        return False        # an only-NAME run does not (a dry run writes no record of its own)
+    if r.get("mono"):
+        return int(lr.get("mono_us") or 0) > r["mono"]
+    return not lr.get("boot_run")
+
+
+def boot_failed_why(r, lr):
+    """G3.43 (T159), and T121's ruling (b): where the code is 10 and the run's own record says only that its count could
+    not read which sessions run, it says that, and names no session as not back from the code"""
+    code = r.get("code", "")
+    if code == str(NOT_ALL_BACK):
+        own = lr.get("boot") == boot_id() and lr.get("boot_run") and lr.get("exit_code") == NOT_ALL_BACK
+        only_count = own and lr.get("cannot_tell") and not (lr.get("failed") or lr.get("down_again")
+                                                             or lr.get("down_during"))
+        return (f"exit code {code}: its count could not tell which sessions run" if only_count else
+                f"exit code {code}: not every session was known to be back at its end")
+    if code and code != "0":
+        return f"exit code {code}"
+    return f"systemd's result: {r.get('result') or 'not given'}"
+
+
+LAST_RUNS = [{}]
+
+
+def last_runs_answer(copy_differs=False):
+    """G3.43 (T159): (answer, steps) from how the boot service and the record service last ran; ("", []) where
+    neither stands against yes. Nothing is asked of or changed in the service manager. Where the installed copy is not
+    the one setup wrote, the boot run's step is setup again, then revive."""
+    lr = read_json(os.path.join(STATE, "last-revive.json"), {})
+    if not isinstance(lr, dict):
+        lr = {}
+    boot, rec = last_run(BOOT_UNITS[0]), last_run("windstorm-tardigrade-record.service")
+    if boot["state"] == "failed" and boot_failure_answered(boot, lr):
+        boot = dict(boot, state="answered")
+    LAST_RUNS[0] = {"boot_service": boot, "record_service": rec}
+    said, steps, unread = [], [], []
+    for r, what in ((boot, "boot service"), (rec, "record service")):
+        if r["state"] == "unread":
+            unread.append(f"how the {what}'s last run ended ({r['why']})")
+    if boot["state"] == "failed":
+        at = f" at {boot['when']}" if boot.get("when") else ""
+        said.append(f"the boot service's last run failed{at} ({boot_failed_why(boot, lr)}), and no revive has ended "
+                    "with every session back since; " + ("run setup again, then revive (the commands are on lines of "
+                                                         "their own below)" if copy_differs else
+                                                         "run revive (the command is on a line of its own below)"))
+        steps += ([own_line("setup")] if copy_differs else []) + [own_line("revive")]
+    if rec["state"] == "failed":
+        at = f" at {rec['when']}" if rec.get("when") else ""
+        code = rec.get("code", "")
+        why = f"exit code {code}" if code and code != "0" else f"systemd's result: {rec.get('result') or 'not given'}"
+        said.append(f"the record has not been kept since the record service's last run failed{at} ({why}), and a "
+                    "session started since then is on no record; read that run's lines in the journal (the command is "
+                    "on a line of its own below)")
+        steps.append(JOURNAL_RECORD)
+    if said:
+        return "NOT WHOLE: " + "; ".join(said) + "".join(f"; {u} could not be read" for u in unread), steps
+    if unread:
+        return "could not be read: " + "; ".join(unread), []
+    return "", []
+
+
+JOURNAL_RECORD = "journalctl --user -u windstorm-tardigrade-record.service"
+
+
 def manager_runs():
     """Linux, past the user bus: does a systemd user manager of this account run? -> "yes" | "no" | "unread".
     pgrep's own answers: 0 with a process number, 1 for none; any other exit is no read."""
@@ -6097,6 +6210,8 @@ def files_as_written(py, script):
 
 
 COPY_UNREAD = "whether the installed copy "
+COPY_DIFFERS = "the installed copy "        # its line names the copy, then says it is not the one setup wrote
+COPY_DIFFERS_END = " is not the one setup wrote (its size or its sum is not what setup kept)"
 
 
 def copy_figures(script):
@@ -6140,8 +6255,7 @@ def boot_read():
     else:
         said, why = copy_as_written(script)
         if said == "differs":
-            missing.append(f"the installed copy {script} is not the one setup wrote (its size or its sum is not what "
-                           "setup kept)")
+            missing.append(f"{COPY_DIFFERS}{script}{COPY_DIFFERS_END}")
         elif said == "unread":
             unread.append(f"{COPY_UNREAD}{script} is the one setup wrote could not be read: {why}")
     if MAC:
@@ -6289,9 +6403,19 @@ def comes_back():
         if STEP_LINE[0]:        # a drop-in file of the person's own: setup cures nothing there
             return (word + "; ".join(missing) + ". Next: " + OWN_AFTER + " (the next line lists the service and "
                     "its drop-in files)")
+        # G3.43 (T159): where the copy is not the one setup wrote, T158's line first, then the failed runs
+        if any(m.startswith(COPY_DIFFERS) and m.endswith(COPY_DIFFERS_END) for m in missing):
+            said, steps = last_runs_answer(copy_differs=True)
+            if said.startswith("NOT WHOLE: "):
+                STEP_LINE[0] = "\n".join(steps)
+                return word + "; ".join(missing) + "; " + said[len("NOT WHOLE: "):]
         return word + "; ".join(missing) + " (run setup)"
     if unread:
         return "could not be read: " + "; ".join(unread) + ". Next: " + unread_step(unread)
+    said, steps = last_runs_answer()     # G3.43 (T159): after T158's reads (the copy, the files): those come first
+    if said:
+        STEP_LINE[0] = "\n".join(steps)
+        return said
     if MAC:
         return mac_story(*mac_facts())[0]
     return "yes, by itself" if linger_on() else "yes, after you log in (lingering is off)"

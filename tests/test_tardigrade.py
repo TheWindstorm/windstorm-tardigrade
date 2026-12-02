@@ -880,10 +880,12 @@ class Base(unittest.TestCase):
         if enabled is None and active is None:
             sc.append('  *show*) exit 1;;')
         else:       # the timer as planted; the two services not running
-            sc.append('  *show*record.timer*) echo LoadState=loaded; echo ActiveState=%s; echo SubState=%s; exit 0;;'
+            # G3.43 (T159): the census asks how each service last ran; systemd always answers Result for a unit
+            sc.append('  *show*record.timer*) echo LoadState=loaded; echo ActiveState=%s; echo SubState=%s; '
+                      'echo Result=success; exit 0;;'
                       % (("active", "waiting") if active == "active" else ("inactive", "dead")))
             sc.append('  *show*) echo LoadState=loaded; echo ActiveState=inactive; echo SubState=dead; '
-                      'echo KillMode=process; exit 0;;')
+                      'echo Result=success; echo KillMode=process; exit 0;;')
         for verb, word in (("is-enabled", enabled), ("is-active", active)):
             if word is None:
                 sc.append(f'  *{verb}*) exit 1;;')
@@ -5996,6 +5998,153 @@ class Setup(Base):
         self.assertEqual(rc, 0, out)
         self.assertIn("Windstorm Tardigrade is set up.", out)
 
+    def test_G3_43_the_census_reads_how_the_boot_and_record_services_last_ran(self):
+        """T159, seen 2026-11-26 on a virtual machine with the state folder's disk full: the boot run failed (the boot
+        service listed as failed), the record service failed at every run, and the census said yes with every session
+        down. The census now reads how each service last ran, as the service manager holds it."""
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.boot_answers("enabled", "active", copy=False)
+        self.bus_meant()
+        rc, out = self.tg("setup")
+        self.assertIn("is set up.", out)
+        # the stand-in manager answers each service's last run from a file in this home, else a clean one
+        sc = fread(os.path.join(self.bin, "systemctl")).split("\n")
+        at = sc.index('case "$*" in') + 1
+        for unit, f in (("revive.service", "bootrun"), ("record.service", "recrun")):
+            sc.insert(at, f'  *show*{unit}*"-p Result"*) if [ -f "$HOME/{f}" ]; then cat "$HOME/{f}"; else '
+                          'echo ActiveState=inactive; echo Result=success; fi; exit 0;;')
+        self.script("systemctl", "\n".join(sc))
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        revive = f"{shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} revive"
+        setup = f"{shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} setup"
+
+        def plant(name, **f):
+            with open(os.path.join(self.home, name), "w") as fh:
+                fh.write("".join(f"{k}={v}\n" for k, v in f.items()))
+
+        def failed(name, code, when="Tue 2026-12-01 21:00:00 EST", mono=None):
+            plant(name, ActiveState="failed", Result="exit-code", ExecMainStatus=code, StateChangeTimestamp=when,
+                  StateChangeTimestampMonotonic=int(time.monotonic() * 1e6) if mono is None else mono)
+
+        def census():
+            rc, out = self.tg("census", TARDIGRADE_FAKE_LINGER="yes")
+            lines = out.splitlines()
+            i = [n for n, x in enumerate(lines) if x.startswith("Comes back after a reboot:")]
+            self.assertEqual(len(i), 1, out)
+            steps = []
+            for x in lines[i[0] + 1:]:
+                if x.startswith((shlex.quote(sys.executable), "journalctl ")):
+                    steps.append(x)
+                else:
+                    break
+            return lines[i[0]].split("   Last record:")[0], steps
+
+        def take(step):                 # a step, as printed, through a shell in this test's made home
+            r = subprocess.run(["/bin/sh", "-c", step], capture_output=True, text=True, timeout=240, env=self.env)
+            return r.returncode, r.stdout + r.stderr
+
+        yes = ("Comes back after a reboot: yes, by itself", [])
+        boot_failed = ("Comes back after a reboot: NOT WHOLE: the boot service's last run failed at Tue 2026-12-01 "
+                       "21:00:00 EST (exit code 10: not every session was known to be back at its end), and no revive "
+                       "has ended with every session back since; run revive (the command is on a line of its own below)")
+        self.assertEqual(census(), yes)
+        # 1. the boot run failed, the copy as setup wrote it: not yes, the step is revive
+        self.reboot()
+        failed("bootrun", 10)
+        self.assertEqual(census(), (boot_failed, [revive]))
+        d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_LINGER="yes")[1])
+        self.assertEqual((d["last_runs"]["boot_service"]["state"], d["last_runs"]["record_service"]["state"]),
+                         ("failed", "clean"))
+        # the same with the copy cut: the copy's line first, the step setup again, then revive
+        with open(copy, "rb") as fh:
+            whole = fh.read()
+        with open(copy, "wb") as fh:
+            fh.write(whole[:len(whole) // 2])
+        said, steps = census()
+        self.assertEqual(said, f"Comes back after a reboot: NO: the installed copy {copy} is not the one setup wrote "
+                               "(its size or its sum is not what setup kept); the boot service's last run failed at Tue "
+                               "2026-12-01 21:00:00 EST (exit code 10: not every session was known to be back at its "
+                               "end), and no revive has ended with every session back since; run setup again, then "
+                               "revive (the commands are on lines of their own below)")
+        self.assertEqual(steps, [setup, revive])
+        # the steps as printed, the manager still answering the failed run: yes, by the tool's own record
+        n = len(self.launches())
+        for step in steps:
+            rc, out = take(step)
+            self.assertEqual(rc, 0, (step, out))
+        self.wait_launches(n + 2)
+        self.assertEqual(census(), yes)
+        # 2. a revive that brings back fewer than all, a revive of one by name, and a dry run: not yes
+        self.reboot()
+        failed("bootrun", 10)
+        with open(os.path.join(self.home, "failsid"), "w") as fh:
+            fh.write(b)
+        self.cfg({"retry_min": 0.05, "retry_gap_s": 0.5})
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 10, out)
+        self.assertEqual(census(), (boot_failed, [revive]))
+        os.remove(os.path.join(self.home, "failsid"))
+        rc, out = self.tg("revive", "--only", "Beta Lane")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(census(), (boot_failed, [revive]))             # an only-NAME run is not a whole revive
+        rc, out = self.tg("revive", "--dry-run")
+        self.assertEqual(census(), (boot_failed, [revive]))
+        rc, out = take(revive)                                          # a whole one: yes
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(census(), yes)
+        # a whole revive that ended with 0 BEFORE the failed run does not take it out of the way
+        failed("bootrun", 10, mono=int(time.monotonic() * 1e6) + 3600 * 10 ** 6)
+        self.assertEqual(census(), (boot_failed, [revive]))
+        # 3. the run's own record says only that its count could not tell: said so, no session named from the code
+        lr = jload(self.state("last-revive.json"))
+        jdump(dict(lr, boot_run=True, exit_code=10, cannot_tell="ps gave no answer", failed=[], down_again=[],
+                   down_during=[]), self.state("last-revive.json"))
+        self.assertEqual(census()[0], boot_failed.replace("not every session was known to be back at its end",
+                                                          "its count could not tell which sessions run"))
+        # another code; a time not of the fixed form is not shown; no answer about the last run
+        failed("bootrun", 1, when="Tue $(true) 21:00")
+        self.assertEqual(census()[0], "Comes back after a reboot: NOT WHOLE: the boot service's last run failed (exit "
+                                      "code 1), and no revive has ended with every session back since; run revive (the "
+                                      "command is on a line of its own below)")
+        plant("bootrun", ActiveState="failed")
+        self.assertEqual(census(), ("Comes back after a reboot: could not be read: how the boot service's last run "
+                                    "ended (systemctl's answer had no ActiveState or no Result)", []))
+        os.remove(os.path.join(self.home, "bootrun"))
+        self.assertEqual(census(), yes)
+        # 4. the record service: a skipped run is exit 0 (no line); a failed run; then a clean run after it
+        plant("recrun", ActiveState="inactive", Result="success", ExecMainStatus=0)
+        self.assertEqual(census(), yes)
+        failed("recrun", 1, when="Tue 2026-12-01 22:05:00 EST")
+        self.assertEqual(census(), ("Comes back after a reboot: NOT WHOLE: the record has not been kept since the record "
+                                    "service's last run failed at Tue 2026-12-01 22:05:00 EST (exit code 1), and a "
+                                    "session started since then is on no record; read that run's lines in the journal "
+                                    "(the command is on a line of its own below)",
+                                    ["journalctl --user -u windstorm-tardigrade-record.service"]))
+        plant("recrun", ActiveState="inactive", Result="success", ExecMainStatus=0)
+        self.assertEqual(census(), yes)
+        # 5. a Mac, read and not seen: the boot job's last exit status, in the form launchctl was recorded to print
+        tg = self.load_tool()
+        lines = fread(os.path.join(ROOT, "tests", "launchd-answers", "macos-27.2.1.txt")).split("\n")
+        block = "\n".join(lines[lines.index("print") + 1:lines.index("end-print")])
+        self.assertIn("\tlast exit code = 0\n", block)
+        answer = {}
+        tg.MAC, tg.run = True, lambda argv, timeout=30, env=None: answer["now"]
+        for said, want in (("last exit code = 0", "clean"), ("last exit code = (never exited)", "clean"),
+                           ("last exit code = 10", "failed")):
+            answer["now"] = (0, block.replace("last exit code = 0", said))
+            self.assertEqual(tg.last_run(tg.BOOT_UNITS[0])["state"], want, said)
+        self.assertEqual(tg.last_run(tg.BOOT_UNITS[0])["code"], "10")
+        answer["now"] = (5, "")
+        self.assertEqual(tg.last_run(tg.BOOT_UNITS[0])["state"], "unread")
+        r = {"state": "failed", "mono": 0}          # no stamp on a Mac: a whole revive typed by hand that ended with 0
+        whole = {"boot": tg.boot_id(), "exit_code": 0, "whole_run": True, "boot_run": False}
+        self.assertTrue(tg.boot_failure_answered(r, whole))
+        self.assertFalse(tg.boot_failure_answered(r, dict(whole, boot_run=True)))
+        self.assertFalse(tg.boot_failure_answered(r, dict(whole, whole_run=False)))
+        self.assertIn("From 0.1.11 it also reads how the boot service and the record service last ran",
+                      " ".join(fread(os.path.join(ROOT, "README.md")).split()))
+
     def test_G3_42_the_census_and_setup_say_yes_only_for_the_copy_setup_wrote(self):
         """T158, its copy half (the service files' half is not built yet): seen 2026-11-26, the installed copy cut short
         after a setup, and the census said yes. Setup now keeps the copy's size and sum; the census and setup read the
@@ -6699,6 +6848,7 @@ if verb == "show":      # one unit, then the fields asked for: answered as syste
         states[u] = flip[1:]
     st = states.get(u) or (["active", "waiting" if u.endswith(".timer") else "exited"] if on else ["inactive", "dead"])
     answer = {"LoadState": "loaded" if there else "not-found", "ActiveState": st[0], "SubState": st[1],
+              "Result": "exit-code" if st[0] == "failed" else "success",
               "KillMode": "process" if there and "revive" in u else "control-group"}
     for k, v in answer.items():
         if k in plant.get("fields", answer) and u not in plant.get("unreadable", []):
