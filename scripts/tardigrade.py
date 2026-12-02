@@ -1075,6 +1075,21 @@ def record_waits():
     return bool(CFG["auto_revive"]) and not in_boot_window() and not os.path.exists(marker())
 
 
+def stands_still(d):
+    """G3.41 (T150): where record_waits(), what the census header says: since when the record has stood still, why,
+    and the step that ends it, as the last word on a line of its own. None where the record job runs."""
+    if not record_waits():
+        return None
+    at = int(d.get("recorded_at") or 0)
+    since = (f"The record has stood still since {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))} "
+             f"({ago(time.time() - at)} ago)" if at else "Nothing has been recorded yet")
+    win = float(CFG["boot_window_min"])
+    return {"since": at or None, "step": "tardigrade revive",
+            "line": f"{since}: the record job is skipped until this boot's revive has run, and the boot run does "
+                    f"nothing any more (this machine has been up longer than the boot window, {win:g} min). "
+                    "A whole revive ends it:"}
+
+
 def record_file_whole():
     """T138: is the record file one the record job can go on from: not there (nothing recorded yet), or an object
     whose list of sessions is a list. A revive by hand writes no marker over anything else (what the tool does
@@ -4748,6 +4763,7 @@ def census_lines():
     d["stored_programs"] = stored_programs()
     d["yours_on_the_services"] = list(YOURS)
     d["next_step_line"] = STEP_LINE[0]
+    d["record_stands_still"] = stands_still(d)
     d["settings_said"] = settings_lines()
     folders = open_folder_lines()
     d["open_folders"] = folders[1:]
@@ -4783,6 +4799,9 @@ def census_lines():
     print(f"Comes back after a reboot: {d['comes_back']}   Last record: {rec}")
     if d["next_step_line"]:         # a step's command stands last on a line of its own
         print(d["next_step_line"])
+    if d["record_stands_still"]:    # G3.41 (T150): said whether or not a session runs that is not on the record
+        print(d["record_stands_still"]["line"])
+        print(d["record_stands_still"]["step"])
     for line in d["yours_on_the_services"]:
         print(line)
     for line in folders:

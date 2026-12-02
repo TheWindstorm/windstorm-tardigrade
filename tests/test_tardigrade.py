@@ -2889,6 +2889,40 @@ class Revive(Base):
         self.assertNotIn("skipped", out)
         self.assertIn(now[0], [r["session_id"] for r in self.table()["lanes"]])
 
+    def test_G3_41_the_census_header_says_the_record_stands_still_why_and_the_step(self):
+        """T150, seen 2026-11-26 on a virtual machine: with the record job skipped for a whole boot the census header
+        said nothing of it; only a row of a session not on the record named the step."""
+        a, b, new = self.standstill()
+        recorded = self.table()["recorded_at"]
+        line = (f"The record has stood still since {time.strftime('%Y-%m-%d %H:%M', time.localtime(recorded))} "
+                r"\(.+ ago\): the record job is skipped until this boot's revive has run, and the boot run does nothing "
+                r"any more \(this machine has been up longer than the boot window, 40 min\)\. A whole revive ends it:")
+        rc, out = self.tg("census", **new)                       # every session is on the record: none is left out
+        self.assertNotIn("not on the record", out)
+        lines = out.splitlines()
+        at = [i for i, x in enumerate(lines) if x.startswith("The record has stood still since ")]
+        self.assertEqual(len(at), 1, out)
+        self.assertRegex(lines[at[0]], "^" + line + "$")
+        self.assertEqual(lines[at[0] + 1], "tardigrade revive", out)
+        self.assertTrue(lines[at[0] - 1].startswith("Comes back after a reboot: "), out)       # in the header, under it
+        d = json.loads(self.tg("census", "--json", **new)[1])
+        self.assertEqual((d["record_stands_still"]["since"], d["record_stands_still"]["step"]),
+                         (recorded, "tardigrade revive"))
+        self.start_lane("gamma", "Gamma Lane")                   # one that is not on the record: said all the same
+        rc, out = self.tg("census", **new)
+        self.assertEqual(len([x for x in out.splitlines() if x.startswith("The record has stood still since ")]), 1, out)
+        self.assertIn("\ntardigrade revive\n", out)
+        n = len(self.launches())
+        rc, out = self.tg(*lines[at[0] + 1].split()[1:], **new)  # the step, as printed
+        self.wait_launches(n + 2)
+        self.assertTrue(os.path.exists(self.state("revived-boot-b")), out)
+        rc, out = self.tg("census", **new)
+        self.assertNotIn("stood still", out)
+        self.assertNotIn("\ntardigrade revive\n", out)
+        self.assertIsNone(json.loads(self.tg("census", "--json", **new)[1])["record_stands_still"])
+        rc, out = self.tg("record", **new)                       # and the record job goes on
+        self.assertNotIn("skipped", out)
+
     def test_G1_25_a_revive_by_hand_writes_no_marker_over_a_record_file_that_is_not_whole(self):
         a, b, new = self.standstill()
         n = len(self.launches())
