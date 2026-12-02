@@ -120,6 +120,13 @@ gets no message; the log and the census name it.
 After the starts, `revive` keeps looking for a few minutes and prints a count: LOADED, UP-NOT-LOADED and DOWN.
 Show that line. UP-NOT-LOADED means a question is open on that session's screen: the person opens its window.
 
+A revive ends with exit code 0 where every session it set out to bring back runs at its end (one with a question
+open on its screen runs), and with 10 where one did not: it was not started, it was given up, it started and ended
+again, or the count could not read which ones run. Show its last lines: they name each one, and the way to let go one
+that will not come back (`record --force`; run it only when the person says so). 1 means it did not run, and 2 a word
+it does not read. After a restart in which a session did not come back, the boot service is listed as failed until
+the account's service manager next starts: that is true, not a fault, and it is left as it is.
+
 Before a planned reboot, run `revive --dry-run --all` and show it: it lists the line that will start each
 recorded session, and starts nothing. A `VAR=value` word in the person's own start command is shown as
 `VAR=(set)`; a value given as a flag's word is shown as it is. Do not add `--start-file` unless the person asks
@@ -163,7 +170,8 @@ settings, a folder that stayed) unless the person asks for it in their own words
 
 Never run `systemctl --user stop`, `restart` or `kill` on `windstorm-tardigrade-revive.service`, before or after an
 uninstall, and never tidy it away: a stop can end the person's tmux server and every session in it. The only hand
-command for a boot service listed as failed is `systemctl --user reset-failed windstorm-tardigrade-revive.service`.
+command for a boot service listed as failed is `systemctl --user reset-failed windstorm-tardigrade-revive.service`,
+and not after a boot run that ended with 10: that failed state says a session did not come back.
 
 ## What it never does
 

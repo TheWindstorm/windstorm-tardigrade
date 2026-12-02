@@ -4246,11 +4246,50 @@ def _revive(boot):
         went_down()
     AFTER_COUNT[0] = None
     report["tabs"] = TAB_LOG
+    not_back = not_back_now(report)
+    report["exit_code"] = NOT_ALL_BACK if not_back else 0
     write_json(os.path.join(STATE, "last-revive.json"), report)
     if want:
         say_tab(rows[0])
+    say_not_back(report, not_back)
     on_done(report)
-    return 0
+    return report["exit_code"]
+
+
+NOT_ALL_BACK = 10      # G2.63 (T121): no other outcome of a revive ends with it; systemd 255 names no code from 8 to 63
+
+
+def not_back_now(report):
+    """G2.63 (T121): each session this run set out to bring back that is not running at its end, with a short why.
+    Empty where every one runs: a session with a question open on its screen runs, and so does one that needs you."""
+    gone = list(report.get("down_again", []))
+    out = [(nm, "gave up (its GAVE UP line above says why)") for nm in report.get("failed", [])]
+    out += [(nm, "it started and ended again (its DOWN line above says why)") for nm in gone]
+    out += [(d["name"], "it came up and went down while the restore still waited") for d in report.get("down_during", [])
+            if d["name"] not in gone]
+    if report.get("cannot_tell"):
+        out.append(("", report["cannot_tell"]))
+    return out
+
+
+def say_not_back(report, not_back):
+    """G2.63 (T121): the run's last lines, where it ends with NOT_ALL_BACK: each session not back, and the way to
+    let one go that will never start (its folder or its conversation gone)"""
+    if not not_back:
+        return
+    named = [(nm, why) for nm, why in not_back if nm]
+    if named:
+        log(f"revive: exit code {NOT_ALL_BACK}: {len(named)} of the sessions it set out to bring back "
+            f"{'is' if len(named) == 1 else 'are'} not running now:")
+        for nm, why in named:
+            log(f"  {nm}: {why}")
+    if report.get("cannot_tell"):
+        log(f"revive: exit code {NOT_ALL_BACK}: the count could not tell which of the started sessions run "
+            f"({report['cannot_tell']}); none is counted as back. Run tardigrade census in a minute.")
+    if named:
+        log("revive: a session that will not come back (its folder or its conversation is gone) is let go with "
+            "`tardigrade record --force`: it moves every session that is not running to the down list, and "
+            "`tardigrade revive --only NAME` brings one back from there.")
 
 
 def say_tab(r):

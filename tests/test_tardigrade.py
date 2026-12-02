@@ -3069,6 +3069,117 @@ class Revive(Base):
         body = src[src.index("def planted_refusal(point, path):"):src.index("CFG = {")]
         self.assertLess(body.index("if not TESTING:"), body.index('os.environ.get("TARDIGRADE_FAKE_REFUSE"'))
 
+    def test_G2_63_a_revive_in_which_a_session_did_not_come_back_ends_with_a_code_of_its_own(self):
+        """T121, seen 2026-11-25 on 0.1.10.2: "4 started, 0 already running, 3 failed" and exit code 0, typed and from
+        the boot service. Now 0 means every session it set out to bring back runs at its end; 10, a code no other
+        outcome of a revive uses, means one did not: not started, given up, or started and ended again."""
+        def last_lines(out, n):
+            return [re.sub(r"^\d{4}-\d\d-\d\dT\S+ ", "", x) for x in out.splitlines() if x.strip()][-n:]
+        let_go = ("revive: a session that will not come back (its folder or its conversation is gone) is let go with "
+                  "`tardigrade record --force`: it moves every session that is not running to the down list, and "
+                  "`tardigrade revive --only NAME` brings one back from there.")
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        self.cfg({"retry_min": 0.05, "retry_gap_s": 0.5, "watch_min": 0.05})
+        with open(os.path.join(self.home, "failsid"), "w") as f:
+            f.write(b)
+        rc, out = self.tg("revive", "--dry-run")                 # a dry run starts nothing: its code is as before
+        self.assertEqual(rc, 0, out)
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 10, out)
+        self.assertIn("Beta Lane: GAVE UP after", out)
+        self.assertIn("revive: 1 started, 0 already running, 1 failed, 0 need you", out)
+        self.assertEqual(last_lines(out, 3), [
+            "revive: exit code 10: 1 of the sessions it set out to bring back is not running now:",
+            "  Beta Lane: gave up (its GAVE UP line above says why)", let_go], out)
+        self.assertEqual(jload(self.state("last-revive.json"))["exit_code"], 10)
+        self.wait_launches(n + 1)
+        rc, out = self.tg("revive")                              # again: the one that runs is left alone, the code stays
+        self.assertEqual(rc, 10, out)
+        self.assertIn("revive: 0 started, 1 already running, 1 failed, 0 need you", out)
+        rc, out = self.tg("revive", "--only", "Beta Lane")
+        self.assertEqual(rc, 10, out)
+        self.assertEqual(last_lines(out, 1), [let_go], out)
+        rc, out = self.tg("revive", "--only", "Alpha Lane")      # one that runs: back
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("exit code 10", out)
+        os.remove(os.path.join(self.home, "failsid"))
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 0, out)
+        self.wait_launches(n + 1)
+        self.assertNotIn("exit code 10", out)
+        self.assertEqual(jload(self.state("last-revive.json"))["exit_code"], 0)
+        # the boot run ends with the same code (its service is then listed as failed: seen on a real machine)
+        self.reboot()
+        with open(os.path.join(self.home, "failsid"), "w") as f:
+            f.write(b)
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_BOOT_ID="boot-t121", TARDIGRADE_FAKE_UPTIME_S=100)
+        self.assertEqual(rc, 10, out)
+        self.assertEqual(last_lines(out, 2)[0], "  Beta Lane: gave up (its GAVE UP line above says why)", out)
+        os.remove(os.path.join(self.home, "failsid"))
+        # started and ended again: it came up, did not load, and was gone at the count
+        self.reboot()
+        with open(os.path.join(self.home, "endsid"), "w") as f:
+            f.write(b)
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 10, out)
+        self.assertIn("count: started=2 LOADED=1 UP-NOT-LOADED=0 DOWN=1", out)
+        self.assertEqual(last_lines(out, 3)[:2], [
+            "revive: exit code 10: 1 of the sessions it set out to bring back is not running now:",
+            "  Beta Lane: it started and ended again (its DOWN line above says why)"], out)
+        os.remove(os.path.join(self.home, "endsid"))
+        # the count could not read the process list: nothing is counted as back, so not 0
+        self.reboot()
+        self.ps_breaks()
+        self.cfg({"wake": "idle"})
+        with open(os.path.join(self.home, "trustprompt"), "w") as f:
+            f.write("1")                            # it stays at the question, so the run watches it a while
+        out_path = os.path.join(self.home, "revive-out.txt")
+        with open(out_path, "w") as f:
+            run = subprocess.Popen([sys.executable, "-I", SCRIPT, "revive"], env=self.env, stdout=f,
+                                   stderr=subprocess.STDOUT)
+        try:
+            end = time.time() + WAIT
+            while time.time() < end and "watching 2 session(s) until loaded" not in fread(out_path):
+                self.assertIsNone(run.poll(), fread(out_path))
+                time.sleep(0.1)
+            self.ps_fail()
+            rc = run.wait(timeout=WAIT)
+        finally:
+            if run.poll() is None:
+                run.kill()
+                run.wait(timeout=WAIT)
+            self.ps_fail(False)
+        out = fread(out_path)
+        self.assertIn("count: cannot tell which of the 2 started sessions are up", out)
+        self.assertEqual(rc, 10, out)
+        self.assertRegex(last_lines(out, 1)[0], r"^revive: exit code 10: the count could not tell which of the started "
+                                                r"sessions run \(.+\); none is counted as back\. Run tardigrade census in a minute\.$")
+        # a question open on its screen: it runs, so 0 (the count and the census name it)
+        self.reboot()
+        rc, out = self.tg("revive")
+        self.assertIn("count: started=2 LOADED=0 UP-NOT-LOADED=2 DOWN=0", out)
+        self.assertEqual(rc, 0, out)
+        os.remove(os.path.join(self.home, "trustprompt"))
+        # one that came back on another login "needs you": it runs, so 0
+        self.reboot()
+        self.start_lane("gamma", "Gamma Lane", extra_env={"CLAUDE_CODE_OAUTH_TOKEN": "test-only-not-a-token"})
+        self.tg("record", "--force")
+        self.reboot()
+        rc, out = self.tg("revive")
+        self.assertIn("revive: 0 started, 0 already running, 0 failed, 1 need you", out)     # alpha, beta: down list
+        self.assertIn("count: started=1 LOADED=1 UP-NOT-LOADED=0 DOWN=0", out)
+        self.assertEqual(rc, 0, out)
+        # the README and the skill name each code of a revive
+        for doc in (("README.md",), ("skills", "tardigrade", "SKILL.md")):
+            text = " ".join(fread(os.path.join(ROOT, *doc)).split())
+            self.assertIn("A revive ends with exit code 0 where every session it set out to bring back runs at its end "
+                          "(one with a question open on its screen runs), and with 10 where one did not", text, doc)
+
     def test_G2_10_only_brings_back_just_that_one(self):
         self.start_lane("alpha", "Alpha Lane")
         b = self.start_lane("beta", "Beta Lane")

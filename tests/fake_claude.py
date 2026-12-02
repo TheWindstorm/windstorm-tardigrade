@@ -7,7 +7,7 @@ Files in HOME change how it behaves: `slow` (seconds to "load"), `trustprompt` (
 question first), `usagebox` (never load: redraw an old conversation that quotes the folder question, with
 another dialog open under it, and write down every key received), `failonce` (end at once, one time),
 `status` (the status it reports, default idle), `noconv` (session ids it has "no conversation" for), `noconvslow` (the same, said only after 6 s),
-`failsid` (session ids whose start always fails), `limitnotice` (show the usage-limit notice under
+`failsid` (session ids whose start always fails), `endsid` (session ids that come up, never load, and end after 4 s), `limitnotice` (show the usage-limit notice under
 the empty box), `limitqueue` (a line typed in meets the weekly limit and is held for the reset), `oldlimit` (session ids whose
 redrawn history shows an old limit reply above a newer short turn), `tallstatus` (that many status-line
 lines drawn at the very foot, under the box and any notice), `psfailon` (session ids whose start, unless
@@ -75,6 +75,9 @@ if "--resume" in a and listed("noconvslow", sid):
     sys.exit(1)
 if listed("failsid", sid):
     sys.exit(1)                         # a session whose start keeps failing
+if listed("endsid", sid):
+    time.sleep(4)                       # T121: a session that comes up and ends again before it loads
+    sys.exit(1)
 if os.path.exists(os.path.join(home, "failonce")):
     os.remove(os.path.join(home, "failonce"))
     sys.exit(1)                         # a start that fails, as when the network is not up yet

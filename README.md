@@ -185,6 +185,19 @@ Type each option exactly as it stands here. From 0.1.11 a command given a word i
 (`revive --only` wants the name as its next word) does nothing: it names the word and the form it reads, and ends
 with exit code 2. Before 0.1.11 the tool passed over such a word and ran the command without it.
 
+A revive ends with exit code 0 where every session it set out to bring back runs at its end (one with a question
+open on its screen runs), and with 10 where one did not: it was not started, it was given up, it started and ended
+again, or the count could not read which ones run. Its last lines then name each one, and the way to let go one that
+will not come back. 1 means it did not run (tmux is not there, its lock folder holds what is not its own, the process
+list could not be read, or the session named with `--only` is not one it starts) and 2 a word it does not read. A dry
+run starts nothing and ends with 0, and so do a boot run that has nothing to do and a revive that finds another one
+running. Up to 0.1.10 a revive in which a session did not come back ended with 0. On Linux the boot service's run ends
+with the same code, so after a restart in which a session did not come back systemd lists that service as failed until
+this account's service manager next starts (the machine's next start; with lingering off also the next login after a
+last logout). That is true, not a fault: leave it as it is; the step is `tardigrade revive`, and the record timer does
+not depend on the boot service. On a Mac the boot job runs once at login and launchd does not start it again for that
+code (read in the job's file, not seen on a Mac).
+
 ### The census
 
 An example, with made-up names:
@@ -768,7 +781,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 275 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 276 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 
