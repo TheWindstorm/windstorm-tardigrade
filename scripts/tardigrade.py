@@ -3,6 +3,7 @@
 
   record              write down every live session (a timer runs this every 5 minutes)
   record --accept NAME   for one running session: its row takes the login it runs on now (your word for it)
+  let-go              where no session runs: move every recorded session to the down list (your word for it)
   revive [--boot]     start every recorded session that is not running (runs once after boot)
   revive --only NAME  bring back just that one
   revive --dry-run --all   show the start line of every recorded session, as if none ran
@@ -13,7 +14,7 @@
   report              the last restore's timeline, and what still needs a person
   open                open a terminal window for each hidden session
   setup / uninstall   install or remove the boot service and the record timer
-  --dry-run           with record, revive, open or setup: say what would happen, change nothing
+  --dry-run           with record, revive, let-go, open or setup: say what would happen, change nothing
 
 Rules it keeps:
   * A session comes back as itself: `claude --resume <its own id>` in its own folder, with its own
@@ -2129,7 +2130,10 @@ def record():
         if "--accept" in ARGS:
             log("record --accept: nothing was changed, because this pass was skipped (the line above says why). "
                 "Run it again after that.")
-        return 1 if "--accept" in ARGS else 0
+        if "--force" in ARGS:       # the force word asked for what was not done (as G1.21's exit 1 where none runs)
+            log("record --force: nothing was let go, because this pass was skipped (the line above says why). "
+                "Run it again after that.")
+        return 1 if "--accept" in ARGS or "--force" in ARGS else 0
     if why:
         log(f"record: {why}; recording without it, as before the lock (a write of the record made at the same "
             "moment may cross this one)")
@@ -2160,7 +2164,10 @@ def _record():
         if accept:
             log("record --accept: nothing was changed, because this pass was skipped (the line above says why). "
                 "Run it again after that.")
-        return 1 if accept else 0
+        if force:
+            log("record --force: nothing was let go, because this pass was skipped (the line above says why). "
+                "Run it again after that.")
+        return 1 if accept or force else 0
     if CFG_READ["held"]:
         log("record: skipped (what the settings file wants left alone could not be read; the record is kept as it was)")
         return skipped()
@@ -2284,13 +2291,23 @@ def _record():
         # A row for a print-mode run (one 0.1.8 wrote down) is not kept as a session even here (G2.47, T43).
         # A row in a folder left alone: its conversation is not read even for that (G1.15: seen with strace on a real machine).
         pr = [r for r in old["lanes"] if not in_skip_folder(r.get("cwd", "")) and print_run(r)]
-        log(f"record: 0 live sessions; kept the previous record ({len(old['lanes']) - len(pr)} sessions)"
+        kept = len(old["lanes"]) - len(pr)
+        log(f"record: 0 live sessions; kept the previous record ({kept} session{'' if kept == 1 else 's'})"
             + (f"; {len(pr)} print-mode run(s) moved to the down list: {', '.join(display(r) for r in pr)}" if pr else ""))
         if pr and not DRY:
             gone = {r["session_id"] for r in pr}
             now = int(time.time())
             write_table(dict(old, lanes=[r for r in old["lanes"] if r["session_id"] not in gone],
                                    down=old["down"] + [dict(r, down_since=now, ended="print-run") for r in pr]))
+        if force:
+            # G1.21 (T112): the guard stays (G1.4): a record that sees no running session never empties the record. The
+            # force word asked for what was not done, so it says so, why, and the step that does it, and ends with 1
+            log(f"record --force: no session is running, so none was let go: the record keeps its {kept} "
+                f"session{'' if kept == 1 else 's'} (a record that sees no running session keeps the record whole, so "
+                "that a revive after a restart still has them). Where none runs, every recorded session is let go with "
+                "the command on the next line.")
+            log(own_line("let-go"), bare=True)
+            return 1
         return 0
     now, keep = int(time.time()), int(CFG["down_keep_days"]) * 86400
     live_ids = {r["session_id"] for r in rows}
@@ -2344,7 +2361,8 @@ def _record():
             if not unread_progress:
                 log(f"record: {display(r)}: a revive was to start it and it has not been seen running since. It stays "
                     "on the list a revive reads: `tardigrade revive` tries it again; `tardigrade record --force` "
-                    "moves every session that is not running to the down list.")
+                    "moves every session that is not running to the down list while another session runs, as one does "
+                    "now; where none runs, `tardigrade let-go` moves every recorded session there.")
             r = dict(r, not_started_since=failed[sid][0], not_started_why=failed[sid][1])
         not_started.append(r)
     fresh = [r for r in gone if not r.get("lost_since") and not exits[r["session_id"]]]
@@ -2369,7 +2387,9 @@ def _record():
             down.append(d)
     if crash:
         log(f"record: {len(fresh)} of {len(old['lanes'])} recorded sessions vanished together (a crash?). They stay "
-            f"on the record for {CFG['lost_keep_h']} h: `revive` brings them back; `record --force` lets them go.")
+            f"on the record for {CFG['lost_keep_h']} h: `revive` brings them back. If you ended them yourself and want "
+            "none of them back: `record --force` lets them go while another session runs, as one does now; where none "
+            "runs, `let-go` does.")
     rows += lost + not_started
     if DRY:
         for r in rows:
@@ -3768,8 +3788,9 @@ def lock_refused(e, lock):
     return 1
 
 
-def take_lock(lock, owner):
-    """True where the lock is ours now; else the exit code, the reason said. A refused write raises OSError."""
+def take_lock(lock, owner, who="revive"):
+    """True where the lock is ours now; else the exit code, the reason said. A refused write raises OSError. For let-go
+    (G1.21): held by a live revive is 1, and a lock that is not ours is 3 (it could not be taken)."""
     planted_refusal("lock", STATE)
     os.makedirs(STATE, exist_ok=True)
     try:
@@ -3778,6 +3799,11 @@ def take_lock(lock, owner):
     except FileExistsError:
         theirs = lock_not_ours(lock)
         if theirs:     # G3.28: a folder by this name that holds anything but our owner file is not a lock of ours
+            if who == "let-go":
+                log(f"let-go: the revive's lock {lock} is there and holds what Tardigrade did not write ({theirs}); it "
+                    "is yours, so it is not taken or removed, and nothing was let go. Move it out of this folder, then "
+                    "run let-go again.")
+                return 3
             log(f"revive: {lock} is there and holds what Tardigrade did not write ({theirs}); it is yours, so it "
                 "is not taken or removed, and no session is started. Move it out of this folder, then revive again.")
             return 1
@@ -3792,9 +3818,13 @@ def take_lock(lock, owner):
             made = os.path.getmtime(lock)
             stale = made < time.time() - uptime_s() or time.time() - made >= 7200
         if not stale:
+            if who == "let-go":
+                log("let-go: a revive is starting sessions, so nothing was let go; run let-go again when it has ended "
+                    "(the census says when).")
+                return 1
             log("revive: another revive is running (lock); nothing done")
             return 0
-        log("revive: a lock was left by a revive that did not finish (a reboot or a power cut during it); taking over")
+        log(f"{who}: a lock was left by a revive that did not finish (a reboot or a power cut during it); taking over")
         free_lock(lock)
         planted_refusal("lock", lock)
         os.mkdir(lock)
@@ -4416,10 +4446,23 @@ def say_not_back(report, not_back):
         # quotes a backtick would run the force step, which lets go every session that is not running
         # the force step is the real line (own_line), as setup's steps are; the only-NAME step carries a value the
         # person gives, so it is plain words in the sentence, never a line with a placeholder to paste
+        # G1.21 (T112): the step is the one that works at the revive's end: the force word while a session runs,
+        # let-go where none runs, and neither as a line where whether one runs could not be read
+        mine, _, _ = live()
+        if any(not x.ok for x in PROCS_NOW + PANES_NOW):
+            log("revive: a session that will not come back (its folder or its conversation is gone) is let go with the "
+                "record command's force word while another session runs, or with the let-go command where none runs; "
+                "whether one runs now could not be read, so run tardigrade census first. revive --only with the "
+                "session's name then brings one back from there.")
+            return
+        runs = bool(sessions_running(mine))
         log("revive: a session that will not come back (its folder or its conversation is gone) is let go with the "
-            "record command's force word, which moves every session that is not running to the down list (the "
-            "command is on the next line); revive --only with the session's name then brings one back from there.")
-        log(own_line("record --force"), bare=True)
+            + ("record command's force word, which moves every session that is not running to the down list while "
+               "another session runs, as one does now" if runs else
+               "let-go command, which moves every recorded session to the down list where no session runs, as none "
+               "does now")
+            + " (the command is on the next line); revive --only with the session's name then brings one back from there.")
+        log(own_line("record --force" if runs else "let-go"), bare=True)
 
 
 def say_tab(r):
@@ -4752,6 +4795,7 @@ def census_data():
     shown = [r for r in mine if r["window"]]
     return {
         "at": int(time.time()), "uptime_s": int(uptime_s()), "running": len(mine), "with_window": len(shown),
+        "running_recorded": len(sessions_running(mine)),
         "hidden": len(hidden), "down": len(down), "other_users": others, "helpers": helpers,
         "left_alone": LEFT_ALONE[0],
         "waiting": len([r for r in mine if r["status"] in ("waiting", "trust?")]),
@@ -4852,7 +4896,8 @@ class OnceMended:
     def write(self, text):
         *lines, self.part = (self.part + text).split("\n")
         for line in lines:
-            hint = HINTS.search(line) and not line.startswith("Comes back after a reboot: ")     # it has its own words
+            hint = HINTS.search(line) and not line.startswith("Comes back after a reboot: ") \
+                and not line.startswith(own_line(""))       # a step's own line stays a command; the clause is above it
             self.out.write(line + (ONCE_MENDED if hint else "") + "\n")
         return len(text)
 
@@ -5038,16 +5083,25 @@ def census_lines():
         print(f"\nSTARTED NEW under a new id, in their own place (up, not down; {takes}): {len(d['replaced'])}")
         for x in d["replaced"]:
             print(f"  {x['name']:<34} was {x['was'][:8]}, now {x['now'][:8]}")
+    runs = bool(d.get("running_recorded"))     # G1.21 (T112): which step lets them go is the one true now
     if d["lost"]:
         print(f"\n{d['lost']} of the sessions under DOWN vanished together, which looks like a crash. They are still "
-              f"on the record: `tardigrade revive` brings them back. If you ended them yourself: record --force")
+              "on the record: `tardigrade revive` brings them back. If you ended them yourself and want none of them "
+              "back: " + ("a session runs now, so the record command's force word lets them go" if runs else
+                          "no session runs now, so it is the let-go command that lets them go")
+              + " (the command is on the next line):")
+        print(own_line("record --force" if runs else "let-go"))
     if d.get("down_list"):      # G2.55 (T104)
         print(f"\n{d['down_list']} of the sessions under DOWN are on the down list: a plain `tardigrade revive` does not "
               "start them. To bring one back: `tardigrade revive --only NAME` (its id where two carry one name).")
     if d.get("not_started"):
         print(f"\n{d['not_started']} of the sessions under DOWN: a revive was to start them and they were not seen "
               "running since. They stay on the list a revive reads: `tardigrade revive` tries them again. To let "
-              "them go: `tardigrade record --force` (it moves every session that is not running to the down list).")
+              "them go: " + ("a session runs now, so the record command's force word, which moves every session that "
+                             "is not running to the down list" if runs else
+                             "no session runs now, so the let-go command, which moves every recorded session to the "
+                             "down list") + " (the command is on the next line):")
+        print(own_line("record --force" if runs else "let-go"))
     if d["same_name"]:
         print("\nSAME NAME: more than one session carries it. A name is not enough to tell them apart; use the id.")
         for nm, ids in sorted(d["same_name"].items()):
@@ -7282,6 +7336,113 @@ def trust_cmd():
     return 0
 
 
+def sessions_running(mine):
+    """G1.21 (T112): of the running sessions, the ones a record writes down (one whose session file could not be read
+    counts: it runs). While one runs, record --force lets go every session that is not running; where none runs,
+    let-go lets every recorded session go."""
+    return [r for r in mine if r.get("unread") or not left_out_why(r)]
+
+
+def boot_run_to_come():
+    """this boot's revive can still come: revive at boot is on, the machine is inside the boot window, no marker yet"""
+    return bool(CFG["auto_revive"]) and in_boot_window() and not os.path.exists(marker())
+
+
+def let_go():
+    """G1.21 (T112): LETTING EVERY RECORDED SESSION GO WHILE NONE RUNS IS A WORD OF ITS OWN, never a flag of record, so
+    that an agent which adds or forgets an argument can never empty the record. Nothing of the tool's own calls it. It
+    takes the revive's lock (held by a live revive: 1; not taken for any other reason: 3), then the record lock
+    (G1.27), and reads whether a session runs: could not be read, nothing let go, 3; one runs, nothing let go and the
+    force word named, 1; none runs, every recorded session moved to the down list and named, 0. A dry run moves nothing,
+    takes no lock that is not there, and ends with the code the run would end with."""
+    if CFG_READ["held"]:
+        log("let-go: nothing was let go, because what the settings file wants left alone could not be read.")
+        return 1
+    if CFG_READ["state"] == "unread" and CFG_READ["copy"] != "read":
+        log("let-go: nothing was let go, because the settings file could not be read and no settings from before are "
+            "kept.")
+        return 1
+    lock = os.path.join(STATE, "lock")
+    owner = os.path.join(lock, "owner")
+    took = False
+    if DRY:
+        theirs = lock_not_ours(lock) if os.path.lexists(lock) else ""
+        if theirs:
+            log(f"let-go: the revive's lock {lock} is there and holds what Tardigrade did not write ({theirs}); it is "
+                "yours, so it is not taken or removed, and nothing was let go. Move it out of this folder, then run "
+                "let-go again.")
+            return 3
+        if run_going():
+            log("let-go: a revive is starting sessions, so nothing was let go; run let-go again when it has ended "
+                "(the census says when).")
+            return 1
+    else:
+        try:
+            took = take_lock(lock, owner, who="let-go")
+        except OSError as e:
+            if os.path.isdir(lock) and not lock_not_ours(lock):
+                free_lock(lock)
+            log(f"let-go: could not make the revive's lock in {STATE} ({e.strerror or e}), so nothing was let go. "
+                "Run let-go again once that folder can be written.")
+            return 3
+        if took is not True:
+            return took
+    try:
+        return _let_go()
+    finally:
+        if took is True:
+            free_lock(lock)
+
+
+def _let_go():
+    fd, why = (None, "") if DRY else record_lock()
+    if why == "held":
+        log(f"let-go: another write of the record held its lock for {RECORD_LOCK_WAIT_S} s, so nothing was let go. "
+            "Run let-go again.")
+        return 1
+    if why:
+        log(f"let-go: {why}, so nothing was let go.")
+        return 3
+    try:
+        mine, _, _ = live()
+        bad = [x.why for x in PROCS_NOW + PANES_NOW if not x.ok]
+        if bad:
+            log(f"let-go: nothing was let go: {'; '.join(bad)}. Whether a session runs is not known; run let-go again "
+                "once tardigrade census can read them.")
+            return 3
+        n = len(sessions_running(mine)) + len([u for u in UNREAD_NOW if u["row"] is None])
+        if n:
+            log(f"let-go: {n} session{' runs' if n == 1 else 's run'} now, so nothing was let go. While a session runs, "
+                "the record command's force word lets go every session that is not running (the command is on the "
+                "next line).")
+            log(own_line("record --force"), bare=True)
+            return 1
+        t = read_table()
+        planted_pause("letgo_read")
+        lanes = t["lanes"]
+        if not lanes:
+            log("let-go: no session is on the list a revive reads, so there is nothing to let go.")
+            return 0
+        now = int(time.time())
+        ids = {r["session_id"] for r in lanes}
+        for r in lanes:
+            log(f"let-go: {display(r)}: " + ("would be moved" if DRY else "moved") + " to the down list")
+        if not DRY:
+            gone = [dict({k: v for k, v in r.items() if k not in ("lost_since", "not_started_since", "not_started_why",
+                                                                  "unread_at")}, down_since=now, ended="let-go")
+                    for r in lanes]
+            write_table(dict(t, lanes=[], down=[d for d in t["down"] if d["session_id"] not in ids] + gone))
+        n = len(lanes)
+        log(f"let-go: {n} session{'' if n == 1 else 's'} "
+            + ("would be let go; a dry run moves nothing" if DRY else "let go")
+            + f". Each comes back by its name with revive --only and the name, for {CFG['down_keep_days']} days."
+            + ((" This boot's revive has not run yet, and the boot run " + ("would then start" if DRY else "will now start")
+                + " none of them.") if boot_run_to_come() else ""))
+        return 0
+    finally:
+        record_unlock(fd)
+
+
 # G2.72 (T156): THE WORDS EACH COMMAND READS, and nothing else. A word a command does not read (a mistyped
 # `--dry-run`, `--only=NAME`, `--help` after a command) or an option whose value is missing stops the command
 # before its first act: no folder, no log line, no start, exit 2, as an unknown command. Every word a released
@@ -7299,6 +7460,7 @@ WORDS = {
     "open": ("open [--dry-run]", {"--dry-run"}, (), ()),
     "setup": ("setup [--dry-run] [--print-units] [--downgrade]", {"--dry-run", "--print-units", "--downgrade"}, (), ()),
     "uninstall": ("uninstall [--dry-run]", {"--dry-run"}, (), ()),
+    "let-go": ("let-go [--dry-run]", {"--dry-run"}, (), ()),       # G1.21 (T112): no name, no other word
     "trust": ("trust, trust on, or trust off", set(), (), ("on", "off")),
     "wait": ("wait SESSION", set(), (), None),        # None: one word of any kind (the session's id)
 }
@@ -7342,13 +7504,16 @@ def words_refused(cmd, args):
         # a lone --all: the two ways, in plain words, in place of the form
         return (f"revive: {why}, so nothing was done. revive alone brings back every session that is down; "
                 "revive --dry-run --all lists every start line and starts nothing.")
+    if cmd == "let-go":     # G1.21: a name typed after it is not a way to let one session go
+        return (f"let-go: {why}, so nothing was done. let-go takes no name: it lets every recorded session go, and only "
+                f"where no session runs. let-go reads: {form}.")
     how = (" Type each option as a word of its own, exactly as written, with its value as the next word." if valued else
            " Type each option as a word of its own, exactly as written." if alone else "")
     return f"{cmd}: {why}, so nothing was done. {cmd} reads: {form}.{how}"
 
 
 COMMANDS = {"wait": wait_screen, "report": report_cmd, "trust": trust_cmd, "record": record, "revive": revive, "census": census, "status": census, "open": open_windows,
-            "setup": setup, "uninstall": uninstall}
+            "setup": setup, "uninstall": uninstall, "let-go": let_go}
 
 if __name__ == "__main__":
     # G2.57 (T114): THE TOOL NEVER ENDS ON A CHARACTER. A value it did not write (a folder's name, a session's name,

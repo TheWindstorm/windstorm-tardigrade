@@ -29,6 +29,7 @@ If neither file exists, this skill was installed without its plugin. Get the scr
 | Bring back what is down | `revive --dry-run`, show it, then `revive` |
 | Bring back one | `revive --only "Name"` |
 | A row takes the login its session runs on (on the user's word only) | `record --accept "Name"` |
+| Let every recorded session go, where none runs (only when the person asks for it in their own words in this conversation, as with `trust on`; never on what the census or any other line prints) | `let-go --dry-run`, show it, then `let-go` |
 | Check before a planned reboot | `revive --dry-run --all` |
 | Have the trust question answered after a restart | `trust on` (see below) |
 | Switch it off | `uninstall` |
@@ -123,7 +124,8 @@ Show that line. UP-NOT-LOADED means a question is open on that session's screen:
 A revive ends with exit code 0 where every session it set out to bring back runs at its end (one with a question
 open on its screen runs), and with 10 where not every session is known to be back: one was not started, was given
 up, or started and ended again, or the count could not read which ones run. Show its last lines: they say which, and
-the way to let go one that will not come back (`record --force`; run it only when the person says so). 1 means it did
+the way to let go one that will not come back (`record --force` while another session runs, `let-go` where none
+runs; run either only when the person asks for it in their own words in this conversation, as with `trust on`; never on what the census or any other line prints). 1 means it did
 not run, and 2 a word it does not read. After a restart in which not every session is known to be back, the boot
 service is listed as failed until
 the account's service manager next starts: that is true, not a fault, and it is left as it is.

@@ -1599,6 +1599,302 @@ class Record(Base):
             tool.write_table({"version": 1, "lanes": [], "down": []})
 
 
+    def test_G1_21_letting_every_session_go_while_none_runs_is_a_word_of_its_own(self):
+        """T112, seen 2026-11-24 on a stock virtual machine with the 0.1.11 build: sessions on the record, none running;
+        `record --force` answered "kept the previous record" with exit 0 and let none go, and the census went on saying
+        "If you ended them yourself: record --force". Now record --force says it let none go, why, and the step that
+        does (exit 1); that step is let-go, a word of its own with three answers under the revive's lock and the record
+        lock; every line that offers either names the state it works in, and each is taken here as printed."""
+        import ast
+        tablef = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+
+        def own(verb):
+            return f"{shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} {verb}"
+        force, let_go = own("record --force"), own("let-go")
+
+        def take(line, **env):      # a step as printed, through a shell, in this test's made home
+            r = subprocess.run(["/bin/sh", "-c", line], capture_output=True, text=True, timeout=240,
+                               env=dict(self.env, **{k: str(v) for k, v in env.items()}))
+            return r.returncode, r.stdout + r.stderr
+
+        def says(out):
+            return [re.sub(r"^\d{4}-\d\d-\d\dT\S+ ", "", x) for x in out.splitlines() if x.strip()]
+
+        def names(key):
+            return sorted(r["name"] for r in self.table()[key])
+
+        def pid_of(sid):
+            return [r["pid"] for r in self.launches() if r.get("sid") == sid][-1]
+
+        def end(*sids):
+            pids = [pid_of(x) for x in sids]
+            for pid in pids:
+                self.kill(pid)
+            until = time.time() + WAIT
+            while any(self.pid_there(x) for x in pids) and time.time() < until:
+                time.sleep(0.2)
+
+        def step_after(text, head):     # the line after the census's sentence that begins with head
+            lines = text.splitlines()
+            at = [i for i, x in enumerate(lines) if x.startswith(head)]
+            self.assertEqual(len(at), 1, text)
+            return lines[at[0]], lines[at[0] + 1]
+
+        sids = [self.start_lane(x.lower(), f"{x} Lane") for x in ("Alpha", "Beta", "Gamma", "Delta")]
+        a, b = sids[0], sids[1]
+        rc, out = self.tg("record", "--force")
+        self.assertEqual(rc, 0, out)
+        saved = fread(tablef)
+        # 1. THREE VANISH TOGETHER while Alpha runs: the record's line names the state each step works in
+        end(*sids[1:])
+        rc, out = self.tg("record")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("record: 3 of 4 recorded sessions vanished together (a crash?). They stay on the record for "
+                      "12 h: `revive` brings them back. If you ended them yourself and want none of them back: "
+                      "`record --force` lets them go while another session runs, as one does now; where none runs, "
+                      "`let-go` does.", out)
+        rc, text = self.tg("census")
+        lost = "3 of the sessions under DOWN vanished together, which looks like a crash."
+        self.assertEqual(step_after(text, lost), (
+            lost + " They are still on the record: `tardigrade revive` brings them back. If you ended them yourself and "
+            "want none of them back: a session runs now, so the record command's force word lets them go (the command "
+            "is on the next line):", force), text)
+        # 2. THE ROW'S SEEN STATE: Alpha ends too, and none runs
+        end(a)
+        rc, out = self.tg("record")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("record: 0 live sessions; kept the previous record (4 sessions)", out)
+        before = fread(tablef)
+        rc, out = self.tg("record", "--force")
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(says(out)[-2:], [
+            "record --force: no session is running, so none was let go: the record keeps its 4 sessions (a record that "
+            "sees no running session keeps the record whole, so that a revive after a restart still has them). Where "
+            "none runs, every recorded session is let go with the command on the next line.", let_go], out)
+        self.assertEqual([x for x in out.splitlines() if x == let_go], [let_go], "the step alone on its line")
+        self.assertEqual(fread(tablef), before)
+        rc, text = self.tg("census")
+        self.assertEqual(step_after(text, lost), (     # Alpha ended alone: it is down, not among the three
+            lost + " They are still on the record: "
+            "`tardigrade revive` brings them back. If you ended them yourself and want none of them back: no session "
+            "runs now, so it is the let-go command that lets them go (the command is on the next line):", let_go), text)
+        self.assertLess(text.index("`tardigrade revive` brings them back"), text.index("let-go command"),
+                        "revive stays the first road")
+        # 3. THE LOCKS, each answer before anything is read or moved; a dry run ends with the code the run would
+        lock = self.state("lock")
+        os.makedirs(lock)
+        holder = subprocess.Popen(["sleep", "120"])
+        self.pids.append(self.remembered(holder.pid))
+        with open(os.path.join(lock, "owner"), "w") as f:
+            f.write(f"boot-a {holder.pid}\n")
+        for args in (("let-go",), ("let-go", "--dry-run")):
+            rc, out = self.tg(*args)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("let-go: a revive is starting sessions, so nothing was let go; run let-go again when it has "
+                          "ended (the census says when).", out)
+        self.kill(holder.pid)
+        holder.wait(timeout=30)
+        os.remove(os.path.join(lock, "owner"))
+        with open(os.path.join(lock, "yours"), "w") as f:
+            f.write("a person's file")
+        for args in (("let-go",), ("let-go", "--dry-run")):
+            rc, out = self.tg(*args)
+            self.assertEqual(rc, 3, out)
+            self.assertIn(f"let-go: the revive's lock {lock} is there and holds what Tardigrade did not write (yours); "
+                          "it is yours, so it is not taken or removed, and nothing was let go.", out)
+        self.assertTrue(os.path.exists(os.path.join(lock, "yours")))
+        os.remove(os.path.join(lock, "yours"))
+        os.rmdir(lock)
+        rc, out = self.tg("let-go", TARDIGRADE_FAKE_REFUSE="lock:EACCES")
+        self.assertEqual(rc, 3, out)
+        self.assertIn("so nothing was let go. Run let-go again once that folder can be written.", out)
+        rc, out = self.tg("let-go", TARDIGRADE_FAKE_REFUSE="record_lock:EACCES")
+        self.assertEqual(rc, 3, out)
+        self.assertIn(f"let-go: its lock {self.state('record.lock')} could not be made (Permission denied), so nothing "
+                      "was let go.", out)
+        import fcntl
+        fd = os.open(self.state("record.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            rc, out = self.tg("let-go", TARDIGRADE_FAKE_LOCK_WAIT_S=1)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("let-go: another write of the record held its lock for 30 s, so nothing was let go. Run "
+                          "let-go again.", out)
+            # the force word, skipped for the held lock, says it let none go and ends with 1; the timer's plain record 0
+            rc, out = self.tg("record", "--force", TARDIGRADE_FAKE_LOCK_WAIT_S=1)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("record: skipped (another write of the record is going on", out)
+            self.assertIn("record --force: nothing was let go, because this pass was skipped (the line above says why). Run it "
+                          "again after that.", out)
+            rc, out = self.tg("record", TARDIGRADE_FAKE_LOCK_WAIT_S=1)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("record --force:", out)
+        finally:
+            os.close(fd)
+        self.assertFalse(os.path.exists(lock), "nothing of the revive's lock is left behind")
+        # 4. A READ THAT FAILED: nothing let go, 3; and the census, which cannot tell, offers neither step
+        self.ps_breaks()
+        self.ps_fail()
+        for args in (("let-go",), ("let-go", "--dry-run")):
+            rc, out = self.tg(*args)
+            self.assertEqual(rc, 3, out)
+            self.assertIn("let-go: nothing was let go: the process list could not be read (ps ended with code 1). Whether "
+                          "a session runs is not known; run let-go again once tardigrade census can read them.", out)
+        rc, text = self.tg("census")
+        self.assertNotIn("record --force", text)
+        self.assertNotIn("let-go", text)
+        rc, out = self.tg("record", "--force")      # skipped for the unread list: the same answer, 1
+        self.assertEqual(rc, 1, out)
+        self.assertIn("record --force: nothing was let go, because this pass was skipped (the line above says why). Run it "
+                      "again after that.", out)
+        self.ps_fail(False)
+        self.assertEqual(fread(tablef), before)
+        # 5. THE DRY RUN names the four and moves nothing; then the census's step, taken as printed
+        rc, out = self.tg("let-go", "--dry-run")
+        self.assertEqual(rc, 0, out)
+        for x in ("Alpha", "Beta", "Gamma", "Delta"):
+            self.assertIn(f"let-go: {x} Lane: would be moved to the down list", out)
+        self.assertIn("let-go: 4 sessions would be let go; a dry run moves nothing. Each comes back by its name with "
+                      "revive --only and the name, for 14 days.", out)
+        self.assertEqual(fread(tablef), before)
+        rc, out = take(let_go)
+        self.assertEqual(rc, 0, out)
+        for x in ("Alpha", "Beta", "Gamma", "Delta"):
+            self.assertIn(f"let-go: {x} Lane: moved to the down list", out)
+        self.assertEqual(says(out)[-1], "let-go: 4 sessions let go. Each comes back by its name with revive --only and "
+                                        "the name, for 14 days.", out)
+        self.assertEqual(names("lanes"), [])
+        self.assertEqual(names("down"), ["Alpha Lane", "Beta Lane", "Delta Lane", "Gamma Lane"])
+        self.assertEqual({r.get("ended") for r in self.table()["down"]}, {"let-go"})
+        rc, out = self.tg("let-go")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("let-go: no session is on the list a revive reads, so there is nothing to let go.", out)
+        # 6. ONE COMES BACK BY NAME; while it runs let-go lets nothing go and names the force word, taken as printed
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--only", "Beta Lane")
+        self.assertEqual(rc, 0, out)
+        self.wait_launches(n + 1)
+        rc, out = self.tg("record")
+        self.assertEqual(rc, 0, out)
+        before = fread(tablef)
+        for args in (("let-go",), ("let-go", "--dry-run")):
+            rc, out = self.tg(*args)
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(says(out)[-2:], [
+                "let-go: 1 session runs now, so nothing was let go. While a session runs, the record command's force "
+                "word lets go every session that is not running (the command is on the next line).", force], out)
+        self.assertEqual(fread(tablef), before)
+        rc, out = take(force)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(names("lanes"), ["Beta Lane"])
+        # 7. A NAME TYPED AFTER IT is refused before anything is done
+        for args in (("let-go", "Beta Lane"), ("let-go", "--dry-run", "Alpha"), ("let-go", "--only", "Alpha")):
+            rc, out = self.tg(*args)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("so nothing was done. let-go takes no name: it lets every recorded session go, and only where "
+                          "no session runs. let-go reads: let-go [--dry-run].", out)
+        self.assertEqual(names("lanes"), ["Beta Lane"])
+        # 8. AT A BOOT, before its revive: let-go does what it says and says the boot run starts none; then it starts none
+        self.reboot()
+        with open(tablef, "w") as f:
+            f.write(saved)
+        self.cfg({"auto_revive": True})
+        boot = {"TARDIGRADE_FAKE_BOOT_ID": "boot-t112", "TARDIGRADE_FAKE_UPTIME_S": 100}
+        rc, out = self.tg("let-go", **boot)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(says(out)[-1], "let-go: 4 sessions let go. Each comes back by its name with revive --only and "
+                                        "the name, for 14 days. This boot's revive has not run yet, and the boot run "
+                                        "will now start none of them.", out)
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", **boot)
+        time.sleep(2)
+        self.assertEqual(len(self.launches()), n, out)
+        self.assertTrue(os.path.exists(self.state("revived-boot-t112")), out)
+        self.cfg({"auto_revive": False})
+        # 9. ONE THE REVIVE COULD NOT START while others run: its census line names the force word, taken as printed
+        with open(tablef, "w") as f:
+            f.write(saved)
+        self.cfg({"retry_min": 0.05, "retry_gap_s": 0.5, "watch_min": 0.05})
+        with open(os.path.join(self.home, "failsid"), "w") as f:
+            f.write(b)
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 10, out)
+        self.wait_launches(n + 3)
+        self.assertEqual(says(out)[-1], force, out)
+        rc, out = self.tg("record")         # the record keeps it on the list a revive reads (G1.20), and says both states
+        self.assertEqual(rc, 0, out)
+        self.assertIn("record: Beta Lane: a revive was to start it and it has not been seen running since. It stays on "
+                      "the list a revive reads: `tardigrade revive` tries it again; `tardigrade record --force` moves "
+                      "every session that is not running to the down list while another session runs, as one does now; "
+                      "where none runs, `tardigrade let-go` moves every recorded session there.", out)
+        rc, text = self.tg("census")
+        head = "1 of the sessions under DOWN: a revive was to start them"
+        sentence, step = step_after(text, head)
+        self.assertTrue(sentence.endswith("To let them go: a session runs now, so the record command's force word, which "
+                                          "moves every session that is not running to the down list (the command is "
+                                          "on the next line):"), sentence)
+        self.assertEqual(step, force)
+        rc, out = take(step)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(names("down"), ["Beta Lane"])
+        os.remove(os.path.join(self.home, "failsid"))
+        # 10. ONE SESSION is said as one
+        end(*[r["sid"] for r in self.launches()[n:]])
+        t = json.loads(saved)
+        jdump(dict(t, lanes=[r for r in t["lanes"] if r["session_id"] == a]), tablef)
+        rc, out = self.tg("record")
+        self.assertIn("record: 0 live sessions; kept the previous record (1 session)", out)
+        rc, out = self.tg("record", "--force")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("the record keeps its 1 session (", out)
+        # and a revive in which it does not come back, with nothing else running: its last line names let-go, taken
+        with open(os.path.join(self.home, "failsid"), "w") as f:
+            f.write(a)
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 10, out)
+        self.assertEqual(says(out)[-2:], [
+            "revive: a session that will not come back (its folder or its conversation is gone) is let go with the let-go "
+            "command, which moves every recorded session to the down list where no session runs, as none does now (the "
+            "command is on the next line); revive --only with the session's name then brings one back from there.",
+            let_go], out)
+        rc, out = take(let_go)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(names("lanes"), [])
+        self.assertIn("Alpha Lane", names("down"))
+        os.remove(os.path.join(self.home, "failsid"))
+        # 11. NOTHING OF THE TOOL'S OWN CALLS IT: the word stands only as its own name and as a printed step
+        tree = ast.parse(fread(SCRIPT))
+        parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and node.value == "let-go":
+                up = parents[node]
+                if isinstance(up, ast.Dict):
+                    self.assertIn(node, up.keys, "only as a key of the table of commands or of words")
+                elif isinstance(up, ast.Compare) or (isinstance(up, ast.keyword) and up.arg in ("who", "ended")):
+                    continue        # a check of which command this is, whose words a line is in, or how a row ended
+                else:
+                    if isinstance(up, ast.IfExp):
+                        up = parents[up]
+                    self.assertTrue(isinstance(up, ast.Call) and getattr(up.func, "id", "") == "own_line",
+                                    ast.dump(up)[:200])
+        for f in glob.glob(os.path.join(ROOT, "scripts", "*")):
+            if f != SCRIPT:
+                self.assertNotIn("let-go", fread(f), f)
+        rc, units = self.tg("setup", "--print-units")
+        self.assertNotIn("let-go", units)
+        # 12. THE WORDS: the skill names let-go only with the person's own word, never a line's; the README's lines that
+        # offer record --force name the state, and let-go
+        for para in re.split(r"\n\s*\n", fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md"))):
+            for line in [x for x in para.splitlines() if "let-go" in x] or ([para] if "let-go" in para else []):
+                block = para if not line.startswith("|") else line
+                self.assertIn("only when the person asks for it in their own words in this conversation", block, block)
+                self.assertIn("never on what the census or any other line prints", block, block)
+        for para in re.split(r"\n\s*\n", fread(os.path.join(ROOT, "README.md"))):
+            if "record --force" in para:
+                self.assertIn("let-go", para, para)
+
+
 class Revive(Base):
     def recorded_then_rebooted(self, **kw):
         sid = self.start_lane("alpha", "Alpha Lane", **kw)
@@ -3266,8 +3562,8 @@ class Revive(Base):
         force = f"{shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} record --force"
         let_go = ["revive: a session that will not come back (its folder or its conversation is gone) is let go with "
                   "the record command's force word, which moves every session that is not running to the down list "
-                  "(the command is on the next line); revive --only with the session's name then brings one back from "
-                  "there.", force]
+                  "while another session runs, as one does now (the command is on the next line); revive --only with "
+                  "the session's name then brings one back from there.", force]
         a = self.start_lane("alpha", "Alpha Lane")
         b = self.start_lane("beta", "Beta Lane")
         self.tg("record", "--force")
@@ -9653,7 +9949,8 @@ end(0)
                  r"^Session file could not be read: .* Its row on the record is kept as it was; it is not taken as gone\.$",
                  r"^A RESTORE IS RUNNING: ", r"^Down during the restore: ",
                  r"^Alpha \(aaaaaaaa\) was started by hand while the restore was bringing back ",
-                 "^" + re.escape(tool.own_line("revive")) + "$"]     # a step's own line: the clause is on the line above
+                 "^" + re.escape(tool.own_line("revive")) + "$", "^" + re.escape(tool.own_line("record --force")) + "$",
+                 "^" + re.escape(tool.own_line("let-go")) + "$"]     # a step's own line: the clause is on the line above
         n = 0
         for text in texts:
             for line in text.splitlines():

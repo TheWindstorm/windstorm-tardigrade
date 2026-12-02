@@ -172,6 +172,7 @@ working with Claude Code 2.1.330; that is what was seen, not a lowest version.
 | `tardigrade open` | Opens a terminal window for each hidden session, with the terminal named in `TERMINAL` when that is set (it says so), else the first it finds. |
 | `tardigrade revive` | Brings back, now, every recorded session that is not running. `--dry-run` shows the list first. |
 | `tardigrade revive --only "Name"` | Brings back just that one. |
+| `tardigrade let-go` | Where no session runs: moves every recorded session to the down list and names each; `revive --only "Name"` brings one back from there. While a session runs it lets nothing go and names `record --force`, which does. `--dry-run` moves nothing. For when you ended them all yourself and want none of them back. |
 | `tardigrade record --accept "Name"` | For one running session: its row takes the login it runs on now. For when census says `Login differs` and the login it shows is the right one. |
 | `tardigrade revive --dry-run --all` | Before a planned reboot: shows the line that would start each recorded session, and starts nothing. A `VAR=value` word of your own start command is shown as `VAR=(set)`. |
 | `tardigrade trust on` | Opt-in: after a restart, answer Claude Code's "trust this folder?" for a session's own folder. `trust off` undoes it. Off unless you switch it on. |
@@ -265,7 +266,8 @@ a session back anyway: `revive --only <its id>`. One known edge: a session being
 very moment of a restart (ended with `/exit` and resumed on the other login seconds later) may stay down;
 `revive --only <its name>` brings it back.
 
-**A session on the down list** (it ended by itself, or you let it go with `record --force`) is not started by a
+**A session on the down list** (it ended by itself, or you let it go: with `record --force` while another session
+runs, or with `let-go` where none runs) is not started by a
 plain `tardigrade revive`; the census says so under its table. `tardigrade revive --only <its name>` finds it there,
 puts it back on the list a revive reads and starts it. For one you ended with `/exit` it asks for its id.
 
@@ -492,8 +494,9 @@ session's start (an `exit`, an `exec tmux`); the start files started another pro
 ended, or handed the pane to another shell (an `exec zsh`), or wait for an answer; or the command that starts
 Claude Code ended, with its exit code (127: not found on the `PATH` your start files leave), or has not started
 Claude Code yet. When revive gives up it touches nothing. The session stays on the list revive reads, also after
-the next record, until it runs again or you let it go with `tardigrade record --force` (which moves every session
-that is not running to the down list). The census reads the session's place again each time, so the step under
+the next record, until it runs again or you let it go: while another session runs, `tardigrade record --force`
+moves every session that is not running to the down list; where none runs, `tardigrade let-go` moves every recorded
+session there. The census reads the session's place again each time, so the step under
 its row is the one that is true at that moment.
 
 After the step, `tardigrade revive` starts the session in the same tmux session where that is the one Tardigrade
@@ -782,7 +785,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 280 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 281 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 
