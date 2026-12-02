@@ -1455,6 +1455,150 @@ class Record(Base):
         self.tmux(stray, "kill-server")
 
 
+    def test_G1_27_two_writes_of_the_record_never_cross(self):
+        """T168, from reading 2026-12-02: the record read the record, read the process list and tmux for some seconds,
+        then wrote it, with no lock; a revive by name that moved a row from the down list inside that window was written
+        over, and the session went back to the down list. Now every write of the record holds one lock (an flock) from
+        its read to its write: a second writer waits; held past the wait, the record skips and a revive by name moves
+        nothing; a lock that cannot be taken never stops the record (it records and says so); a holder that was killed
+        holds nothing."""
+        import fcntl
+        lockf = self.state("record.lock")
+
+        def pid_of(sid):
+            return [r["pid"] for r in self.launches() if r.get("sid") == sid][-1]
+
+        def end(sid):           # one session ends by itself: alone, it is not a crash, so the record moves it down
+            rc, out = self.tg("record")     # seen running first: a row a revive was starting stays until then (G1.20)
+            self.assertEqual(rc, 0, out)
+            pid = pid_of(sid)
+            self.kill(pid)
+            until = time.time() + WAIT
+            while self.pid_there(pid) and time.time() < until:
+                time.sleep(0.2)
+            rc, out = self.tg("record")
+            self.assertEqual(rc, 0, out)
+
+        def paused(point, *args, secs=4, **env):
+            """a run of the tool held at one planted point; returns it once it is there"""
+            flag = os.path.join(self.home, "paused-" + point)
+            if os.path.exists(flag):
+                os.remove(flag)
+            run = subprocess.Popen([sys.executable, "-I", SCRIPT, *args], stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True,
+                                   env=dict(self.env, TARDIGRADE_FAKE_PAUSE_AT=f"{point}:{secs}", **env))
+            until = time.time() + WAIT
+            while not os.path.exists(flag) and run.poll() is None and time.time() < until:
+                time.sleep(0.1)
+            self.assertTrue(os.path.exists(flag), f"the run never came to {point}: " + (run.communicate()[0]
+                                                                                         if run.poll() is not None else ""))
+            return run
+
+        def names(key):
+            return sorted(r["name"] for r in self.table()[key])
+
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        rc, out = self.tg("record", "--force")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(stat.S_IMODE(os.lstat(lockf).st_mode), 0o600, "the lock file is this user's only")
+        self.assertEqual(os.path.getsize(lockf), 0, "nothing is written into the lock file")
+        end(b)
+        self.assertEqual(names("down"), ["Beta Lane"])
+        # 1. THE RECORD FIRST: its read of the record, then a revive by name inside its window. Without the lock the
+        # record's write, made from its read, puts Beta back on the down list.
+        rec = paused("record_read", "record")
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--only", "Beta Lane")      # waits for the lock, then moves Beta and starts it
+        said = rec.communicate(timeout=120)[0]
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(rec.returncode, 0, said)
+        self.wait_launches(n + 1)
+        self.assertEqual(names("down"), [], out + said)
+        self.assertEqual(names("lanes"), ["Alpha Lane", "Beta Lane"], out + said)
+        # 2. THE REVIVE FIRST: its read, then inside its window a record that writes a new session down (Gamma). A plain
+        # record skips while a revive runs; the force word does not ask, so it is the one that crossed. Without the lock
+        # the revive's write, made from its read, takes Gamma off the record again.
+        end(b)
+        self.assertEqual(names("down"), ["Beta Lane"])
+        self.start_lane("gamma", "Gamma Lane")
+        rv = paused("only_read", "revive", "--only", "Beta Lane")
+        rc, out = self.tg("record", "--force")                  # waits for the lock, then reads what the revive wrote
+        said = rv.communicate(timeout=240)[0]
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(rv.returncode, 0, said)
+        self.assertNotIn("skipped", out)
+        self.assertIn("Gamma Lane", names("lanes"), out + said)
+        # 3. HELD PAST THE WAIT (the wait made short): the record skips, exit 0, the record as it was; a revive by name
+        # moves nothing and starts nothing, exit 1
+        end(b)
+        before = fread(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
+        fd = os.open(lockf, os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            rc, out = self.tg("record", TARDIGRADE_FAKE_LOCK_WAIT_S=1)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("record: skipped (another write of the record is going on; the record is kept as it was)", out)
+            n = len(self.launches())
+            rc, out = self.tg("revive", "--only", "Beta Lane", TARDIGRADE_FAKE_LOCK_WAIT_S=1)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("revive --only: Beta Lane was not moved back from the down list, because another write of the "
+                          "record held its lock for 30 s; nothing was started. Run it again.", out)
+            time.sleep(1)
+            self.assertEqual(len(self.launches()), n, "nothing was started")
+            self.assertEqual(fread(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")), before)
+        finally:
+            os.close(fd)
+        # 4. A HOLDER KILLED WHILE HOLDING holds nothing: the next record takes the lock at once
+        rec = paused("record_read", "record", secs=60)
+        self.kill(rec.pid, signal.SIGKILL)
+        rec.communicate(timeout=60)
+        rc, out = self.tg("record", TARDIGRADE_FAKE_LOCK_WAIT_S=1)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("skipped", out)
+        self.assertIn("record: 2 session(s), 1 down", out)
+        # 5. A LOCK THAT CANNOT BE TAKEN never stops the record: it records as before and says so; a revive by name
+        # goes on and says so
+        for point, code, why in (("record_lock", "EACCES", f"its lock {lockf} could not be made (Permission denied)"),
+                                 ("record_flock", "ENOLCK", f"the system refused its lock {lockf} (No locks available)")):
+            t0 = self.table()["recorded_at"]
+            time.sleep(1.1)
+            rc, out = self.tg("record", TARDIGRADE_FAKE_REFUSE=f"{point}:{code}")
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"record: {why}; recording without it, as before the lock (a write of the record made at the "
+                          "same moment may cross this one)", out)
+            self.assertIn("record: 2 session(s), 1 down", out)
+            self.assertGreater(self.table()["recorded_at"], t0, "it recorded")
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--only", "Beta Lane", TARDIGRADE_FAKE_REFUSE="record_flock:ENOLCK")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"revive --only: the system refused its lock {lockf} (No locks available); moving Beta Lane back "
+                      "without it, as before the lock", out)
+        self.wait_launches(n + 1)
+        self.assertEqual(names("down"), [])
+        # 6. the lock file is the tool's own: uninstall takes an empty one by that name, and nothing else
+        tool = self.load_tool()
+        self.assertTrue(tool.is_ours(lockf, "record lock"))
+        other = os.path.join(self.tmp, "record.lock")
+        with open(other, "w") as f:
+            f.write("a person's")
+        self.assertFalse(tool.is_ours(other, "record lock"))
+        self.assertIn('remove_ours(RECORD_LOCK, "record lock", kept, failed, gone)', fread(SCRIPT))
+        # 7. a writer to come that takes no lock fails the suite: in the tests a write of the record made without it
+        # raises (only the error branch, which says so, writes without it)
+        with self.assertRaisesRegex(AssertionError, "a write of the record without the record lock"):
+            tool.write_table({"version": 1, "lanes": [], "down": []})
+        fd, why = tool.record_lock()
+        try:
+            self.assertEqual(why, "")
+            tool.write_table(dict(self.table(), recorded_at=1))
+        finally:
+            tool.record_unlock(fd)
+        self.assertEqual(self.table()["recorded_at"], 1)
+        with self.assertRaises(AssertionError):
+            tool.write_table({"version": 1, "lanes": [], "down": []})
+
+
 class Revive(Base):
     def recorded_then_rebooted(self, **kw):
         sid = self.start_lane("alpha", "Alpha Lane", **kw)
@@ -11982,7 +12126,8 @@ class Invariants(unittest.TestCase):
         self.assertLessEqual(mods, {"errno", "glob", "grp", "hashlib", "pwd", "json", "os", "re", "shlex", "shutil", "stat", "subprocess", "sys", "time", "datetime",
                                     "signal", "termios", "select",    # the waiting screen (G4.4): standard, no network
                                     "ctypes",    # macOS only: a process's own argument list from the kernel (G2.39)
-                                    "zoneinfo"})  # the zone a limit reply names, to read when it resets (G2.48)
+                                    "zoneinfo",   # the zone a limit reply names, to read when it resets (G2.48)
+                                    "fcntl"})     # the record lock, an flock (G1.27): standard, no network
 
 
     def test_G5_15_every_environment_read_is_on_one_list(self):

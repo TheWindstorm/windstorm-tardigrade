@@ -58,6 +58,7 @@ if too_old(sys.version_info):
     sys.exit(2)
 
 import errno
+import fcntl
 import glob
 import hashlib
 import json
@@ -75,6 +76,7 @@ MAC = sys.platform == "darwin"
 CFG_DIR = os.path.join(HOME, ".config", "windstorm-tardigrade")
 STATE = os.path.join(HOME, ".local", "state", "windstorm-tardigrade")
 TABLE = os.path.join(CFG_DIR, "lanes.json")
+RECORD_LOCK = os.path.join(STATE, "record.lock")    # G1.27 (T168): held by every write of the record, read to write
 SKIP_PATH = os.path.join(STATE, "record-skipped.json")   # a record skipped on a failed read: since when, and why (T55)
 LOG = os.path.join(STATE, "tardigrade.log")
 INSTALL_DIR = os.path.join(HOME, ".local", "share", "windstorm-tardigrade")
@@ -125,6 +127,19 @@ def planted_refusal(point, path):
         if at == point and isinstance(getattr(errno, name, None), int):
             code = getattr(errno, name)
             raise OSError(code, os.strerror(code), path)
+
+
+def planted_pause(point):
+    """G1.27 (T168), tests only (both keys): TARDIGRADE_FAKE_PAUSE_AT="<point>:<seconds>" holds this run at that point
+    for that long, and first writes HOME/paused-<point> with its process number, so that a test can make a second
+    write inside the window. Outside the tests this does nothing."""
+    if not TESTING:
+        return
+    at, _, secs = os.environ.get("TARDIGRADE_FAKE_PAUSE_AT", "").partition(":") if TESTING else ("", "", "")
+    if at == point:
+        with open(os.path.join(HOME, "paused-" + point), "w") as f:
+            f.write(f"{os.getpid()}\n")
+        time.sleep(float(secs or 0))
 
 
 CFG = {
@@ -729,7 +744,55 @@ def write_private(path, text):
 
 def write_table(t):
     """G3.25 (T72): every record names the version of the program that wrote it ("version" is the table's format)"""
+    if TESTING and not WRITE_LET[0]:
+        raise AssertionError("G1.27 (T168): a write of the record without the record lock")
     write_json(TABLE, dict(t, tardigrade=VERSION))
+
+
+RECORD_LOCK_WAIT_S = 30
+# G1.27 (T168): a write of the record may be made now: the record lock is held, or it could not be taken for an error and
+# the writer goes on as before the lock, as it says. In the tests a write made otherwise raises, so a writer to come
+# that takes no lock fails the suite.
+WRITE_LET = [False]
+
+
+def record_lock():
+    """G1.27 (T168): ONE LOCK FOR EVERY WRITE OF THE RECORD, held from the writer's read of the record to its write, so
+    that two writes never cross (a record's write made from a read taken before another's write would undo it). It is
+    an flock on a file of the tool's own (0600, nothing written into it): the system frees it with its holder, so a
+    holder that was killed holds nothing. Where a revive's lock is held too, that one is taken first. -> (fd, "") taken;
+    (None, "held") another writer held it for the whole wait; (None, why) it could not be taken for an error."""
+    try:
+        planted_refusal("record_lock", RECORD_LOCK)
+        os.makedirs(STATE, exist_ok=True)
+        fd = os.open(RECORD_LOCK, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError as e:
+        return None, f"its lock {RECORD_LOCK} could not be made ({e.strerror or e})"
+    wait = RECORD_LOCK_WAIT_S
+    if TESTING and os.environ.get("TARDIGRADE_FAKE_LOCK_WAIT_S"):
+        wait = float(os.environ["TARDIGRADE_FAKE_LOCK_WAIT_S"])
+    end = time.monotonic() + wait
+    while True:
+        try:
+            planted_refusal("record_flock", RECORD_LOCK)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            WRITE_LET[0] = True
+            return fd, ""
+        except OSError as e:
+            if e.errno not in (errno.EWOULDBLOCK, errno.EAGAIN) or time.monotonic() >= end:
+                os.close(fd)
+                return (None, "held") if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN) else \
+                    (None, f"the system refused its lock {RECORD_LOCK} ({e.strerror or e})")
+            time.sleep(0.2)
+
+
+def record_unlock(fd):
+    WRITE_LET[0] = False
+    if fd is not None:
+        try:
+            os.close(fd)        # closing the last descriptor frees the flock
+        except OSError:
+            pass
 
 
 def write_json(path, obj):
@@ -1010,6 +1073,8 @@ def is_ours(path, kind):
             return st == "read" and set(c) == {"date", "settings", "lines"}
         if kind == "marker":
             return bool(re.fullmatch(r"revived-[A-Za-z0-9-]{1,64}", os.path.basename(path)))
+        if kind == "record lock":       # G1.27 (T168): nothing is ever written into it
+            return os.path.basename(path) == "record.lock" and os.path.getsize(path) == 0
         with open(path, "rb") as f:
             head = f.read(4096).decode("utf-8", "replace")
     except OSError:
@@ -2053,6 +2118,29 @@ def start_not_done(gone):
 
 
 def record():
+    """G1.27 (T168): the record's pass under the record lock (a dry run writes nothing and takes none). Held by another
+    for the whole wait: skipped, as the other skips. Not taken for an error: it records as before the lock, and says so:
+    a skip there would lose the record on every run on such a machine."""
+    if DRY:
+        return _record()
+    fd, why = record_lock()
+    if why == "held":
+        log("record: skipped (another write of the record is going on; the record is kept as it was)")
+        if "--accept" in ARGS:
+            log("record --accept: nothing was changed, because this pass was skipped (the line above says why). "
+                "Run it again after that.")
+        return 1 if "--accept" in ARGS else 0
+    if why:
+        log(f"record: {why}; recording without it, as before the lock (a write of the record made at the same "
+            "moment may cross this one)")
+        WRITE_LET[0] = True
+    try:
+        return _record()
+    finally:
+        record_unlock(fd)
+
+
+def _record():
     force = "--force" in ARGS
     # G2.51 (T57): `record --accept <session>` is a person's word for one session: its row takes the login it runs on
     accept = ""
@@ -2107,6 +2195,7 @@ def record():
     except OSError:
         pass
     old = read_table()
+    planted_pause("record_read")
     old_by = {r["session_id"]: r for r in old["lanes"]}
     if accept:
         me = [r for r in mine if r["session_id"] == accept]
@@ -3804,10 +3893,24 @@ def _revive(boot):
                 row["not_started_since"] = int(time.time())
                 rows = [row]
                 if not DRY:
-                    t = read_table()
-                    t["down"] = [x for x in t["down"] if x["session_id"] != r["session_id"]]
-                    t["lanes"] = [x for x in t["lanes"] if x["session_id"] != r["session_id"]] + [row]
-                    write_table(t)
+                    # G1.27 (T168): the revive's lock is held already; the record lock second, from read to write
+                    fd, why = record_lock()
+                    if why == "held":
+                        log(f"revive --only: {nm} was not moved back from the down list, because another write of "
+                            f"the record held its lock for {RECORD_LOCK_WAIT_S} s; nothing was started. Run it again.")
+                        return 1
+                    if why:
+                        log(f"revive --only: {why}; moving {nm} back without it, as before the lock (a write of the "
+                            "record made at the same moment may cross this one)")
+                        WRITE_LET[0] = True
+                    try:
+                        t = read_table()
+                        planted_pause("only_read")
+                        t["down"] = [x for x in t["down"] if x["session_id"] != r["session_id"]]
+                        t["lanes"] = [x for x in t["lanes"] if x["session_id"] != r["session_id"]] + [row]
+                        write_table(t)
+                    finally:
+                        record_unlock(fd)
                 log(f"revive --only: {nm} was on the down list" + (" (ended by its owner)" if r.get("ended") == "exit" else "")
                     + ("; a dry run leaves it there" if DRY else "; it is on the list a revive reads again"))
         if not rows:
@@ -7022,6 +7125,7 @@ def uninstall():
         marks = []
     for f in marks:
         remove_ours(os.path.join(launch_dir(), f), "mark", kept, failed, gone)
+    remove_ours(RECORD_LOCK, "record lock", kept, failed, gone)     # G1.27 (T168): removed by nothing else
     stayed, went = [], []      # (folder, why) for each of our folders that is still there; folders taken away
     for d in (cache, INSTALL_DIR):
         if os.path.islink(d) or not os.path.isdir(d):
