@@ -275,7 +275,10 @@ very moment of a restart (ended with `/exit` and resumed on the other login seco
 
 **A session on the down list** (it ended by itself, or you let it go: with `record --force` while another session
 runs, or with `let-go` where none runs) is not started by a
-plain `tardigrade revive`; the census says so under its table. `tardigrade revive --only <its name>` finds it there,
+plain `tardigrade revive`; the census says so under its table, and says when each was moved there (up to 0.1.10
+it said "last seen" there). From 0.1.11 a plain `tardigrade revive` also says how many sessions of the down list that
+are not running it did not look at, and names the step; it leaves out those you ended with `/exit` or let go with
+`let-go`. `tardigrade revive --only <its name>` finds it there,
 puts it back on the list a revive reads and starts it. For one you ended with `/exit` it asks for its id.
 
 About such a folder (T115): that was seen with stand-in sessions (none of three came back on 0.1.10.1, three
@@ -534,8 +537,9 @@ Setup tells you this for your machine. It never changes it for you.
   `tardigrade revive`. The sessions that came back by themselves still end soon after your last login on the
   machine ends (a closed ssh connection is one), unless something you started in a login is still running;
   your next login brings them back, as after a restart: a new start of your account's service manager is a new
-  start for Tardigrade too, and the wake-up note says that the machine did not restart. Where that start cannot
-  be read, the next login brings nothing back; run `tardigrade revive` first at that login, before you start
+  start for Tardigrade too, and the wake-up note says that the machine did not restart. Until that start's boot
+  run has run, the record job keeps the record as it was, also while a session you started first is running; where
+  that run failed, until you run `tardigrade revive`. Where that start cannot be read, the next login brings nothing back; run `tardigrade revive` first at that login, before you start
   another session: once one is running, Tardigrade can take the ended ones as closed by you within a few
   minutes, and revive then no longer brings them back (the census still lists them under DOWN with their
   folders). When sessions end this way, the system lists your account's service manager as failed until your
@@ -795,7 +799,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 284 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 285 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

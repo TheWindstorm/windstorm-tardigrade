@@ -1244,13 +1244,55 @@ def manager_unread_line(why):
 
 
 RECORD_WAITS = ", and the record waits for this boot's revive: run tardigrade revive"
+BOOT_SERVICE_READ = {}
+
+
+def boot_service_now():
+    """G1.26 (T152), part C: the boot service's state now, as this account's service manager holds it (so of this
+    life by construction) -> (ActiveState, enabled) or None where it could not be read. Linux only; read once a run."""
+    if MAC:
+        return None
+    if "v" not in BOOT_SERVICE_READ:
+        rc, out, _ = run_err(["systemctl", "--user", "show", BOOT_UNITS[0], "-p", "ActiveState", "-p", "UnitFileState"],
+                             timeout=10, env=user_env())
+        f = {k: v.strip() for k, v in (x.split("=", 1) for x in cut_lines(out) if "=" in x)}
+        BOOT_SERVICE_READ["v"] = None if rc != 0 or not f.get("ActiveState") or "UnitFileState" not in f else \
+            (f["ActiveState"], f["UnitFileState"] in ("enabled", "enabled-runtime"))
+    return BOOT_SERVICE_READ["v"]
+
+
+def life_wait():
+    """G1.26 (T152), part C (the addendum's rule): what this life's boot run is to the record job where no marker of
+    this life is there. "come": it can still come (the boot service reads activating, or inactive and enabled inside
+    this life's window); "failed": it failed (the service reads failed); "": neither, so the record job records. None
+    where this account's service manager's start or the boot service's state was not read: the rule before 0.1.11."""
+    if manager_start()[0] != "read":
+        return None
+    st = boot_service_now()
+    if st is None:
+        return None
+    active, enabled = st
+    if active == "activating" or (active == "inactive" and enabled and in_boot_window()):
+        return "come"
+    return "failed" if active == "failed" else ""
+
+
+def boot_run_can_come():
+    """G1.26 (T152): this life's boot run can still come, by life_wait(); inside the boot window where that was not
+    read (the rule before 0.1.11). The record job, the by-hand marker and let-go read this one answer."""
+    w = life_wait()
+    return in_boot_window() if w is None else w == "come"
 
 
 def record_waits():
     """T138: the record job is skipped until this boot's revive has run, and the boot run does nothing any more
     (auto revive on, no marker of this boot, the machine up for longer than the boot window). A whole revive by
-    hand ends it, and so does setup."""
-    return bool(CFG["auto_revive"]) and not in_boot_window() and not marker_here()
+    hand ends it, and so does setup. G1.26 (T152): where life_wait() was read, the record stands still only where
+    this life's boot run failed (where it can still come, it waits for that run)."""
+    if not CFG["auto_revive"] or marker_here():
+        return False
+    w = life_wait()
+    return w == "failed" if w is not None else not in_boot_window()
 
 
 def stands_still(d):
@@ -1262,6 +1304,10 @@ def stands_still(d):
     since = (f"The record has stood still since {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))} "
              f"({ago(time.time() - at)} ago)" if at else "Nothing has been recorded yet")
     win = float(CFG["boot_window_min"])
+    if life_wait() == "failed":          # G1.26 (T152)
+        return {"since": at or None, "step": own_line("revive"),
+                "line": f"{since}: the record job is skipped until a revive has been run, because this start's boot "
+                        "run failed. A whole revive ends it:"}
     return {"since": at or None, "step": own_line("revive"),     # the real line (T110): a step pasted runs
             "line": f"{since}: the record job is skipped until this boot's revive has run, and the boot run does "
                     "nothing any more (" + ("this account's service manager started longer ago than the boot window"
@@ -2295,10 +2341,20 @@ def _record():
             "is kept as it was)")
         return skipped()
     if not force:
-        if in_boot_window() and not marker_here():
+        # G1.26 (T152), part C: by this life's boot run where it was read; else the rule before 0.1.11
+        w = life_wait() if CFG["auto_revive"] and not marker_here() else None
+        if w == "come":
+            log("record: skipped (the boot run for this start of your background services has not run yet; the "
+                "record is kept as it was)")
+            return skipped()
+        if w == "failed":
+            log("record: skipped (this start's boot run failed; the record is kept as it was until tardigrade revive "
+                "has been run)")
+            return skipped()
+        if w is None and in_boot_window() and not marker_here():
             log("record: skipped (the machine just started and this boot's revive has not finished)")
             return skipped()
-        if CFG["auto_revive"] and not marker_here():
+        if w is None and CFG["auto_revive"] and not marker_here():
             log("record: skipped (this boot's revive has not run; the record is kept as it was)")
             return skipped()
     if not force and run_going() and not starts_finished():
@@ -4048,6 +4104,21 @@ def free_lock(lock):
         pass
 
 
+def down_not_looked_at(held):
+    """G1.26 (T152), line 6: the sessions of the down list that a whole revive does not look at, not running now: not
+    those their owner ended (/exit), a print-mode run, or those the person let go (let-go), and none in a folder left
+    alone"""
+    return [r for r in read_table()["down"] if r["session_id"] not in held and not in_skip_folder(r.get("cwd", ""))
+            and r.get("ended") not in ("exit", "print-run") and r.get("ended") != "let-go"
+            and not print_run(r)]
+
+
+def say_unlooked(rows):
+    if rows:
+        log(f"revive: {len(rows)} session(s) on the down list were not looked at (ended before the last record). "
+            "tardigrade revive --only NAME brings one back.")
+
+
 def _revive(boot):
     if boot:      # G3.29: the boot run says it too, in its log, until the person closes the folder
         for line in open_folder_lines():
@@ -4171,6 +4242,7 @@ def _revive(boot):
         time.sleep(gap)
         P = procs()
     held = running_sids(P)
+    unlooked = [] if boot or want else down_not_looked_at(held)       # G1.26 (T152), line 6
     # G1.17 (T54): a running Claude outside tmux whose session file could not be read, and that the record cannot
     # match to a row, may be any recorded session last seen outside tmux: none of those is started beside it.
     maybe = {r["session_id"] for r in cannot_tell_rows(unread_claudes(P), [r for r in rows if r["session_id"] not in held])}
@@ -4255,6 +4327,7 @@ def _revive(boot):
     if DRY:
         if hidden:
             log(NOT_SHOWN_BUT_FILE if "--start-file" in ARGS else NOT_SHOWN)
+        say_unlooked(unlooked)
         return 0
     try:        # start files of sessions that are no longer on the record
         on_record = {r["session_id"] + end for r in read_table()["lanes"] for end in (".sh", ".mark")}
@@ -4512,7 +4585,7 @@ def _revive(boot):
             # Not inside the window (the boot run is still to come, and a session that failed here keeps it); not with
             # --only (the sessions not asked for would leave the list a later revive reads); never over a record
             # file that is not whole (the next record would write over its older copy).
-            whole_by_hand = not boot and not DRY and "--only" not in ARGS and not in_boot_window()
+            whole_by_hand = not boot and not DRY and "--only" not in ARGS and not boot_run_can_come()     # G1.26
             if whole_by_hand and record_file_whole():
                 write_marker("by hand " + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
                 whole_by_hand = False
@@ -4522,6 +4595,7 @@ def _revive(boot):
             if whole_by_hand:
                 log(f"revive: the record file ({TABLE}) could not be read as a record, so this run is not counted as "
                     "this boot's revive: the record job stays skipped and that file is left as it is.")
+            say_unlooked(unlooked)
         # the sessions that are up are looked after in every pass, also while another start is being retried
         if inflight:
             settle()
@@ -5227,10 +5301,12 @@ def census_lines():
                     if why:
                         how_not = f"\n      A revive did not {kind}: {why}"
                 t = r.get("last_seen") or r.get("down_since") or 0
+                when = (f"moved to the down list {ago(now - r['down_since'])} ago" if r.get("down_since") else
+                        f"last seen {ago(now - t)} ago")       # G1.26 (T152), line 7: never "last seen" there
                 how = {"exit": "   ended by its owner (/exit)",
                        "shell": "   ended (its pane holds the shell it left)",
                        "print-run": "   a print-mode run (claude -p), never brought back"}.get(r.get("ended"), "")
-                print(f"  {display(r):<34} last seen {ago(now - t)} ago   {r.get('cwd', '')}{how}{how_not}")
+                print(f"  {display(r):<34} {when}   {r.get('cwd', '')}{how}{how_not}")
             else:
                 q = ago(now - r["updated_at"]) if r["updated_at"] else "?"
                 mark = "   STARTED BY HAND while its session was coming back" if r.get("by_hand") else ""
@@ -7533,8 +7609,9 @@ def sessions_running(mine):
 
 
 def boot_run_to_come():
-    """this boot's revive can still come: revive at boot is on, the machine is inside the boot window, no marker yet"""
-    return bool(CFG["auto_revive"]) and in_boot_window() and not marker_here()
+    """this boot's revive can still come: revive at boot is on, no marker yet, and (G1.26, T152) this life's boot run
+    can still come (inside the boot window where that was not read)"""
+    return bool(CFG["auto_revive"]) and not marker_here() and boot_run_can_come()
 
 
 def let_go():

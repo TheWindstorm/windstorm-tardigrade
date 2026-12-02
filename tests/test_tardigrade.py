@@ -4090,7 +4090,10 @@ class Revive(Base):
         self.assertEqual((row["name"], 600 <= row["down_since"] - row["last_seen"] < 660), ("Alpha Lane", True), out)
         line = [x for x in self.tg("census")[1].splitlines() if x.startswith("  Alpha Lane")]
         self.assertEqual(len(line), 1, line)
-        self.assertIn("last seen 10 min ago", line[0])
+        # G1.26 (T152), line 7: a row with the time it was moved to the down list says that time, in those words,
+        # and never "last seen" (not the last record's ten minutes either)
+        self.assertRegex(line[0], r"Alpha Lane +moved to the down list \d+ s ago ")
+        self.assertNotIn("last seen", line[0])
 
     def test_G2_36_an_exit_that_only_the_prompt_history_has_still_counts(self):
         # seen on real machines with Claude Code 2.1.330: /exit was typed, Claude ended, and its conversation has no
@@ -5990,6 +5993,123 @@ os.execv(TMUX, [TMUX] + a)
         self.assertIn("your next login brings them back, as after a restart: a new start of your account's service "
                       "manager is a new start for Tardigrade too, and the wake-up note says that the machine did not "
                       "restart.", flat("README.md"))
+
+
+    def test_G1_26_sessions_that_ended_with_the_service_manager_wait_for_this_starts_boot_run(self):
+        """T152, seen 2026-11-26 on a stock virtual machine with lingering off: the last logout ended the account's
+        service manager and the two sessions the boot run had brought back; at the next login one session of the
+        person's own ran, and the record job's next run moved the two to the down list. The typed revive then looked
+        at the record alone, said nothing of them, and the census said "last seen". Part C of the one design: the record
+        job waits for this start's boot run, read from the boot service as the service manager holds it."""
+        tick = os.sysconf("SC_CLK_TCK")
+        self.cfg({"auto_revive": True})
+        # a stand-in manager that answers the boot service's state from a file in this home, and nothing else
+        self.script("systemctl", '#!/bin/sh\necho "$@" >> "$HOME/systemctl.log"\n'
+                    'case "$*" in *"show windstorm-tardigrade-revive.service -p ActiveState -p UnitFileState"*)\n'
+                    '  [ -f "$HOME/bootsvc" ] && cat "$HOME/bootsvc" && exit 0;;\nesac\nexit 1\n')
+
+        def svc(active, enabled="enabled"):
+            f = os.path.join(self.home, "bootsvc")
+            if active is None:
+                if os.path.exists(f):
+                    os.remove(f)
+                return
+            with open(f, "w", encoding="utf-8") as g:
+                g.write(f"ActiveState={active}\nUnitFileState={enabled}\n")
+
+        def names():
+            t = self.table()
+            return sorted(r["name"] for r in t["lanes"]), sorted(r["name"] for r in t["down"])
+
+        come = ("record: skipped (the boot run for this start of your background services has not run yet; the record "
+                "is kept as it was)")
+        failed = ("record: skipped (this start's boot run failed; the record is kept as it was until tardigrade revive "
+                  "has been run)")
+        self.start_lane("alpha", "Alpha Lane")
+        self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        first = {"TARDIGRADE_FAKE_UPTIME_S": "100", "TARDIGRADE_FAKE_USER_UP_S": "60"}
+        svc("activating")
+        rc, out = self.tg("revive", "--boot", **first)
+        self.assertTrue(os.path.exists(self.state(f"revived-boot-a-{60 * tick}")), out)
+        # 1. THE LAST LOGOUT ended the manager and both sessions; at the next login a session of the person's own runs
+        self.reboot()
+        n = len(self.launches())
+        self.start_lane("gamma", "Gamma Lane")
+        second = {"TARDIGRADE_FAKE_UPTIME_S": "3100", "TARDIGRADE_FAKE_USER_UP_S": "3000"}
+        held = (["Alpha Lane", "Beta Lane"], [])
+        for state, said in (("inactive", come), ("activating", come), ("failed", failed)):
+            svc(state)
+            rc, out = self.tg("record", **second)
+            self.assertEqual(rc, 0, out)
+            self.assertIn(said, out)
+            self.assertEqual(names(), held, out)
+        rc, text = self.tg("census", **second)                    # failed: the record stands still, with the step
+        self.assertIn("the record job is skipped until a revive has been run, because this start's boot run failed. "
+                      "A whole revive ends it:", text)
+        # the life or the boot service not read: the rule before 0.1.11, unchanged
+        svc(None)
+        rc, out = self.tg("record", **second)
+        self.assertIn("record: skipped (the machine just started and this boot's revive has not finished)", out)
+        svc("inactive")
+        rc, out = self.tg("record", TARDIGRADE_FAKE_UPTIME_S="3100", TARDIGRADE_FAKE_USER_UP_S="unread:x")
+        self.assertIn("record: skipped (this boot's revive has not run; the record is kept as it was)", out)
+        self.assertEqual(names(), held)
+        # 2. A WHOLE REVIVE BY HAND, by the same read: where this start's boot run can still come it writes no marker
+        # (the wait stands); where that run failed, its marker ends the wait, inside the window too
+        rc, out = self.tg("revive", **second)
+        self.wait_launches(n + 3)
+        self.assertFalse(os.path.exists(self.state(f"revived-boot-a-{3000 * tick}")), out)
+        self.assertIn(come, self.tg("record", **second)[1])
+        svc("failed")
+        rc, out = self.tg("revive", **second)
+        self.assertTrue(os.path.exists(self.state(f"revived-boot-a-{3000 * tick}")), out)
+        rc, out = self.tg("record", **second)
+        self.assertNotIn("skipped", out)
+        self.assertEqual(names(), (["Alpha Lane", "Beta Lane", "Gamma Lane"], []), out)
+        # 3. ANOTHER START, nothing running: let-go says the boot run starts none of them only where it can still come
+        self.reboot()
+        third = {"TARDIGRADE_FAKE_UPTIME_S": "6100", "TARDIGRADE_FAKE_USER_UP_S": "6000"}
+        svc("failed")
+        rc, out = self.tg("let-go", "--dry-run", **third)
+        self.assertNotIn("has not run yet", out)
+        svc("inactive")
+        rc, out = self.tg("let-go", "--dry-run", **third)
+        self.assertIn("This boot's revive has not run yet, and the boot run would then start none of them.", out)
+        # neither can still come nor failed: the record job records (the old boot run's "already ran", the boot service
+        # switched off, the window over)
+        self.start_lane("delta", "Delta Lane")
+        for state, enabled, env in (("active", "enabled", third), ("inactive", "disabled", third),
+                                    ("inactive", "enabled", {"TARDIGRADE_FAKE_UPTIME_S": str(6000 + 41 * 60),
+                                                             "TARDIGRADE_FAKE_USER_UP_S": "6000"})):
+            svc(state, enabled)
+            rc, out = self.tg("record", **env)
+            self.assertNotIn("skipped", out, state + " " + enabled)
+        # 4. LINE 6: a typed revive names the down list it did not look at, with the step; not those ended by their
+        # owner or let go
+        rc, out = self.tg("record", "--force", **third)
+        self.assertEqual(names()[1], ["Alpha Lane", "Beta Lane", "Gamma Lane"], out)
+        tbl = self.table()
+        for r in tbl["down"]:
+            if r["name"] == "Beta Lane":
+                r["ended"] = "let-go"
+            if r["name"] == "Gamma Lane":
+                r.update(ended="exit", ended_at=int(time.time()))
+        jdump(tbl, os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
+        line6 = ("revive: 1 session(s) on the down list were not looked at (ended before the last record). "
+                 "tardigrade revive --only NAME brings one back.")
+        for args in (("revive", "--dry-run"), ("revive",)):
+            rc, out = self.tg(*args, **third)
+            self.assertIn(line6, out, args)
+        # --only looks at the one it names: it says nothing of the down list (Alpha Lane stands there, not running)
+        self.assertNotIn("on the down list were not looked at", self.tg("revive", "--only", "Delta Lane", **third)[1])
+        # 5. LINE 7: the census says when a row of the down list was moved there, never "last seen"
+        rc, text = self.tg("census", **third)
+        rows = [x for x in text.splitlines() if x.lstrip().startswith(("Beta Lane", "Gamma Lane"))]
+        self.assertEqual(len(rows), 2, text)
+        for x in rows:
+            self.assertRegex(x, r"^  \S+ Lane +moved to the down list \d+ (s|min|h|days) ago ", text)
+            self.assertNotIn("last seen", x)
 
 
 class Census(Base):

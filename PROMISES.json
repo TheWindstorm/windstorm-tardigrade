@@ -2183,7 +2183,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.11",
    "ship_in": "0.1.11",
-   "test": "",
+   "test": "test_G1_26_sessions_that_ended_with_the_service_manager_wait_for_this_starts_boot_run",
    "proven": "",
    "issue": 152,
    "moved_why": "",
