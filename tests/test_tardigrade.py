@@ -2605,12 +2605,13 @@ class Revive(Base):
 
         # 3. a person's word for that one session; a wrong name changes nothing
         was = self.table()["lanes"]
-        for wrong, said in (("No Such Lane", "no session on the record is named 'No Such Lane'"),
-                            (None, "give the name or the id of one session on the record")):
+        # (from 0.1.11, T156: --accept without its value is a word the command does not read, exit 2)
+        for wrong, code, said in (("No Such Lane", 1, "record --accept: no session on the record is named 'No Such "
+                                                      "Lane'. Nothing was changed."),
+                                  (None, 2, "record: --accept needs its value as the next word, so nothing was done.")):
             rc, out = self.tg("record", "--accept", *([wrong] if wrong else []))
-            self.assertEqual(rc, 1, out)
-            self.assertIn("record --accept: " + said, out)
-            self.assertIn("Nothing was changed.", out)
+            self.assertEqual(rc, code, out)
+            self.assertIn(said, out)
             self.assertEqual(self.table()["lanes"], was)
         rc, out = self.tg("record", "--accept", "Alpha Lane")
         self.assertEqual(rc, 0, out)
