@@ -3257,7 +3257,7 @@ class Revive(Base):
             ("revive", "--only", "--dry-run"): "--only needs its value as the next word",
             ("revive", "--dry-run", "--only"): "--only needs its value as the next word",
             ("revive", "--boot", "--dryrun"): "'--dryrun' is not a word revive reads",
-            ("revive", "--all"): "--all is read only with --dry-run",
+            ("revive", "--start-file"): "--start-file is read only with --dry-run",
             ("revive", "--help"): "'--help' is not a word revive reads",
             ("record", "--dryrun"): "'--dryrun' is not a word record reads",
             ("record", "--accept"): "--accept needs its value as the next word",
@@ -3275,6 +3275,14 @@ class Revive(Base):
             rc, out = self.tg(*form)
             self.assertEqual(rc, 2, (form, out))
             self.assertIn(f"{form[0]}: {why}, so nothing was done. {form[0]} reads: {reads[form[0]]}.", out, form)
+            self.assertEqual(listing(), before, f"`{' '.join(form)}` changed the home:\n{out}")
+            self.assertEqual(len(self.launches()), n, (form, out))
+        # a lone --all: the line says both ways, the one that brings sessions back and the one that only lists
+        for form in (("revive", "--all"), ("revive", "--boot", "--all"), ("revive", "--all", "--start-file")):
+            rc, out = self.tg(*form)
+            self.assertEqual((rc, out.strip()), (2, "revive: --all is read only with --dry-run, so nothing was done. "
+                             "revive alone brings back every session that is down; revive --dry-run --all lists every "
+                             "start line and starts nothing."), form)
             self.assertEqual(listing(), before, f"`{' '.join(form)}` changed the home:\n{out}")
             self.assertEqual(len(self.launches()), n, (form, out))
         with open(record, "rb") as f:

@@ -6904,6 +6904,10 @@ def words_refused(cmd, args):
             why = f"{lone[0]} is read only with --dry-run"
     if why is None:
         return None
+    if cmd == "revive" and why.startswith("--all "):
+        # a lone --all: the two ways, in plain words, in place of the form
+        return (f"revive: {why}, so nothing was done. revive alone brings back every session that is down; "
+                "revive --dry-run --all lists every start line and starts nothing.")
     how = (" Type each option as a word of its own, exactly as written, with its value as the next word." if valued else
            " Type each option as a word of its own, exactly as written." if alone else "")
     return f"{cmd}: {why}, so nothing was done. {cmd} reads: {form}.{how}"
