@@ -2225,7 +2225,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.11",
    "ship_in": "0.1.11",
-   "test": "",
+   "test": "test_G2_71_a_lock_left_by_a_revive_names_only_the_cause_it_can_tell_and_a_stopped_boot_run_says_so",
    "proven": "",
    "issue": 165,
    "moved_why": "",

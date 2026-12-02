@@ -67,6 +67,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import time
@@ -2120,10 +2121,19 @@ def run_going():
     """a revive is running now: its lock is held by a live process of this boot"""
     try:
         with open(os.path.join(STATE, "lock", "owner")) as f:
-            o_boot, o_pid = f.read().split()
+            o_boot, o_pid = owner_fields(f.read())[:2]
         return o_boot == boot_id() and alive(int(o_pid)) and int(o_pid) != os.getpid()
     except (OSError, ValueError):
         return False
+
+
+def owner_fields(text):
+    """G2.71 (T155): the lock's owner file, "<boot id> <pid> <life>" (0.1.11), or "<boot id> <pid>" (before it, where
+    the life is ""). Anything else raises ValueError."""
+    f = text.split()
+    if len(f) not in (2, 3) or not f[1].isdigit():
+        raise ValueError(text[:40])
+    return f[0], f[1], (f[2] if len(f) == 3 else "")
 
 
 def display(r):
@@ -3845,6 +3855,7 @@ class Watch:
                     why[display(r)] = self.held.get(r["session_id"], "not idle (a question on its screen?)")
                     if self.held.get(r["session_id"]) == HELD_ACCOUNT:
                         res["note_held_login_at_limit"].append(display(r))
+        planted_pause("before_count")        # G2.71 (T155), tests only
         log(f"count: started={len(started)} LOADED={len(res['loaded'])} UP-NOT-LOADED={len(res['not_loaded'])} "
             f"DOWN={len(res['down_again'])}")
         for nm in res["not_loaded"]:
@@ -3887,10 +3898,46 @@ def revive():
         return lock_refused(e, lock)
     if took is not True:
         return took
+    began = time.time()
+    if boot and not DRY:
+        signal.signal(signal.SIGTERM, boot_run_told_to_stop)        # G2.71 (T155)
     try:
-        return _revive(boot)
-    finally:
-        free_lock(lock)
+        try:
+            return _revive(boot)
+        finally:
+            free_lock(lock)
+    except BootRunStopped:
+        boot_run_stopped(began)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.raise_signal(signal.SIGTERM)     # this process only: it ends as the stop would have ended it
+        return 143
+
+
+class BootRunStopped(BaseException):
+    """G2.71 (T155): the service manager told the boot run to stop (TERM), as a last logout does where lingering is
+    off. A BaseException, so that no handler of the run's own takes it for a failure of one step."""
+
+
+def boot_run_told_to_stop(signum, frame):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)       # one stop is told once; the lock is freed on the way out
+    raise BootRunStopped()
+
+
+def boot_run_stopped(began):
+    """G2.71 (T155): a boot run that the service manager stopped leaves that in the log and in its own last report,
+    so that neither reads as if that run were whole. Its lock is freed already; its marker goes with its report, as
+    before, so it is there only where the run had written that report."""
+    lr = read_json(os.path.join(STATE, "last-revive.json"), {})
+    this_run = (isinstance(lr, dict) and lr.get("boot_run") and lr.get("boot") == boot_id()
+                and int(lr.get("at") or 0) >= int(began))
+    counted = bool(this_run and lr.get("counted_at"))
+    log("revive --boot: ended by the service manager " + ("after its count" if counted else "before its count"))
+    if this_run and not counted:
+        lr["stopped"] = "ended by the service manager before its count"
+        try:
+            write_json(os.path.join(STATE, "last-revive.json"), lr)
+        except OSError:
+            pass
 
 
 def lock_refused(e, lock):
@@ -3926,12 +3973,19 @@ def take_lock(lock, owner, who="revive"):
             log(f"revive: {lock} is there and holds what Tardigrade did not write ({theirs}); it is yours, so it "
                 "is not taken or removed, and no session is started. Move it out of this folder, then revive again.")
             return 1
-        # A revive that was cut off by a reboot or a power cut leaves its lock behind. The lock says which
-        # boot and which process took it: a lock from another boot, or from a process that is gone, is stale.
+        # A revive that was cut off leaves its lock behind. The lock says which boot, which process and (0.1.11)
+        # which life of this account's service manager took it: a lock from another boot, or from a process that is
+        # gone, is stale. G2.71 (T155): the takeover names only the cause it can tell (line 8).
+        cause = ""
         try:
             with open(owner) as f:
-                o_boot, o_pid = f.read().split()
+                o_boot, o_pid, o_life = owner_fields(f.read())
             stale = o_boot != boot_id() or not alive(int(o_pid))
+            if o_boot != boot_id():
+                cause = "the machine restarted during it"
+            elif o_life and o_life != o_boot and life() != boot_id():      # both lives read
+                cause = ("it was ended before it finished" if o_life == life() else
+                         "this account's background services stopped and started again during it")
         except (OSError, ValueError):
             # no owner written (a lock from version 0.1.6 or older): stale if it is older than this boot
             made = os.path.getmtime(lock)
@@ -3943,13 +3997,14 @@ def take_lock(lock, owner, who="revive"):
                 return 1
             log("revive: another revive is running (lock); nothing done")
             return 0
-        log(f"{who}: a lock was left by a revive that did not finish (a reboot or a power cut during it); taking over")
+        log(f"{who}: a lock was left by a revive that did not finish" + (f" ({cause})" if cause else "")
+            + "; taking over")
         free_lock(lock)
         planted_refusal("lock", lock)
         os.mkdir(lock)
     planted_refusal("lock_owner", owner)
     with open(owner, "w", encoding="utf-8", errors="backslashreplace") as f:
-        f.write(f"{boot_id()} {os.getpid()}\n")
+        f.write(f"{boot_id()} {os.getpid()} {life()}\n")       # G2.71 (T155): the life too
     return True
 
 
@@ -3974,8 +4029,9 @@ def lock_not_ours(lock):
             text = f.read()
     except (OSError, UnicodeDecodeError):
         return "owner cannot be read"
-    # ours says "<boot id> <pid>"; an empty one is ours too (a revive cut off between making it and writing it)
-    return "" if re.fullmatch(r"(\S+ \d+\n?)?", text) else "owner is not our owner file"
+    # ours says "<boot id> <pid> <life>" (before 0.1.11 "<boot id> <pid>"); an empty one is ours too (a revive cut off
+    # between making it and writing it)
+    return "" if re.fullmatch(r"(\S+ \d+( \S+)?\n?)?", text) else "owner is not our owner file"
 
 
 def free_lock(lock):
@@ -4506,6 +4562,7 @@ def _revive(boot):
         report.update(w.count(came))
         report["counted_at"] = int(time.time())
         write_json(os.path.join(STATE, "last-revive.json"), report)
+        planted_pause("after_count")        # G2.71 (T155), tests only
         went_down(at_count=True)
         AFTER_COUNT[0] = went_down          # looked at again while the run waits for Herdr
     prog.update(done=True, ended=int(time.time()))
@@ -5148,7 +5205,8 @@ def census_lines():
     if lr:
         print(f"Last revive: {time.strftime('%Y-%m-%d %H:%M', time.localtime(lr.get('at', 0)))}: "
               f"{len(lr.get('started', []))} started, {len(lr.get('failed', []))} failed, "
-              f"{len(lr.get('needs_you', []))} need you" + not_started_count(lr))
+              f"{len(lr.get('needs_you', []))} need you" + not_started_count(lr)
+              + (f"; {lr['stopped']}" if lr.get("stopped") else ""))      # G2.71 (T155)
 
     not_back = lr.get("failed_why") if isinstance(lr.get("failed_why"), dict) else {}
     not_started = lr.get("not_started") if isinstance(lr.get("not_started"), dict) else {}
@@ -5278,6 +5336,9 @@ def report_cmd():
     print(f"  last start            {at(rep.get('last_start'))}")
     if rep.get("nothing_started"):
         print(f"  counted               -   not counted: it started nothing. {rep['nothing_started']}")
+    elif rep.get("stopped"):        # G2.71 (T155): zeros here would read like a count
+        print(f"  counted               -   not counted: {rep['stopped']}; "
+              f"{len(rep.get('started', []))} started before that")
     elif rep.get("cannot_tell") and not rep.get("counted_at"):
         # T53: a run that gave up was not counted; zeros here would read like a count
         print(f"  counted               -   not counted: it started nothing, as it could not tell which sessions "

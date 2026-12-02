@@ -200,6 +200,13 @@ last logout). That is true, not a fault: leave it as it is; the step is `tardigr
 not depend on the boot service. On a Mac the boot job runs once at login and launchd does not start it again for that
 code (read in the job's file, not seen on a Mac).
 
+On Linux a boot run that this account's service manager stops (a last logout does that where lingering is off) frees
+its lock and ends by that stop, so systemd lists the boot service as failed, as before. Its last line in the log says
+it was ended by the service manager before its count (or after it); before it, `tardigrade report` and the census
+say so too, beside what it had started. A revive that finds the lock of one that did not finish takes it over and names a cause
+only where it can tell one: the machine restarted, this account's background services stopped and started again, or
+the run was ended before it finished. Up to 0.1.10 that line said "a reboot or a power cut" whatever the cause.
+
 ### The census
 
 An example, with made-up names:
@@ -788,7 +795,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 283 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 284 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

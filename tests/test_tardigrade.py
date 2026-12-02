@@ -3506,6 +3506,98 @@ class Revive(Base):
         rc, out = self.tg("revive", TARDIGRADE_FAKE_UPTIME_S=100)
         self.assertIn("another revive is running", out)
 
+    def test_G2_71_a_lock_left_by_a_revive_names_only_the_cause_it_can_tell_and_a_stopped_boot_run_says_so(self):
+        # T155: seen 2026-11-26, a last logout ended the boot run before its count; the next revive took its lock over
+        # with "(a reboot or a power cut during it)", a cause that was neither
+        tick = os.sysconf("SC_CLK_TCK")
+        self.recorded_then_rebooted()
+        lock, owner = self.state("lock"), self.state(os.path.join("lock", "owner"))
+        lead = "revive: a lock was left by a revive that did not finish"
+
+        def left(text, **env):
+            os.makedirs(lock, exist_ok=True)
+            with open(owner, "w", encoding="utf-8") as f:
+                f.write(text)
+            rc, out = self.tg("revive", **env)
+            self.assertNotIn("power cut", out)
+            self.assertFalse(os.path.exists(lock), out)
+            return out
+
+        # 1. LINE 8: the cause where it can be told, none where it cannot
+        for text, env, said in (
+                (f"boot-before {os.getpid()} boot-before-{60 * tick}\n", {}, " (the machine restarted during it)"),
+                (f"boot-before {os.getpid()}\n", {}, " (the machine restarted during it)"),
+                (f"boot-a 999999999 boot-a-{60 * tick}\n", {"TARDIGRADE_FAKE_USER_UP_S": "3000"},
+                 " (this account's background services stopped and started again during it)"),
+                (f"boot-a 999999999 boot-a-{3000 * tick}\n", {"TARDIGRADE_FAKE_USER_UP_S": "3000"},
+                 " (it was ended before it finished)"),
+                ("boot-a 999999999\n", {"TARDIGRADE_FAKE_USER_UP_S": "3000"}, ""),            # an older owner file
+                (f"boot-a 999999999 boot-a-{60 * tick}\n", {}, ""),                          # no manager now
+                (f"boot-a 999999999 boot-a-{60 * tick}\n", {"TARDIGRADE_FAKE_USER_UP_S": "unread:x"}, ""),
+                ("boot-a 999999999 boot-a\n", {"TARDIGRADE_FAKE_USER_UP_S": "3000"}, "")):     # not read then
+            self.assertIn(f"{lead}{said}; taking over", left(text, **env), text)
+        # a live process of this boot holds it, whatever life it names (as a live one did before the life was in it)
+        os.makedirs(lock)
+        with open(owner, "w", encoding="utf-8") as f:
+            f.write(f"boot-a {os.getpid()} boot-a-{60 * tick}\n")
+        rc, out = self.tg("revive", TARDIGRADE_FAKE_USER_UP_S="3000")
+        self.assertIn("another revive is running", out)
+        self.assertIn("a revive is starting sessions", self.tg("record")[1])        # the record job reads it as held
+        os.remove(owner)
+        os.rmdir(lock)
+
+        # 2. THE BOOT RUN TOLD TO STOP before its count: one line, its lock freed, its report says so, and it ends by
+        # the signal it was sent (the service manager reads the same as before)
+        def boot_run(point, boot):
+            self.reboot()
+            flag = os.path.join(self.home, "paused-" + point)
+            run = subprocess.Popen([sys.executable, "-I", SCRIPT, "revive", "--boot"], stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True,
+                                   env=dict(self.env, TARDIGRADE_FAKE_UPTIME_S="100", TARDIGRADE_FAKE_BOOT_ID=boot,
+                                            TARDIGRADE_FAKE_USER_UP_S="40", TARDIGRADE_FAKE_PAUSE_AT=f"{point}:60"))
+            held = self.remembered(run.pid)
+            self.pids.append(held)
+            until = time.time() + WAIT
+            while not os.path.exists(flag) and run.poll() is None and time.time() < until:
+                time.sleep(0.1)
+            self.assertTrue(os.path.exists(flag), run.communicate()[0] if run.poll() is not None else point)
+            with open(owner, encoding="utf-8") as f:
+                self.assertEqual(f.read(), f"{boot} {run.pid} {boot}-{40 * tick}\n")    # the life is in it
+            self.kill(*held)          # TERM, by its exact id
+            out = run.communicate(timeout=WAIT)[0]
+            self.assertEqual(run.returncode, -signal.SIGTERM, out)
+            self.assertFalse(os.path.exists(lock), out)
+            mine = fread(self.state("tardigrade.log")).split("boot run began")[-1]
+            return out, mine
+
+        out, mine = boot_run("before_count", "boot-c")
+        self.assertIn("revive --boot: ended by the service manager before its count", out)
+        self.assertNotIn("count: started=", mine)
+        self.assertTrue(mine.rstrip().endswith("revive --boot: ended by the service manager before its count"), mine)
+        lr = jload(self.state("last-revive.json"))
+        self.assertEqual((lr["boot"], lr["stopped"]), ("boot-c", "ended by the service manager before its count"))
+        self.assertTrue(os.path.exists(self.state(f"revived-boot-c-{40 * tick}")))     # with its report, as before
+        self.assertRegex(self.tg("census", TARDIGRADE_FAKE_BOOT_ID="boot-c")[1],
+                         r"Last revive: .*; ended by the service manager before its count\n")
+        rep = self.tg("report", TARDIGRADE_FAKE_BOOT_ID="boot-c")[1]
+        self.assertIn("not counted: ended by the service manager before its count; 1 started before that", rep)
+        rc, out = self.tg("revive", TARDIGRADE_FAKE_BOOT_ID="boot-c")
+        self.assertNotIn("lock", out)
+
+        # after its count: the count stands, and the line says after
+        out, mine = boot_run("after_count", "boot-d")
+        self.assertIn("count: started=1", mine)
+        self.assertTrue(mine.rstrip().endswith("revive --boot: ended by the service manager after its count"), mine)
+        lr = jload(self.state("last-revive.json"))
+        self.assertEqual((lr["boot"], "stopped" in lr), ("boot-d", False))
+        self.assertNotIn("not counted", self.tg("report", TARDIGRADE_FAKE_BOOT_ID="boot-d")[1])
+
+        # a revive typed by hand is not the boot run: TERM ends it as before, with no line of its own
+        src = fread(SCRIPT)
+        i = src.index("def revive():")
+        self.assertIn("if boot and not DRY:\n        signal.signal(signal.SIGTERM, boot_run_told_to_stop)",
+                      src[i:i + 2500])
+
     def test_G2_73_a_revive_whose_lock_the_system_refuses_ends_in_its_own_words(self):
         self.start_lane("alpha", "Alpha Lane")
         self.start_lane("beta", "Beta Lane")
@@ -12574,9 +12666,15 @@ class Invariants(unittest.TestCase):
         self.assertLess(ask.index('re.fullmatch(r"\\$[0-9]+", sid)'), ask.index("kill-session"))   # an id, never a name
         self.assertIn('"-s", ASKS_AS,', ask)
         self.assertIn('"sleep 30"', ask)
-        # SIGTERM appears only where the waiting screen says it ignores it
-        self.assertEqual([ln.strip() for ln in self.src.splitlines() if "SIGTERM" in ln],
-                         ["for sg in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGTSTP):"])
+        # SIGTERM appears only where the waiting screen says it ignores it, and (G2.71, T155) where the boot run takes
+        # the service manager's stop: its own handler, then that signal raised in this process alone
+        self.assertEqual([ln.split("#")[0].strip() for ln in self.src.splitlines() if "SIGTERM" in ln],
+                         ["for sg in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGTSTP):",
+                          "signal.signal(signal.SIGTERM, boot_run_told_to_stop)",
+                          "signal.signal(signal.SIGTERM, signal.SIG_DFL)",
+                          "signal.raise_signal(signal.SIGTERM)",
+                          "signal.signal(signal.SIGTERM, signal.SIG_IGN)"])
+        self.assertEqual(self.src.count("raise_signal("), 1)
         import re
         self.assertEqual(set(re.findall(r"os\.kill\(([^)]*)\)", self.src)), {"pid, 0"})   # only "is it alive?"
 
