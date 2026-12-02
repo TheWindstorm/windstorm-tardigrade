@@ -7563,7 +7563,12 @@ end(0)
         # the world first (it plants setup's own record of the two paths in the settings), then the hand-laid file
         self.boot_answers("enabled", "active", copy=False)
         d = json.loads(fread(p))
-        hand = dict(sorted(d.items(), reverse=True), auto_revive=True)
+        # G3.42 (T158): setup keeps the size and the sum of the copy it writes; a file that has them already is not
+        # written again for them
+        with open(SCRIPT, "rb") as f:
+            body = f.read()
+        figures = {"service_copy_size": len(body), "service_copy_sha256": hashlib.sha256(body).hexdigest()}
+        hand = dict(sorted(dict(d, **figures).items(), reverse=True), auto_revive=True)
 
         def lay(d):
             with open(p, "w") as f:
@@ -7583,6 +7588,11 @@ end(0)
         self.assertEqual(rc, 0, out)
         self.assertEqual(json.loads(fread(p)), hand)
         self.assertNotEqual(fread(p), laid)
+        # a file with no figures (a setup of an older version wrote it) gets them: two values change, every other stays
+        lay({k: v for k, v in hand.items() if k not in figures})
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(fread(p)), hand)
 
     def test_G3_30_a_command_that_only_reads_makes_no_folder_and_no_file(self):
         """T81: a census, a report, a dry run and a refused setup leave a home exactly as they found it: the whole
@@ -8073,7 +8083,7 @@ end(0)
             self.assertIn(x, out)
         # setup's own two keys (the paths it wrote into the service files, G5.31) go with those files (G3.31); every
         # other setting is as it was, and automatic revive is off
-        own = ("service_python", "service_script")
+        own = ("service_python", "service_script", "service_copy_size", "service_copy_sha256")   # the last two: G3.42
         self.assertTrue(all(settings.get(k) for k in own), settings)
         self.assertEqual(jload(cfgf), {k: v for k, v in dict(settings, auto_revive=False).items() if k not in own})
         rc, out = self.tg("census")
