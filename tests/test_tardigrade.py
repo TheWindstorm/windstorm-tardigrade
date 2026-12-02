@@ -5996,6 +5996,85 @@ class Setup(Base):
         self.assertEqual(rc, 0, out)
         self.assertIn("Windstorm Tardigrade is set up.", out)
 
+    def test_G3_42_the_census_and_setup_say_yes_only_for_the_copy_setup_wrote(self):
+        """T158, its copy half (the service files' half is not built yet): seen 2026-11-26, the installed copy cut short
+        after a setup, and the census said yes. Setup now keeps the copy's size and sum; the census and setup read the
+        copy whole and say yes only for the copy setup wrote."""
+        self.boot_answers("enabled", "active", copy=False)
+        self.bus_meant()
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        cfgf = self.settings_paths()[0]
+
+        def census():
+            rc, out = self.tg("census", TARDIGRADE_FAKE_LINGER="yes")
+            line = [x for x in out.splitlines() if x.startswith("Comes back after a reboot:")]
+            self.assertEqual(len(line), 1, out)
+            return line[0].split("   Last record:")[0]
+
+        def raw(path):
+            with open(path, "rb") as f:
+                return f.read()
+
+        def put(data):
+            with open(copy, "wb") as f:
+                f.write(data)
+
+        yes = "Comes back after a reboot: yes, by itself"
+        no = (f"Comes back after a reboot: NO: the installed copy {copy} is not the one setup wrote (its size or its sum "
+              "is not what setup kept) (run setup)")
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("is set up.", out)
+        whole = raw(SCRIPT)
+        kept = jload(cfgf)
+        self.assertEqual((kept["service_copy_size"], kept["service_copy_sha256"]),
+                         (len(whole), hashlib.sha256(whole).hexdigest()))
+        self.assertEqual(census(), yes)
+        mid = len(whole) // 2
+        e = whole.index(b"e", mid)
+        cuts = [("cut in the middle of a line", whole[:mid]),
+                ("cut at a line's end", whole[:whole.index(b"\n", mid) + 1]),
+                ("its last line gone", whole[:whole.rstrip(b"\n").rindex(b"\n") + 1]),
+                ("one line more", whole + b"# one line more\n"),
+                ("one letter changed, the size the same", whole[:e] + b"f" + whole[e + 1:])]
+        for name, data in cuts:
+            put(data)
+            self.assertEqual(census(), no, name)
+            rc, out = self.tg("setup")                       # the step, as named: setup writes the copy whole again
+            self.assertEqual(rc, 0, (name, out))
+            self.assertEqual(raw(copy), whole, name)
+            self.assertEqual(census(), yes, name)
+        put(whole)                                           # the same bytes written anew: still the copy setup wrote
+        self.assertEqual(census(), yes)
+        # the kept figures cannot be read: could not be read, never yes and never NO
+        jdump(dict(kept, service_copy_sha256="not a sum"), cfgf)
+        self.assertEqual(census(), f"Comes back after a reboot: could not be read: whether the installed copy {copy} is "
+                                   "the one setup wrote could not be read: the size and sum setup kept for it could not "
+                                   "be read. Next: run setup again: it writes the copy whole and keeps its size and sum")
+        # no kept figures (a setup of an older version wrote the copy): not a NO
+        jdump({k: v for k, v in kept.items() if not k.startswith("service_copy_")}, cfgf)
+        self.assertEqual(census(), yes)
+        # a setup stopped between the copy and its figures: the figures of the copy before stand, so NO, never yes
+        other = os.path.join(self.tmp, "other", "tardigrade.py")
+        os.makedirs(os.path.dirname(other))
+        with open(other, "wb") as f:
+            f.write(whole + b"# another copy of this version\n")
+        r = subprocess.run([sys.executable, "-I", other, "setup"], capture_output=True, text=True, env=self.env,
+                           timeout=240)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(census(), yes)
+        rc, out = self.tg("setup", TARDIGRADE_FAKE_REFUSE="write config.json:ENOSPC")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("NOT set up: the system refused the write of ", out)
+        self.assertEqual(raw(copy), whole)          # the copy was written; its figures were not
+        self.assertEqual(census(), no)
+        rc, out = self.tg("setup")
+        self.assertEqual(census(), yes)
+        self.assertIn("From 0.1.11 the installed copy is read whole too: setup keeps its size and sum in the settings "
+                      "file, and where the copy is not the one setup wrote (cut short, or changed since) the census "
+                      "says NO, names the copy and gives the step: run setup.",
+                      " ".join(fread(os.path.join(ROOT, "README.md")).split()))
+
     def test_G5_31_set_up_is_said_only_when_the_manager_holds_the_start_lines_as_written(self):
         self.boot_answers("enabled", "active", copy=False)
         meant = self.bus_meant()

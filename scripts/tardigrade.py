@@ -148,6 +148,8 @@ CFG = {
     "auto_revive": False,     # set by setup: the boot service is installed
     "service_python": "",     # set by setup: the Python and the copy's path as it wrote them into the service
     "service_script": "",     # files (G5.31): the read back compares with these, never with this terminal's own
+    "service_copy_size": 0,   # set by setup (G3.42, T158): the installed copy as it wrote it, its size and its sha256;
+    "service_copy_sha256": "",    # the census and setup read the copy whole and say yes only for that copy
     "herdr_tabs": True,       # re-attach Herdr tabs after a revive
     "attach_wait_min": 30,    # wait this long for the Herdr server after boot
     "down_keep_days": 14,     # how long a session that went down stays on the "down" list
@@ -5501,6 +5503,11 @@ def setup_writes(script, py, new, older, before, py_note):
     if os.path.abspath(__file__) != script:
         with open(os.path.abspath(__file__), "rb") as f:
             write_whole(script, f.read(), 0o644)
+    # G3.42 (T158): the copy is written whole first (G3.25), then its figures: a setup stopped between the two leaves
+    # the figures of the copy before, so the census says NO with the step, never yes
+    size, sha = copy_figures(script)
+    save_cfg_key("service_copy_size", size)
+    save_cfg_key("service_copy_sha256", sha)
     # the answer of the manager's reload after the unit files are written (Linux); said only where the read back
     # then finds a start line not held as written
     reload_rc = 0
@@ -6089,6 +6096,36 @@ def files_as_written(py, script):
     return True
 
 
+COPY_UNREAD = "whether the installed copy "
+
+
+def copy_figures(script):
+    """G3.42 (T158): the size and the sha256 of the installed copy, read whole. Raises OSError where it cannot be read."""
+    h, n = hashlib.sha256(), 0
+    with open(script, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+            n += len(chunk)
+    return n, h.hexdigest()
+
+
+def copy_as_written(script):
+    """G3.42 (T158): is the installed copy the one setup wrote? -> ("yes" | "no kept figures" | "differs" | "unread",
+    why). Read whole, by the census and by setup only. No kept figures (a setup of an older version wrote the copy) is
+    not a NO: what is said of an older copy stays as it was."""
+    size, sha = CFG.get("service_copy_size"), CFG.get("service_copy_sha256")
+    if not size and not sha:
+        return "no kept figures", ""
+    if not (isinstance(size, int) and not isinstance(size, bool) and size > 0 and isinstance(sha, str)
+            and re.fullmatch(r"[0-9a-f]{64}", sha)):
+        return "unread", "the size and sum setup kept for it could not be read"
+    try:
+        got = copy_figures(script)
+    except OSError as e:
+        return "unread", f"it could not be read whole ({e.strerror or e})"
+    return ("yes", "") if got == (size, sha) else ("differs", "")
+
+
 def boot_read():
     """G3.33 (T93), family rules 6 and 24: what a boot revive needs, read from the things themselves now, never from
     the auto_revive setting or the record: the installed copy, and the boot service enabled and the record timer
@@ -6100,6 +6137,13 @@ def boot_read():
     script = os.path.join(INSTALL_DIR, "tardigrade.py")
     if not is_ours(script, "copy"):
         missing.append(f"the installed copy {script} is not there")
+    else:
+        said, why = copy_as_written(script)
+        if said == "differs":
+            missing.append(f"the installed copy {script} is not the one setup wrote (its size or its sum is not what "
+                           "setup kept)")
+        elif said == "unread":
+            unread.append(f"{COPY_UNREAD}{script} is the one setup wrote could not be read: {why}")
     if MAC:
         uid = str(os.getuid())
         py, wrote, older = CFG.get("service_python") or "", CFG.get("service_script") or "", False
@@ -6209,6 +6253,8 @@ def unread_step(unread=()):
         return "run setup again: it writes the python it is run with"
     if unread and all(u == OLDER_SETUP for u in unread):
         return "run setup again"
+    if unread and all(u.startswith(COPY_UNREAD) for u in unread):     # G3.42 (T158)
+        return "run setup again: it writes the copy whole and keeps its size and sum"
     if unread and all(u.startswith(NO_WORD_LIST) for u in unread):
         # the manager answers, only its word list cannot be asked: a step by which the person sees it themselves.
         # The record service only reads and writes the record; the boot service is never named as a step.
@@ -6882,7 +6928,7 @@ def uninstall():
         # setup's own record of the two paths it wrote into the service files (G5.31) goes with those files: a key
         # the tool wrote for itself is not left in the person's settings (G3.31). While a service is still on, or
         # could not be read, the record stays: the read back compares with it
-        drop_cfg_keys(("service_python", "service_script"))
+        drop_cfg_keys(("service_python", "service_script", "service_copy_size", "service_copy_sha256"))
     cfgf = os.path.join(CFG_DIR, "config.json")
     if not (was_here or gone or went or failed or on or unread or kept):
         print("Tardigrade is already off this computer: its boot service, its record timer and its installed copy "

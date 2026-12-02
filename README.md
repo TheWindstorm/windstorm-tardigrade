@@ -220,7 +220,7 @@ DOWN: on the record, not running now
   Data Import                        last seen 2 h ago   /home/you/import
 ```
 
-"Comes back after a reboot" is read at that moment from the things themselves: the installed copy, and the boot service enabled and the record timer active (on a Mac, both launchd jobs loaded). When one is not there it says NO and names it; when systemctl or launchctl gives no answer it says "could not be read", never yes, and names the step: log out and in (on a Mac, log in at its screen as this user), then run setup again. Up to 0.1.10 it was read from the setting alone, and could say yes with the boot service off. From 0.1.10.4 on it is also read from the service manager's own list of each service's start line: NO where setup's line is not held as written, and "not known", neither yes nor no, where it is held as written but not once and first (a start line of your own before it, in a drop-in file of yours); the line then names the place or the count and gives the step.
+"Comes back after a reboot" is read at that moment from the things themselves: the installed copy, and the boot service enabled and the record timer active (on a Mac, both launchd jobs loaded). When one is not there it says NO and names it; when systemctl or launchctl gives no answer it says "could not be read", never yes, and names the step: log out and in (on a Mac, log in at its screen as this user), then run setup again. Up to 0.1.10 it was read from the setting alone, and could say yes with the boot service off. From 0.1.10.4 on it is also read from the service manager's own list of each service's start line: NO where setup's line is not held as written, and "not known", neither yes nor no, where it is held as written but not once and first (a start line of your own before it, in a drop-in file of yours); the line then names the place or the count and gives the step. From 0.1.11 the installed copy is read whole too: setup keeps its size and sum in the settings file, and where the copy is not the one setup wrote (cut short, or changed since) the census says NO, names the copy and gives the step: run setup.
 
 "Quiet" is the time since the session last did anything. A hidden session that has been quiet for nine days is
 usually one you forgot.
@@ -782,7 +782,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 277 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 278 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 
