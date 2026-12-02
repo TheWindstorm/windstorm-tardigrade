@@ -2862,10 +2862,13 @@ class Revive(Base):
     # ----- G1.20 (T103): the record keeps a row that a revive was to start and that was not seen loaded -----
     KEPT = ("record: Alpha Lane: a revive was to start it and it has not been seen running since. It stays on the list "
             "a revive reads: `tardigrade revive` tries it again; `tardigrade record --force` moves every session that "
-            "is not running to the down list.")
+            "is not running to the down list while another session runs, as one does now; where none runs, "
+            "`tardigrade let-go` moves every recorded session there.")
     KEPT_BELOW = ("1 of the sessions under DOWN: a revive was to start them and they were not seen running since. They "
-                  "stay on the list a revive reads: `tardigrade revive` tries them again. To let them go: `tardigrade "
-                  "record --force` (it moves every session that is not running to the down list).")
+                  "stay on the list a revive reads: `tardigrade revive` tries them again. To let them go: a session runs "
+                  "now, so the record command's force word, which moves every session that is not running to the down "
+                  "list (the command is on the next line):\n"
+                  f"{shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} record --force\n")
 
     def test_G1_20_a_session_whose_start_failed_stays_on_the_list_a_revive_reads_until_it_runs_or_the_person_lets_it_go(self):
         """T103. Seen on a stock machine with 0.1.10.1: with another session up, the timer's first record after a
@@ -5951,7 +5954,7 @@ class Census(Base):
                          [(n, "its tmux socket is on skip_tmux_sockets: another tool brings it back")
                           for n in ("Alpha Lane", "Beta Lane")])
         src = fread(SCRIPT)                                      # census and record use one rule, from one place
-        self.assertEqual(src.count("left_out_why(r)"), 3)          # its definition, record and census
+        self.assertEqual(src.count("left_out_why(r)"), 4)          # its definition, record, census, sessions_running
 
     def test_G3_18_census_on_a_failed_read_says_it_cannot_tell(self):
         """T53, seen 2026-11-23 in a probe on 0.1.8.2 and on the 0.1.9 candidate: with ps failing, census said
