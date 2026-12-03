@@ -579,9 +579,14 @@ Setup tells you this for your machine. It never changes it for you.
   Not seen: three or more ended sessions that are half of the record or less; how long sessions brought
   back by the typed step stay beyond those minutes; a real Claude Code session in any of this.
 - **macOS.** Sessions come back when you are logged in at the Mac's own screen. A login over ssh does not count,
-  and neither does another user's login, even if the Mac logs that user in by itself. With FileVault on, a
-  restarted Mac waits at its unlock screen and nothing runs until someone types the password there. The census
-  says which of these your Mac is. The 40 minutes of `boot_window_min` hold on a Mac too, counted from the
+  and neither does another user's login, even if the Mac logs that user in by itself. With FileVault on, after
+  a restart, in this order: unlock the disk; log in at the Mac's screen as yourself (an unlock over ssh logs nobody
+  in); run `tardigrade census`, and if it lists sessions down, `tardigrade revive` (safe to run twice). Why: until
+  that login nothing comes back by itself, because the boot agent and the five-minute record run only in it; a
+  revive typed over ssh does start the sessions, but the five-minute record does not run until that login. And the
+  boot window below is counted from the Mac's start, which with FileVault on was seen, once, on one Apple silicon
+  Mac, to be the moment its disk-password screen came up (it had waited there three days), so after a long wait
+  there the boot agent does nothing. The census says which of these your Mac is. The 40 minutes of `boot_window_min` hold on a Mac too, counted from the
   Mac's start: after a login later than that, the step is `tardigrade revive`. On a Mac the gate's line was
   seen at a direct run of the boot gate on a Mac up 100 hours (2026-11-26, macOS 27, no restart made); the
   boot job's own run at a late login was not seen, and the step after it was not typed on a Mac in that state.
@@ -805,7 +810,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 287 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 288 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 
@@ -816,8 +821,10 @@ Not yet proven:
 - **A session acting on the message after a real reboot.** It is proven after a real end and return of one
   session, not after a restart of the whole machine: the test machines' account was at its usage limit.
 - **With nobody logged in at all.** The laptop logs into its desktop by itself, so lingering alone was not isolated.
-- **A Mac with FileVault on, or one that logs in as another user**: setup and the census say what will happen; no
-  such Mac was rebooted. Opening windows on a Mac.
+- **A Mac with FileVault on**: seen once, on one Apple silicon Mac back from an unclean restart after three days
+  at its disk password, unlocked over ssh with nobody logged in at its screen: nothing came back by itself, and a
+  revive typed over ssh started the sessions. Not seen: the boot agent's own run at a later login at the screen.
+  **A Mac that logs in as another user**: setup and the census say what will happen; no such Mac was rebooted. Opening windows on a Mac.
 - **A session pinned to an account by a wrapper** and **a start command of your own**: proven with stand-ins, and
   by a read-only dry run on a machine that uses them, not through a reboot.
 - **Windows** is not supported. Under WSL, use it inside the Linux system.

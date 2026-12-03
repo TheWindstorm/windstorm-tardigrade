@@ -6110,9 +6110,18 @@ def mac_story(filevault, auto_user, me):
     agent = ("On a Mac the boot agent runs only when YOU are logged in at its screen. A login over ssh does "
              "not start it, and neither does another user's login. " + late_login("this Mac"))
     if "FileVault is On" in filevault:
+        # T169's words in 0.1.11 (ruled 2026-12-03): the person's steps in the order they act, never a clock they must
+        # work out; the window is the why, as seen once (a Mac back from three days at its disk password)
         return ("only after a person unlocks this Mac (FileVault) and you are logged in at its screen",
-                ["FileVault is on: after a restart this Mac waits at its unlock screen, and NOTHING comes back "
-                 "until a person types the password there.", agent])
+                ["FileVault is on. After a restart, in this order: unlock the disk; log in at this Mac's screen as "
+                 "yourself (an unlock over ssh logs nobody in); run tardigrade census, and if it lists sessions down, "
+                 "run tardigrade revive (safe to run twice).",
+                 "Why: until you log in at the screen nothing comes back by itself, because the boot agent and the "
+                 "five-minute record run only in that login; a revive typed over ssh does start the sessions, but the "
+                 "five-minute record does not run until that login. And the boot agent acts only within "
+                 f"{float(CFG['boot_window_min']):g} minutes of this Mac's start, which with FileVault on was seen, "
+                 "once, on one Apple silicon Mac, to be the moment its disk-password screen came up, so after a long "
+                 "wait there it does nothing."])
     if auto_user and auto_user == me:
         return ("yes, by itself (this Mac logs you in)",
                 ["This Mac logs you in by itself after a restart, so sessions come back with nobody there.", agent])

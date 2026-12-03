@@ -8399,7 +8399,7 @@ end(0)
         tg = self.load_tool()
         short, lines = tg.mac_story("FileVault is On.", "me", "me")
         self.assertIn("unlocks this Mac (FileVault)", short)
-        self.assertIn("NOTHING comes back", lines[0])
+        self.assertIn("nothing comes back by itself", lines[1])       # 0.1.11: the steps first, then the why (T169)
         short, lines = tg.mac_story("FileVault is Off.", "me", "me")
         self.assertEqual(short, "yes, by itself (this Mac logs you in)")
         short, lines = tg.mac_story("FileVault is Off.", "tester", "me")     # it logs in by itself, as someone else
@@ -8408,6 +8408,44 @@ end(0)
         short, lines = tg.mac_story("FileVault is Off.", "", "me")
         self.assertEqual(short, "after you log in at its screen")
         self.assertIn("A login over ssh does not start it", lines[-1])
+
+    def test_G2_67_on_a_mac_with_filevault_setup_and_the_readme_give_the_steps_in_order_and_the_window_as_the_why(self):
+        """T169's words in 0.1.11 (ruled 2026-12-03 after a Mac with FileVault on came back from three days at its disk
+        password, unlocked over ssh): the person's steps in the order they act, never a clock they must work out; the
+        window is the why, said as seen once. Setup's closing lines and the README's macOS passage, both read."""
+        tg = self.load_tool()
+        steps = ("unlock the disk", "log in at this Mac's screen as yourself", "(an unlock over ssh logs nobody in)",
+                 "run tardigrade census", "if it lists sessions down, run tardigrade revive", "(safe to run twice)")
+        why = ("until you log in at the screen nothing comes back by itself",
+               "a revive typed over ssh does start the sessions, but the five-minute record does not run until that "
+               "login", "seen, once, on one Apple silicon Mac", "disk-password screen came up")
+        for auto in ("", "me", "tester"):          # FileVault on: what the Mac would log in as by itself changes nothing
+            short, lines = tg.mac_story("FileVault is On.", auto, "me")
+            self.assertIn("unlocks this Mac (FileVault)", short)
+            text = " ".join(lines)
+            at = [text.find(s) for s in steps + why]
+            self.assertNotIn(-1, at, (auto, text))
+            self.assertEqual(at, sorted(at), ("the steps first, in the order the person acts, then the why", text))
+            self.assertTrue(lines[0].startswith("FileVault is on. After a restart, in this order: "), lines)
+            self.assertNotIn("minutes after this Mac started", text)        # no clock the person must work out
+            self.assertNotIn("until a person types the password there", text)
+            self.assertNotIn("`", text)
+        readme = fread(os.path.join(ROOT, "README.md"))
+        mac = readme[readme.index("- **macOS.**"):]
+        mac = mac[:mac.index("\n## ")]
+        flat = " ".join(mac.split())
+        words = ("unlock the disk", "log in at the Mac's screen as yourself", "(an unlock over ssh logs nobody in)",
+                 "run `tardigrade census`", "if it lists sessions down, `tardigrade revive`", "(safe to run twice)",
+                 "until that login nothing comes back by itself",
+                 "a revive typed over ssh does start the sessions, but the five-minute record does not run until that "
+                 "login", "seen, once, on one Apple silicon Mac", "disk-password screen came up")
+        at = [flat.find(s) for s in words]
+        self.assertNotIn(-1, at, [w for w, a in zip(words, at) if a < 0])
+        self.assertEqual(at, sorted(at))
+        self.assertNotIn("nothing runs until someone types the password there", flat)
+        notes = " ".join(readme.split())
+        self.assertNotIn("A Mac with FileVault on, or one that logs in as another user**: setup and the census say "
+                         "what will happen; no such Mac was rebooted", notes)
 
     def test_G5_17_on_a_mac_setup_asks_launchd_before_its_first_write_and_names_what_a_refused_job_left(self):
         # seen 2026-11-24 on a Mac account with no login at its screen (launchctl print gui/<uid>: exit 125): setup
@@ -10142,8 +10180,8 @@ end(0)
         with mock.patch.dict(os.environ, TARDIGRADE_FAKE_LINGER="yes", TARDIGRADE_FAKE_ACCOUNT="you"):
             self.assertEqual(tg.who_logs_in(), ["Lingering is on: sessions come back about a minute after boot, with "
                                                 "nobody logged in."])
-        for fv, auto in (("FileVault is On.", "me"), ("FileVault is Off.", "me"), ("FileVault is Off.", "tester"),
-                         ("FileVault is Off.", "")):
+        for fv, auto in (("FileVault is Off.", "me"), ("FileVault is Off.", "tester"), ("FileVault is Off.", "")):
+            # FileVault on gives the steps and the why instead (T169's words in 0.1.11; its own test reads them)
             lines = tg.mac_story(fv, auto, "me")[1]
             self.assertTrue(lines[-1].endswith("If that login comes more than 40 minutes after this Mac started, nothing "
                                                "comes back by itself: run tardigrade revive to bring the sessions "
