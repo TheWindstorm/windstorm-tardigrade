@@ -814,8 +814,8 @@ Proven on 0.1.7, on real machines, 2026-11-21:
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
 - 291 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
-  on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
-  names.
+  on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
+  a runner image the workflow names.
 
 Proven on earlier versions only (0.1.1 to 0.1.6): opening windows for hidden sessions on a Linux desktop.
 

@@ -8748,6 +8748,9 @@ end(0)
         self.assertEqual(len(matrix), 1)
         runs = [tuple(int(x) for x in v.strip().strip('"').split(".")) for v in matrix[0].split(",")]
         self.assertEqual(min(runs), (3, 9), "CI runs the suite at the floor")
+        # T58's clause (0.1.11): and at the newest released Python, named; a whole local run on 3.14.5 was green
+        # first (2026-12-03). Moved by hand when a newer one is released: no test asks the network (ruled)
+        self.assertIn(NEWEST_PYTHON, runs, "CI runs the suite at the newest released Python")
         self.assertRegex(wf, r"python-version: \|\n\s+3\.8\n\s+\$\{\{ matrix\.python \}\}\n", "CI brings an older python3")
 
     def test_G2_52_setup_and_each_boot_run_make_every_marker_they_keep_private(self):
@@ -13658,6 +13661,8 @@ def clone_tags(text):
             out.append(m.group(1) if m else "(no --branch: the default branch)")
     return out
 
+
+NEWEST_PYTHON = (3, 14)     # the newest released Python, as of 2026-12-03 (T58)
 
 # ---------- the gate: a test named for a claim must be one the runner runs (G7.3, T49) ----------
 def gate_named(rows=None, plan=None):

@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.13"]     # G5.11 (T58): the floor, and the newest
+        python: ["3.9", "3.13", "3.14"]     # G5.11 (T58): the floor, 3.13, and the newest released (3.14)
     steps:
       - uses: actions/checkout@v4
       # 3.8 is below the floor: the suite starts the tool with it and sees it stop, having made nothing. The last
