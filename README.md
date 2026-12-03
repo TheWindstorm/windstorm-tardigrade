@@ -28,8 +28,11 @@ sentence:
 
 Not seen by us: a computer where another program, such as an agent gateway, starts Claude Code in the same account.
 
-You need Linux or macOS, Python 3.9 or newer, and [tmux](https://github.com/tmux/tmux/wiki) (`apt install tmux`,
-`dnf install tmux` or `brew install tmux`).
+You need Linux or macOS, Python 3.9 or newer, and [tmux](https://github.com/tmux/tmux/wiki): `sudo apt install tmux`
+(Debian, Ubuntu), `sudo dnf install tmux` (Fedora) or `brew install tmux` (macOS, with Homebrew), typed in a terminal
+of your own, since the sudo lines ask for your password.
+You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: sudo apt install git,
+typed in a terminal of your own. The one-file road below clones with it too.
 Python 3.9 is the lowest the tool runs on (the `python3` that comes with Apple's developer tools on macOS 13 is 3.9.6).
 On an older one every command stops at once, says which version it found, and makes nothing.
 
@@ -810,7 +813,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 288 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 290 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor) and 3.13, on a runner image the workflow
   names.
 

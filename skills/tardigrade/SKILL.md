@@ -48,7 +48,9 @@ with exit code 2. Before 0.1.11 the tool passed over such a word and ran the com
    setup only: `census`, `trust off` and `uninstall` are never held by this step.
 1. Run `setup --dry-run` and tell the person what it will install: a boot service and a 5-minute timer for their own
    user. No administrator rights.
-2. Run `setup`. If tmux is missing it says so and stops: give the person the install line and wait. Setup says
+2. Run `setup`. If tmux is missing it says so and stops: give the person the install line it prints, word for
+   word, and wait. Never run it yourself, and not through Claude Code's ! prefix: it asks for the person's password,
+   and that road has no terminal to type it in. Setup says
    "is set up" only after reading the boot service, the timer and the copy themselves, and the start line the
    service manager holds for each service, word for word. "NOT set up" (exit 1) names what is missing or what
    differs; "Setup could not read whether it is set up" (exit 3) means systemctl, launchctl or the manager's own

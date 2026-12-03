@@ -585,6 +585,16 @@ def to_replace():
             and CFG_READ["state"] != "unread" and CFG_READ["raw"] is not None and installed_copy()[0] == "older")
 
 
+def tmux_install():
+    """T174 (seen 2026-12-03 on a fresh desktop): the line that installs tmux as typed, each command alone on its line,
+    typed in a terminal of the person's own, where a password can be typed"""
+    if MAC:
+        return "Install it in a terminal of your own, then run setup again. With Homebrew:\nbrew install tmux"
+    return ("Install it in a terminal of your own, because it asks for your password (typed after ! in Claude Code it "
+            "finds no terminal to ask in), then run setup again. On Debian or Ubuntu:\nsudo apt install tmux\n"
+            "On Fedora:\nsudo dnf install tmux")
+
+
 def of_the_copy():
     """for a stop of setup, beside "Nothing was installed": what was left out of its first lines, read now; else "" """
     line = copy_line() if COPY_LATER[0] else ""
@@ -5874,7 +5884,7 @@ def setup():
         return 0
     if not CFG["tmux"]:
         print("tmux is not installed. Tardigrade starts sessions inside tmux, so they outlive their windows." + of_the_copy() + "\n"
-              "Install it (apt install tmux, dnf install tmux or brew install tmux), then run setup again.")
+              + tmux_install())
         return 1
     bad = note_problem(str(CFG.get("wake_text") or ""))
     if bad:

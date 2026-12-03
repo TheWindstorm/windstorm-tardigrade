@@ -8447,6 +8447,56 @@ end(0)
         self.assertNotIn("A Mac with FileVault on, or one that logs in as another user**: setup and the census say "
                          "what will happen; no such Mac was rebooted", notes)
 
+    def test_G5_47_the_tmux_stop_and_the_readme_give_install_lines_that_work_as_typed_in_a_terminal_of_your_own(self):
+        """T174: seen 2026-12-03 on a fresh desktop with no tmux: "apt install tmux" fails as typed without sudo, and an
+        agent passed it on through Claude Code's ! prefix, which has no terminal for the password"""
+        tg = self.load_tool()
+        for mac, lines, never in ((False, ["sudo apt install tmux", "sudo dnf install tmux"], "brew install tmux"),
+                                  (True, ["brew install tmux"], "sudo")):
+            tg.MAC = mac
+            try:
+                text = tg.tmux_install()
+            finally:
+                tg.MAC = sys.platform == "darwin"
+            got = text.splitlines()
+            for line in lines:
+                self.assertIn(line, got, text)       # a command the person types stands alone on its line (T110)
+            self.assertNotIn(never, text)
+            self.assertNotIn("apt install tmux", [x.strip() for x in got])
+            self.assertIn("in a terminal of your own", got[0])
+            self.assertIn("then run setup again", got[0])
+            if not mac:
+                self.assertIn("asks for your password", got[0])
+                self.assertIn("after ! in Claude Code", got[0])
+        no_tmux = os.path.join(self.home, "no-tmux.py")
+        with open(no_tmux, "w", encoding="utf-8") as f:
+            f.write(fread(SCRIPT).replace('    if not CFG["tmux"]:\n        print("tmux is not installed. Tardigrade starts',
+                                          '    if True:\n        print("tmux is not installed. Tardigrade starts'))
+        r = subprocess.run([sys.executable, "-I", no_tmux, "setup"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, timeout=240, env=self.env)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(r.stdout.rstrip("\n").endswith(self.load_tool().tmux_install()), r.stdout)
+        readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add")]
+        for s in ("`sudo apt install tmux`", "`sudo dnf install tmux`", "`brew install tmux`", "in a terminal of your own",
+                  "ask for your password"):
+            self.assertIn(s, need)
+        self.assertNotIn("(`apt install tmux`", need)
+        skill = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
+        step = skill[skill.index("2. Run `setup`."):skill.index("3. Show the last lines")]
+        for s in ("give the person the install line it prints, word for word, and wait", "Never run it yourself",
+                  "not through Claude Code's ! prefix"):
+            self.assertIn(s, step)
+
+    def test_G5_49_the_readmes_needs_name_git_with_the_line_that_installs_it(self):
+        """T177: seen 2026-12-03 on a fresh desktop with no git: the plugin's install failed with "Executable not found
+        in $PATH: git"; the README named Python and tmux only. The family's own wording, word for word."""
+        readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add")]
+        self.assertIn("You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: "
+                      "sudo apt install git, typed in a terminal of your own.", need)
+        self.assertIn("The one-file road below clones with it too.", need)
+
     def test_G5_17_on_a_mac_setup_asks_launchd_before_its_first_write_and_names_what_a_refused_job_left(self):
         # seen 2026-11-24 on a Mac account with no login at its screen (launchctl print gui/<uid>: exit 125): setup
         # wrote its copy and the revive job's file, then said only "launchd did not take ..." (T83)
