@@ -386,6 +386,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G5.49 | Due in 0.1.11 (T177). The README's needs name git for both install roads, with the line that installs it. | `test_G5_49_the_readmes_needs_name_git_with_the_line_that_installs_it` |
 | G5.51 | Due in 0.1.11 (T185). On Windows every command but `--version` and help stops at its first act with true words (Windows is not supported yet, and the WSL way) and makes nothing. | `test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing` |
 | G5.52 | Due in 0.1.11 (T186). The README's first screen, the plugin's description and the skill's description promise the name you gave a session, and the README says a session never named may show another name after each start. | `test_G5_52_the_readme_the_plugin_and_the_skill_promise_the_name_you_gave_it_not_the_same_name` |
+| G5.53 | Due in 0.1.11 (T190). Every text file keeps LF line ends: .gitattributes says so, and no file in the tree holds a carriage return. | `test_G5_53_every_text_file_keeps_lf_line_ends_by_gitattributes_and_holds_no_carriage_return` |
 | G5.4 | `uninstall` removes the service and the timer and touches no running session and no record. | Not verified by a test. |
 
 ### G7 Tests

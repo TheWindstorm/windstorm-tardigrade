@@ -8620,6 +8620,25 @@ end(0)
         self.assertEqual(re.findall(r"\S+ \S+ \S+ \S+ same name", readme), ["tmux session of the same name"])
         self.assertNotIn("same name", whole)
 
+    def test_G5_53_every_text_file_keeps_lf_line_ends_by_gitattributes_and_holds_no_carriage_return(self):
+        """T190 (family rule 52 (h)): Git for Windows checks text out with CRLF by default (autocrlf), and so do
+        GitHub's Windows runners; a carriage return in SKILL.md's frontmatter or in a sh script changes what is read
+        or run. The repository says LF for every text file in .gitattributes, and no file in the tree holds a
+        carriage return (none must be CRLF: no .cmd or .bat)."""
+        rules = [ln.split() for ln in fread(os.path.join(ROOT, ".gitattributes")).split("\n")
+                 if ln.strip() and not ln.lstrip().startswith("#")]
+        self.assertEqual(rules[0], ["*", "text=auto", "eol=lf"])
+        crlf = []
+        for d, dirs, files in os.walk(ROOT):
+            dirs[:] = [x for x in dirs if x not in (".git", "__pycache__")]
+            for n in files:
+                if n.endswith((".pyc", ".cmd", ".bat")):
+                    continue
+                with open(os.path.join(d, n), "rb") as f:
+                    if b"\r" in f.read():
+                        crlf.append(os.path.relpath(os.path.join(d, n), ROOT))
+        self.assertEqual(crlf, [])
+
     def test_G5_17_on_a_mac_setup_asks_launchd_before_its_first_write_and_names_what_a_refused_job_left(self):
         # seen 2026-11-24 on a Mac account with no login at its screen (launchctl print gui/<uid>: exit 125): setup
         # wrote its copy and the revive job's file, then said only "launchd did not take ..." (T83)

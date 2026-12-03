@@ -2615,6 +2615,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "T190",
+   "seen": "2026-12-03, family rule 52 (h): a clone of another skill of the family on a Windows laptop held CRLF line ends (Git for Windows' default), and its SKILL.md frontmatter held a carriage return; this repository had no .gitattributes. No CRLF has been seen in this repository's own files.",
+   "promise": ".gitattributes holds \"* text=auto eol=lf\", so every checkout, Windows included, keeps LF line ends; no file here must be CRLF; a test reads the file and finds no carriage return in any file of the tree. That read, on Linux, proves the repository's bytes, not a Windows checkout: the Windows proof is the first Windows CI run or a real git clone on a Windows machine, not a copy.",
+   "codon": "G5.53",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_53_every_text_file_keeps_lf_line_ends_by_gitattributes_and_holds_no_carriage_return",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T187",
    "seen": "2026-12-03, a stock Ubuntu 26.04.1 virtual machine, Claude Code 2.1.336, four restarts (three clean, one hard power-off): for sessions never named, Claude Code wrote a derived name per start (sessions/<pid>.json nameSource \"derived\"); the record took each new one and the census showed it, so the name the person sees moved at every boot (the tmux name stayed; revive found each session by its id; nothing was lost).",
    "promise": "For a session Claude Code names by derivation, the record keeps a name the person can recognise (the first one seen, or the tmux name) and the census shows that one; a name the person gave is kept as given. Seen on Claude Code 2.1.336, for sessions never named. A test plants a derived name that changes at each start.",
