@@ -9,7 +9,7 @@ another dialog open under it, and write down every key received), `failonce` (en
 `status` (the status it reports, default idle), `noconv` (session ids it has "no conversation" for), `noconvslow` (the same, said only after 6 s),
 `failsid` (session ids whose start always fails), `endsid` (session ids that come up, never load, and end after 4 s), `limitnotice` (show the usage-limit notice under
 the empty box), `choicelist` (an unnumbered choice list above the empty box, T182), `limitqueue` (a line typed in meets the weekly limit and is held for the reset), `oldlimit` (session ids whose
-redrawn history shows an old limit reply above a newer short turn), `tallstatus` (that many status-line
+redrawn history shows an old limit reply above a newer short turn, its prompt on 2.1.335's background), `tallstatus` (that many status-line
 lines drawn at the very foot, under the box and any notice), `psfailon` (session ids whose start, unless
 started by hand with MY_SETTING=byhand, makes the test's stand-in `ps` fail from that moment: HOME/psfail),
 `clockshift` (G5.14, T75: the family's clock shift, LD_PRELOAD and SHIFT_SECONDS, one per line; the suite writes it
@@ -151,7 +151,7 @@ json.dump({"pid": os.getpid(), "sessionId": sid, "cwd": os.getcwd(), "name": nam
 if not os.path.exists(os.path.join(home, "nobox")):
     if listed("oldlimit", sid):     # its redrawn history: a limit reply from before the reset, then a short turn
         sys.stdout.write("  \u23bf  You've hit your weekly limit \u00b7 resets 12pm\r\n\u23fa Usage limit reached \u00b7 "
-                         "set to continue automatically at 12pm\r\n\r\n\u276f hello again\r\n\r\n\u23fa Hello.\r\n")
+                         "set to continue automatically at 12pm\r\n\r\n\x1b[38;5;246m\x1b[48;5;237m\u276f \x1b[38;5;231mhello again\x1b[0m\r\n\r\n\u23fa Hello.\r\n")
     if os.path.exists(os.path.join(home, "choicelist")):     # T182: an unnumbered list above the empty box
         sys.stdout.write("  Autocompact now defaults to 400k tokens\r\n  \u276f Apply (all models)\r\n"
                          "    Apply (Opus 5.5 only)\r\n    Keep current settings\r\n")

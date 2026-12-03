@@ -3649,6 +3649,8 @@ HELD_CONV = "its conversation last ended on a usage or limit reply"
 HELD_ACCOUNT = "its login is at its usage limit"
 HELD_SCREEN = "a usage or limit notice is on its screen"
 HELD_LIST = "a choice list is open on its screen"            # T182: looked at again in every pass
+HELD_UNSURE = ("a line on its screen carries the cursor mark at the first column with no colour, so it cannot be told "
+               "from a choice list")                         # T182: the same, fail-safe
 HELD_LATE = ("a choice list or a question came up while its wake-up note was typed, so Enter was not sent; "
              "the note's words may sit in that dialog or in its input box")
 # what Claude Code shows when a message met a limit and is held for the reset (G2.45)
@@ -3734,16 +3736,43 @@ def box_empty(screen):
     return False
 
 
+def on_background(styles):
+    """T182: whether the text after these styles is drawn on a background colour (a 4x, 10x or 48 code still on)"""
+    bg = False
+    for m in re.finditer(r"\x1b\[([0-9;]*)m", styles):
+        ps, i = (m.group(1) or "0").split(";"), 0
+        while i < len(ps):
+            p = ps[i]
+            if p in ("", "0", "49"):
+                bg = False
+            elif p in ("38", "48"):          # 38;5;n and 48;5;n, 38;2;r;g;b and 48;2;r;g;b
+                bg = bg or p == "48"
+                i += {"5": 2, "2": 4}.get(ps[i + 1] if i + 1 < len(ps) else "", 0)
+            elif p.isdigit() and (40 <= int(p) <= 47 or 100 <= int(p) <= 107):
+                bg = True
+            i += 1
+    return bg
+
+
 def choice_open(styled):
-    """T182: a choice list is open near the foot of the screen (a dialog that takes the input box's place, or one drawn
-    above an empty box). Its mark is where the cursor sits, never a colour, which a person's theme changes: a past
-    prompt and the input box begin at the line's first column, and a list's cursor line is indented (Claude Code
-    2.1.335's settings dialog by 2, 2.1.330's folder question by 1). A list's own foot, "Enter to confirm", counts too.
-    A mark this cannot place holds the note: holding by mistake costs a note, typing by mistake chooses for the person."""
-    lines = [SGR.sub("", ln) for ln in cut_lines(styled) if SGR.sub("", ln).strip()][-(15 + under_box(styled)):]
-    if any(ln[:1].isspace() and ln.lstrip().startswith("\u276f") for ln in lines):
-        return True
-    return any("Enter to confirm" in ln for ln in lines)
+    """T182: why the note must wait for a choice list near the foot of the screen, or "" when there is none. A list
+    takes the input box's place or is drawn above an empty box; its mark is where the cursor sits. A cursor line that
+    is indented is a list (Claude Code 2.1.335: its settings dialog by 2, its folder question by 1, both read), and so
+    is a list's own foot, "Enter to confirm". A mark at the first column is the input box's own line (right under a
+    rule) or a past prompt; every built-in theme of 2.1.335 draws a past prompt on a background (read with -e,
+    2026-12-03), and with NO_COLOR nothing is. A mark at the first column on no background cannot be placed, so it
+    holds the note: colour only ever lets a note go. Holding by mistake costs a note; typing by mistake chooses."""
+    raw = [ln for ln in cut_lines(styled) if SGR.sub("", ln).strip()][-(15 + under_box(styled)):]
+    plain = [SGR.sub("", ln) for ln in raw]
+    unsure = ""
+    for i, ln in enumerate(plain):
+        if "Enter to confirm" in ln or (ln[:1].isspace() and ln.lstrip().startswith("\u276f")):
+            return HELD_LIST
+        if not ln.startswith("\u276f") or (i > 0 and BOX_EDGE.match(plain[i - 1])):
+            continue
+        if not on_background(raw[i][:raw[i].index("\u276f")]):
+            unsure = HELD_UNSURE
+    return unsure
 
 
 def type_note(r, note):
@@ -3886,8 +3915,8 @@ class Watch:
                     self.held[sid] = HELD_SCREEN   # this session only: after a resume, its screen is history
                 listed = choice_open(styled)           # T182: a choice list open: no key of the note, no Enter
                 if listed:
-                    self.held[sid] = HELD_LIST
-                elif self.held.get(sid) == HELD_LIST:
+                    self.held[sid] = listed
+                elif self.held.get(sid) in (HELD_LIST, HELD_UNSURE):
                     del self.held[sid]
                 if sj.get("status") == "idle" and not QUESTION.search(near_box(screen, 15)) and box_empty(styled) \
                         and not listed and (old or not OTHER_DIALOG.search(near_box(screen, 15))) and self.may_note() \

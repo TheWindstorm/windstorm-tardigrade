@@ -5014,9 +5014,10 @@ class Revive(Base):
         """T182: no wake-up note, and no Enter, while a choice list is open. Planted four ways (numbered or not, in
         the input box's place or above an empty box), and the real screen of the dialog Claude Code 2.1.335 showed
         after a start (captured as plain text, 2026-12-03). The mark is where the cursor sits, never a colour: a
-        past prompt and the input box begin at the line's first column, a list's cursor line is indented. Colour
-        does not count: past prompts drawn with the dark theme's background, the light theme's, or none, all
-        let the note go where no list is open."""
+        past prompt and the input box begin at the line's first column, a list's cursor line is indented. A mark at
+        the first column that is not the input box's own line is a past prompt only when drawn on a background, as
+        every built-in theme of 2.1.335 draws one; otherwise it cannot be placed and holds the note (fail-safe:
+        colour only ever lets a note go, never causes a key)."""
         tg = self.load_tool()
         E, R = "\x1b", "\u2500" * 60
         box = f"{R}\n{E}[39m\u276f\xa0{E}[0m\n{R}\n  \u23f5\u23f5 bypass permissions on\n"
@@ -5026,9 +5027,15 @@ class Revive(Base):
             return "\n".join(("  \u276f " if i == 0 else "    ") + (f"{i + 1}. " if num else "") + c
                              for i, c in enumerate(ch))
         head = "  Autocompact now defaults to 400k tokens\n  Auto will now compact near 400k tokens instead of 1M."
-        past = {"dark": f"{E}[38;5;246m{E}[48;5;237m\u276f {E}[38;5;231mcarry on{E}[0m",      # 2.1.335, read with -e
-                "light": f"{E}[38;5;240m{E}[48;5;254m\u276f {E}[38;5;16mcarry on{E}[0m",
-                "none": "\u276f carry on"}
+        # a past prompt as an unsigned Claude Code 2.1.335 drew it, read with -e (2026-12-03): every built-in theme,
+        # a 256-colour pane, a 16-colour terminal. Each is drawn on a background; with NO_COLOR nothing is.
+        past = {"dark": f"{E}[38;2;153;153;153m{E}[48;2;55;55;55m\u276f {E}[38;2;255;255;255mcarry on{E}[0m",
+                "light": f"{E}[38;2;102;102;102m{E}[48;2;240;240;240m\u276f {E}[38;2;0;0;0mcarry on{E}[0m",
+                "light-daltonized": f"{E}[38;2;102;102;102m{E}[48;2;220;220;220m\u276f carry on{E}[0m",
+                "dark-ansi": f"{E}[37m{E}[100m\u276f {E}[97mcarry on{E}[0m",
+                "light-ansi": f"{E}[90m{E}[47m\u276f {E}[30mcarry on{E}[0m",
+                "256 colours": f"{E}[38;5;246m{E}[48;5;237m\u276f {E}[38;5;231mcarry on{E}[0m",
+                "16 colours": f"{E}[37m{E}[40m\u276f carry on{E}[0m"}
         real = ("\u276f /restart\n  \u23bf  Successfully updated from 2.1.333 to version 2.1.335\n" + "\u2500" * 120 +
                 "\n  Autocompact now defaults to 400k tokens\n  Auto will now compact near 400k tokens instead of 1M. "
                 "Quality should stay the same for most tasks at lower usage and cost, especially on long sessions. You "
@@ -5048,8 +5055,31 @@ class Revive(Base):
                 self.assertTrue(tg.choice_open(s), (theme, how))
                 self.assertFalse(goes(s), (theme, how))
             calm = f"{p}\n\n\u25cf Done.\n\n{box}"         # a past prompt with the mark, no list: the note goes
-            self.assertFalse(tg.choice_open(calm), theme)
+            self.assertEqual(tg.choice_open(calm), "", theme)
             self.assertTrue(goes(calm), theme)
+            wrapped = f"{p} and say\n  what changed since\n\n\u25cf Done.\n\n{box}"     # it wraps in a narrow pane
+            self.assertTrue(goes(wrapped), theme)
+        # NO_COLOR: the same past prompt, drawn with no style at all, cannot be told from a list at the first column:
+        # it holds the note, and says so (fail-safe: colour only ever lets a note go)
+        bare = f"\u276f carry on\n\n\u25cf Done.\n\n{box}"
+        self.assertEqual(tg.choice_open(bare), tg.HELD_UNSURE)
+        self.assertFalse(goes(bare))
+        # 40 columns: a list whose cursor sits at the first column, with no foot, above an empty box, holds
+        R40 = "\u2500" * 40
+        box40 = f"{R40}\n{E}[39m\u276f\xa0{E}[0m\n{R40}\n"
+        col1 = f"Autocompact now defaults to 400k\n\u276f Apply (all models)\n  Apply (Opus 5.5 only)\n  Keep current\n\n{box40}"
+        self.assertTrue(tg.choice_open(col1))
+        self.assertFalse(goes(col1))
+        self.assertEqual(tg.choice_open(col1 + "Enter to confirm \u00b7 Esc to close\n"), tg.HELD_LIST)
+        # the folder question as 2.1.335 drew it (unsigned, -e): its cursor indented by 1, its own foot
+        folder = (f"{R}\n{E}[1m Accessing workspace:{E}[0m\n /var/tmp/w\n Quick safety check: Is this a project you "
+                  f"created or one you trust?\n {E}[38;2;177;185;249m\u276f No, exit{E}[0m\n   Yes, I trust this folder\n"
+                  f" {E}[2mEnter to confirm \u00b7 Esc to cancel{E}[0m\n")
+        self.assertEqual(tg.choice_open(folder), tg.HELD_LIST)
+        flat = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        self.assertIn("shows no question and no list of choices", flat)
+        self.assertIn("Where Claude Code draws no colour (`NO_COLOR` set), an earlier prompt near the foot of the screen "
+                      "cannot be told from such a list", flat)
         self.assertTrue(tg.choice_open(real))
         self.assertFalse(goes(real))
         self.assertTrue(tg.choice_open(f"\u25cf Done.\n  Pick one\n  Enter to confirm \u00b7 Esc to close\n\n{box}"))
