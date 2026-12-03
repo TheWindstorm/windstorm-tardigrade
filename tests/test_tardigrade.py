@@ -5010,6 +5010,70 @@ class Revive(Base):
         call = src.index("type_note(r, self.note_for")
         self.assertIn("not OTHER_DIALOG.search(near_box(screen, 15))", src[call - 500:call])
 
+    def test_G2_80_no_wake_up_note_while_a_choice_list_is_open_numbered_or_not_the_box_below_or_not(self):
+        """T182: no wake-up note, and no Enter, while a choice list is open. Planted four ways (numbered or not, in
+        the input box's place or above an empty box), and the real screen of the dialog Claude Code 2.1.335 showed
+        after a start (captured as plain text, 2026-12-03). The mark is where the cursor sits, never a colour: a
+        past prompt and the input box begin at the line's first column, a list's cursor line is indented. Colour
+        does not count: past prompts drawn with the dark theme's background, the light theme's, or none, all
+        let the note go where no list is open."""
+        tg = self.load_tool()
+        E, R = "\x1b", "\u2500" * 60
+        box = f"{R}\n{E}[39m\u276f\xa0{E}[0m\n{R}\n  \u23f5\u23f5 bypass permissions on\n"
+
+        def menu(num):
+            ch = ("Apply (all models)", "Apply (Opus 5.5 only)", "Keep current settings")
+            return "\n".join(("  \u276f " if i == 0 else "    ") + (f"{i + 1}. " if num else "") + c
+                             for i, c in enumerate(ch))
+        head = "  Autocompact now defaults to 400k tokens\n  Auto will now compact near 400k tokens instead of 1M."
+        past = {"dark": f"{E}[38;5;246m{E}[48;5;237m\u276f {E}[38;5;231mcarry on{E}[0m",      # 2.1.335, read with -e
+                "light": f"{E}[38;5;240m{E}[48;5;254m\u276f {E}[38;5;16mcarry on{E}[0m",
+                "none": "\u276f carry on"}
+        real = ("\u276f /restart\n  \u23bf  Successfully updated from 2.1.333 to version 2.1.335\n" + "\u2500" * 120 +
+                "\n  Autocompact now defaults to 400k tokens\n  Auto will now compact near 400k tokens instead of 1M. "
+                "Quality should stay the same for most tasks at lower usage and cost, especially on long sessions. You "
+                "can change your model's compaction\n  threshold at any time with /autocompact.\n  \u276f Apply (all "
+                "models)\n    Apply (Opus 5.5 only)\n    Keep current settings\n  Enter to confirm \u00b7 Esc to close\n")
+
+        def goes(s):        # the note gate's screen half, as the watch reads it (G2.40, G2.80)
+            plain = tg.SGR.sub("", s)
+            return (not tg.QUESTION.search(tg.near_box(plain, 15)) and tg.box_empty(s)
+                    and not tg.OTHER_DIALOG.search(tg.near_box(plain, 15)) and not tg.choice_open(s))
+        for theme, p in past.items():
+            lists = {"in the box's place, numbered": f"{p}\n\n\u25cf Done.\n{R}\n{head}\n{menu(True)}\n",
+                     "in the box's place, plain": f"{p}\n\n\u25cf Done.\n{R}\n{head}\n{menu(False)}\n",
+                     "above an empty box, numbered": f"{p}\n\n\u25cf Done.\n{head}\n{menu(True)}\n\n{box}",
+                     "above an empty box, plain": f"{p}\n\n\u25cf Done.\n{head}\n{menu(False)}\n\n{box}"}
+            for how, s in lists.items():
+                self.assertTrue(tg.choice_open(s), (theme, how))
+                self.assertFalse(goes(s), (theme, how))
+            calm = f"{p}\n\n\u25cf Done.\n\n{box}"         # a past prompt with the mark, no list: the note goes
+            self.assertFalse(tg.choice_open(calm), theme)
+            self.assertTrue(goes(calm), theme)
+        self.assertTrue(tg.choice_open(real))
+        self.assertFalse(goes(real))
+        self.assertTrue(tg.choice_open(f"\u25cf Done.\n  Pick one\n  Enter to confirm \u00b7 Esc to close\n\n{box}"))
+        # the digit case: a numbered list holds the note before its first key, as QUESTION always did
+        self.assertTrue(tg.QUESTION.search(menu(True)))
+        # the watch asks it before the first key, and the note's Enter is sent only after the screen is read again
+        src = fread(SCRIPT)
+        call = src.index("type_note(r, self.note_for")
+        gate = src[src.index("listed = choice_open(styled)"):call]
+        self.assertIn("and not listed", gate)
+        self.assertLess(len(gate), 700)
+        note = src[src.index("def type_note(r, note):"):src.index("class Watch:")]
+        self.assertLess(note.index("capture-pane"), note.index('"Enter"'))
+        self.assertLess(note.index("choice_open("), note.index('"Enter"'))
+        # a whole boot run: the stand-in draws an unnumbered list above its empty box; nothing is typed
+        self.recorded_then_rebooted()
+        open(os.path.join(self.home, "choicelist"), "w").close()
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
+        self.wait_launches(n + 1)
+        self.assertEqual(self.typed(), [], out)
+        self.assertIn("Alpha Lane: loaded, but a choice list is open on its screen; the wake-up note was not typed", out)
+        self.assertEqual(jload(self.state("last-revive.json"))["note_not_typed"], ["Alpha Lane"])
+
     def limit_reply(self, sid, then=(), age_s=60, text="You've hit your weekly limit \u00b7 resets 12pm (America/New_York)"):
         """a conversation whose last turn is Claude Code's limit reply (as 2.1.330 writes it), then `then`. By default
         written a minute ago, so the reset it names is still ahead (G2.48)."""

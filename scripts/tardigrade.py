@@ -3648,6 +3648,9 @@ QUESTION = re.compile(r"trust this folder|No, exit|❯\s*\d\.\s|usage credits|St
 HELD_CONV = "its conversation last ended on a usage or limit reply"
 HELD_ACCOUNT = "its login is at its usage limit"
 HELD_SCREEN = "a usage or limit notice is on its screen"
+HELD_LIST = "a choice list is open on its screen"            # T182: looked at again in every pass
+HELD_LATE = ("a choice list or a question came up while its wake-up note was typed, so Enter was not sent; "
+             "the note's words may sit in that dialog or in its input box")
 # what Claude Code shows when a message met a limit and is held for the reset (G2.45)
 QUEUED = re.compile(r"continue automatically|continuing automatically", re.I)
 # live evidence, on a screen now, that a login is at its limit; "approaching" a limit is not (G2.45)
@@ -3731,13 +3734,31 @@ def box_empty(screen):
     return False
 
 
+def choice_open(styled):
+    """T182: a choice list is open near the foot of the screen (a dialog that takes the input box's place, or one drawn
+    above an empty box). Its mark is where the cursor sits, never a colour, which a person's theme changes: a past
+    prompt and the input box begin at the line's first column, and a list's cursor line is indented (Claude Code
+    2.1.335's settings dialog by 2, 2.1.330's folder question by 1). A list's own foot, "Enter to confirm", counts too.
+    A mark this cannot place holds the note: holding by mistake costs a note, typing by mistake chooses for the person."""
+    lines = [SGR.sub("", ln) for ln in cut_lines(styled) if SGR.sub("", ln).strip()][-(15 + under_box(styled)):]
+    if any(ln[:1].isspace() and ln.lstrip().startswith("\u276f") for ln in lines):
+        return True
+    return any("Enter to confirm" in ln for ln in lines)
+
+
 def type_note(r, note):
     """The wake-up note is typed, never put on a command line. Called only for a session this run started,
-    whose login was checked, once Claude Code reports it idle and its screen shows no question."""
+    whose login was checked, once Claude Code reports it idle and its screen shows no question. Right before
+    the Enter the screen is read again (T182): a list or a question that came up while the note was typed gets no
+    Enter. A numbered list that opens in that half second can still take a digit of the note; that is its limit."""
     sock, target = r["tmux_socket"], f"={r['tmux_session']}:"
     tmux(sock, "send-keys", "-t", target, "-l", note)
     time.sleep(0.5)
+    styled = tmux(sock, "capture-pane", "-e", "-p", "-t", target, timeout=6)[1]
+    if choice_open(styled) or QUESTION.search(near_box(SGR.sub("", styled), 15)):
+        return False
     tmux(sock, "send-keys", "-t", target, "Enter")
+    return True
 
 
 class Watch:
@@ -3836,7 +3857,7 @@ class Watch:
                 self.loaded.add(sid)
                 if self.on_loaded:
                     self.on_loaded(sid)
-            final = (HELD_CONV, HELD_ACCOUNT)
+            final = (HELD_CONV, HELD_ACCOUNT, HELD_LATE)
             if sid in self.note_for and sid not in self.noted_ids and self.held.get(sid) not in final:
                 # its own reasons first: an old limit reply in its conversation (looked at once), its screen now
                 limit, written = ("", 0) if sid in self.conv_read else limit_reply(r)
@@ -3863,11 +3884,20 @@ class Watch:
                 old = sid in self.stale_limit
                 if OTHER_DIALOG.search(near_box(screen, 15)) and not old:
                     self.held[sid] = HELD_SCREEN   # this session only: after a resume, its screen is history
+                listed = choice_open(styled)           # T182: a choice list open: no key of the note, no Enter
+                if listed:
+                    self.held[sid] = HELD_LIST
+                elif self.held.get(sid) == HELD_LIST:
+                    del self.held[sid]
                 if sj.get("status") == "idle" and not QUESTION.search(near_box(screen, 15)) and box_empty(styled) \
-                        and (old or not OTHER_DIALOG.search(near_box(screen, 15))) and self.may_note() \
+                        and not listed and (old or not OTHER_DIALOG.search(near_box(screen, 15))) and self.may_note() \
                         and login_key(r) not in {login_key(x[2]) for x in self.after_due.values()}:
                     self.note_times.append(time.time())
-                    type_note(r, self.note_for[sid])
+                    if not type_note(r, self.note_for[sid]):
+                        self.held[sid] = HELD_LATE
+                        log(f"  {display(r)}: {HELD_LATE}")
+                        waiting += 1
+                        continue
                     self.noted.append(display(r))
                     self.noted_ids.add(sid)
                     log(f"  {display(r)}: loaded and idle; wake-up note typed")
