@@ -11844,6 +11844,66 @@ class Windows(Base):
 
 
 @unittest.skipUnless(sys.platform.startswith("linux") and TMUX, "needs Linux and tmux")
+class WindowsFirstAct(unittest.TestCase):
+    WORDS = ("Windows is not supported yet. Windstorm Tardigrade stopped before doing anything: nothing was made or "
+             "changed. Under WSL, use it inside the Linux system.")
+    # the stand-in, before the script loads: sys.platform is set to "win32" (left as it is where it already is), and
+    # every module a Windows Python lacks that the script or its imports could reach is made unimportable by putting
+    # None in sys.modules under its name (an import of it then raises ModuleNotFoundError, as on Windows)
+    POSIX_ONLY = ("fcntl", "termios", "tty", "pty", "pwd", "grp", "resource", "syslog", "posix", "_posixsubprocess",
+                  "_posixshmem", "readline", "curses", "_curses")
+    RUNNER = (
+        "import runpy, sys\n"
+        "script = sys.argv[1]\n"
+        "if not sys.platform.startswith('win'):\n"
+        "    sys.platform = 'win32'\n"
+        "for m in %r:\n"
+        "    sys.modules[m] = None\n"
+        "sys.argv = [script] + sys.argv[2:]\n"
+        "runpy.run_path(script, run_name='__main__')\n")
+
+    def setUp(self):
+        # the suite's guard (family rule 23) as Base keeps it, without Base's POSIX stand-ins: this test's own folder,
+        # and in each home the suite's marker, with the test setting on
+        self.tmp = tempfile.mkdtemp(prefix="tg", dir=os.environ.get("TARDIGRADE_TEST_TMP"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        GUARD.update(tmp=self.tmp, test=self._testMethodName, caught=[])
+        self.addCleanup(Base.guard_end, self)
+
+    def test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing(self):
+        """T185: on Windows (native Python, sys.platform win32) every command but --version and help stops at its
+        first act with true words, as the last thing it prints before exit 1, and makes, changes and writes nothing.
+        Read 2026-12-03 in the code of 0.1.10.4: every command made Tardigrade's two folders first (setup before its
+        own Windows words), revive also an empty lock file, trust on the setting. The head after it imported fcntl
+        first, so every command ended in a traceback with no words.
+        How it runs here: each command is its own `python -I -B -c RUNNER script ...` in a home that holds only the
+        suite's marker, with TARDIGRADE_TESTING=1 (the suite's guard; HOME and USERPROFILE both point at that home,
+        and it is the working folder); RUNNER sets sys.platform to "win32" unless it
+        already starts with "win", puts None in sys.modules for each name in POSIX_ONLY, then runs the script as
+        __main__ with runpy. This is a stand-in, not Windows: on Linux the interpreter has already loaded os and its
+        posix module, and the stop is proven only where a real Windows Python runs this same test (there the
+        platform is left as it is and the names are missing anyway)."""
+        runner = self.RUNNER % (self.POSIX_ONLY,)
+        forms = (["setup"], ["setup", "--dry-run"], [], ["census"], ["status"], ["record"], ["revive"],
+                 ["revive", "--dry-run"], ["revive", "--boot"], ["report"], ["wait"], ["open"], ["trust"],
+                 ["trust", "on"], ["uninstall"], ["uninstall", "--dry-run"])
+        for form in forms + (["--version"], ["help"]):
+            home = tempfile.mkdtemp(dir=self.tmp)
+            with open(os.path.join(home, "tardigrade-test-home"), "w") as f:
+                f.write(MARK_TEXT + "\n")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_")}
+            env.update(HOME=home, USERPROFILE=home, TARDIGRADE_TESTING="1")
+            r = subprocess.run([sys.executable, "-I", "-B", "-c", runner, SCRIPT] + form, cwd=home, env=env,
+                               capture_output=True, text=True, timeout=60)
+            if form in (["--version"], ["help"]):
+                self.assertEqual(r.returncode, 0, (form, r.stderr[-400:]))
+                if form == ["--version"]:
+                    self.assertRegex(r.stdout, r"^\d+(\.\d+)+\n$")
+            else:
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (1, self.WORDS + "\n", ""), form)
+            self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
+
+
 class Names(Base):
     """G5.28 (T109). The world of every test in this file is LC_ALL=C with no TMUX: the one in which the real tmux
     prints "_" for a non-ASCII letter of a name AND for the tab between two fields to a client whose call carries
@@ -12076,10 +12136,11 @@ class Names(Base):
         self.assertEqual(loose, [])
         self.assertTrue(seen["open"] >= 20 and seen["program"] >= 3 and seen["decode"] >= 5, f"too little read: {seen}")
         main = [n for n in tree.body if isinstance(n, ast.If) and "__main__" in ast.unparse(n.test)]
-        self.assertEqual(len(main), 1)
-        first = ast.unparse(main[0].body[0])
-        self.assertIn("sys.stdout, sys.stderr", first, "the streams are not the first thing the run sets")
-        self.assertIn("reconfigure(errors='backslashreplace')", first)
+        self.assertEqual(len(main), 2)          # G5.51 (T185): the Windows stop before the imports, then the run
+        for m in main:
+            first = ast.unparse(m.body[0])
+            self.assertIn("sys.stdout, sys.stderr", first, "the streams are not the first thing the run sets")
+            self.assertIn("reconfigure(errors='backslashreplace')", first)
 
     def test_G5_28_the_tools_code_puts_the_tmux_program_into_a_call_in_one_place_only(self):
         """the wrapper test above holds the roads it walks; this one reads the code, so that a road it does not walk

@@ -58,6 +58,27 @@ if too_old(sys.version_info):
     sys.stderr.write(too_old(sys.version_info) + "\n")
     sys.exit(2)
 
+VERSION = "0.1.10.4"
+WINDOWS_WORDS = ("Windows is not supported yet. Windstorm Tardigrade stopped before doing anything: nothing was made or "
+                 "changed. Under WSL, use it inside the Linux system.")
+
+# G5.51 (T185): on Windows every command stops here, at its first act: before any module Windows lacks is imported,
+# and before any folder, lock, log line, record or setting is made. --version and help are answered here too.
+if __name__ == "__main__" and sys.platform.startswith("win"):
+    for stream in (sys.stdout, sys.stderr):     # T115, as the run below: set before anything prints
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
+    if sys.argv[1:2] == ["--version"]:
+        print(VERSION)
+        sys.exit(0)
+    if sys.argv[1:2] in (["-h"], ["--help"], ["help"]):
+        print(__doc__)
+        sys.exit(0)
+    print(WINDOWS_WORDS)
+    sys.exit(1)
+
 import errno
 import fcntl
 import glob
@@ -72,7 +93,6 @@ import stat
 import subprocess
 import time
 
-VERSION = "0.1.10.4"
 HOME = os.path.expanduser("~")
 MAC = sys.platform == "darwin"
 CFG_DIR = os.path.join(HOME, ".config", "windstorm-tardigrade")
@@ -5929,9 +5949,6 @@ def stored_programs():
 def setup():
     ran, py, py_note, py_stop = stored_python()
     script = os.path.join(INSTALL_DIR, "tardigrade.py")
-    if sys.platform.startswith("win"):
-        print("Windows is not supported yet. Under WSL, run setup inside the Linux system.")
-        return 1
     # G5.26: where setup has no python to write (py_stop, said below at its place), there is no path of one to carry
     cannot = "" if py_stop else cannot_carry(py, script)
     if cannot:          # G5.31: a path the service file cannot carry stops setup before its first write

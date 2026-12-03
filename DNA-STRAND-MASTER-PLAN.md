@@ -381,6 +381,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G5.46 | Due in 0.1.12 (T170). A copy older than the one that last wrote the record changes nothing and says which version wrote it, with the one step. | Not built yet. |
 | G5.47 | Due in 0.1.11 (T174). Setup's tmux stop and the README give the install line that works as typed, typed in a terminal of the person's own; the skill hands it to the person and waits. | `test_G5_47_the_tmux_stop_and_the_readme_give_install_lines_that_work_as_typed_in_a_terminal_of_your_own` |
 | G5.49 | Due in 0.1.11 (T177). The README's needs name git for both install roads, with the line that installs it. | `test_G5_49_the_readmes_needs_name_git_with_the_line_that_installs_it` |
+| G5.51 | Due in 0.1.11 (T185). On Windows every command but `--version` and help stops at its first act with true words (Windows is not supported yet, and the WSL way) and makes nothing. | `test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing` |
 | G5.4 | `uninstall` removes the service and the timer and touches no running session and no record. | Not verified by a test. |
 
 ### G7 Tests
