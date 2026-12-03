@@ -320,6 +320,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G4.11 | Due in 0.1.11 (T94). Census says Herdr is not running only from Herdr's own answer at that moment; where it does not ask, its words say what was read and when. | `test_G4_11_census_says_herdr_is_not_running_only_from_herdrs_own_answer_at_that_moment` |
 | G4.12 | Due in 0.1.11 (T126). On a Mac the line for a window reaches osascript as an argument the script reads, never inside the script's text, so a name of any characters arrives whole; the tool reads osascript's answer and says in one line when a window could not be opened, with the line to type. Seen 2026-11-25 on macOS 27.2.1: the script text was refused for a name with a double quote or a backslash. | Not built yet. |
 | G4.13 | Due in 0.1.11 (T129). No value is typed into a shell that reads it otherwise than the tool wrote it, and nothing that attaches rightly today stops attaching: in a shell that reads the tool's quoting whole (held by a test in that shell) the line that attaches a Herdr tab is typed as today; in a shell with other rules only for values of letters, digits and a short list of signs, or written by that shell's own rules where a test holds it; otherwise nothing is typed, the session runs in tmux with no tab, and one line says which value and what to choose. From reading, 2026-11-25: the line is written for one family of shells. | Not built yet. |
+| G4.14 | Due in 0.1.12 (T175). A session that ran in a Herdr pane outside tmux comes back in tmux, seen in its Herdr tab. | Not built yet. |
 | G4.8 | `revive --only` says what it did about the session's tab: attached, already there, or left alone and why. | `test_G4_8_revive_only_says_what_it_did_about_the_tab` |
 
 ### G5 Setup
@@ -370,6 +371,8 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G5.44 | Due in 0.1.12 (T166). At an upgrade with a settings file that cannot be read, the copy that a restart runs has the cure before setup stops. | Not built yet. |
 | G5.45 | T167. What an older installed copy starts is said only where the settings file could not be read; where it reads, the version, the condition and that the rest is not known, and setup says it only where it ended without replacing that copy. | `test_G5_45_what_an_older_installed_copy_starts_is_said_only_where_the_settings_file_could_not_be_read` |
 | G5.46 | Due in 0.1.12 (T170). A copy older than the one that last wrote the record changes nothing and says which version wrote it, with the one step. | Not built yet. |
+| G5.47 | Due in 0.1.11 (T174). Setup's tmux stop and the README give the install line that works as typed, typed in a terminal of the person's own; the skill hands it to the person and waits. | Not built yet. |
+| G5.49 | Due in 0.1.11 (T177). The README's needs name git for both install roads, with the line that installs it. | Not built yet. |
 | G5.4 | `uninstall` removes the service and the timer and touches no running session and no record. | Not verified by a test. |
 
 ### G7 Tests

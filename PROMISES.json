@@ -2487,6 +2487,48 @@
    "issue": 186,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T174",
+   "seen": "2026-12-03, a fresh Ubuntu 26.04 desktop with no tmux: setup stopped and said to install it with apt install tmux; without sudo that fails as typed. An agent passed the line on through Claude Code's ! road (sudo apt install -y git tmux), which failed for want of a terminal to type the password in.",
+   "promise": "Setup's tmux stop and the README give the install line that works as typed on each system they name (sudo apt install tmux, sudo dnf install tmux, brew install tmux), and say it is typed in a terminal of the person's own because it asks for a password. The skill tells the agent to hand that line to the person and wait, never to run it, and not through the ! road. A test reads setup's lines and the README's.",
+   "codon": "G5.47",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "",
+   "proven": "",
+   "issue": 187,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T175",
+   "seen": "Read in the code, 2026-12-03, after a fresh desktop whose one session ran in a Herdr pane with no tmux: such a session is recorded to come back in tmux on the tool's own socket, its Herdr tab attached; no test plants it and no machine has shown it.",
+   "promise": "A session that ran in a Herdr pane outside tmux comes back in tmux and the person sees it in its Herdr tab, attached; where Herdr is not running, the log and the census say so and how to open it. A test plants a Claude whose parent is Herdr and reads the row (socket, name, tab and workspace labels), the start, and the attach into that tab. The README says it in one sentence where it speaks of Herdr. Before the sitting, a read of what Herdr itself restores into the pane.",
+   "codon": "G4.14",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 188,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T177",
+   "seen": "2026-12-03, a fresh Ubuntu 26.04 desktop with no git: claude plugin marketplace add failed on both roads with \"Executable not found in $PATH: git\"; the README's needs name Python and tmux only.",
+   "promise": "The README's needs name git for both install roads (the plugin's install clones with it), with the line that installs it, typed in a terminal of the person's own.",
+   "codon": "G5.49",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "",
+   "proven": "",
+   "issue": 189,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
