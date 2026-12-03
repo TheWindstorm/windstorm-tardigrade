@@ -2421,7 +2421,7 @@
   {
    "id": "T169",
    "seen": "2026-12-02, a Mac with FileVault on (macOS 27.2, Apple silicon by its volumes) with the released 0.1.10.1 set up and five sessions on the record, back from an unclean restart after it had waited three days at its disk password. The system's start (kern.boottime) is the moment the disk-password screen came up, three days before the unlock; the system log has nothing from those days, and its first lines come with the unlock (the ssh server, then the login window at \"login state: InitialStartup\"). The disk was unlocked over ssh and nobody logged in at the screen (no console login after the restart; 0 users): the account's graphical domain was never made (`launchctl print gui/<uid>`: 125, \"Domain does not support specified action\"), the two agents never loaded, and the tool's log has no line from the restart until a revive typed by hand three days later. Read in the code of 0.1.10.1 and of the 0.1.11 work, not seen: had the person logged in at the screen right after the unlock, the boot job would have run and said \"the machine has been up too long to be a boot; nothing done\", because the window counts from kern.boottime. Not seen: that run; an unlock typed at the screen; a Mac with FileVault off.",
-   "promise": "On a Mac the boot window counts from the start of the person's own login at the screen, read plainly from the system, never from the machine's start, which on a Mac with FileVault on includes the time it waited at its disk password. Where no plain read is found, the limit stays in the words: the README and setup's closing lines say, for a Mac with FileVault on, that the clock starts when the disk-password screen comes up, not at the unlock; that an unlock over ssh logs nobody in, so nothing comes back until the person logs in at the screen; and that after a login later than `boot_window_min` from that moment the step is `tardigrade revive`.",
+   "promise": "On a Mac the boot window counts from the start of the person's own login at the screen, read plainly from the system, never from the machine's start. Where no plain read is found, the limit stays in the words. The README and setup's closing lines give a Mac with FileVault on the person's steps after a restart in the order the person takes them: unlock the disk; log in at the screen as this user (an unlock over ssh logs nobody in); run `tardigrade census`, and if it lists sessions down, `tardigrade revive` (safe to run twice). Then the why, never a clock the person must work out: until that login nothing comes back by itself, because the boot job and the five-minute record load only at a login at the screen; a revive typed over ssh does start the sessions, but the five-minute record does not run until that login; and, where no plain read is found, the boot window counts from the machine's start, which was seen, once, on one Apple silicon Mac with FileVault on, to be the moment its disk-password screen came up, so a login after a long wait there falls outside the window.",
    "codon": "G2.74",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
@@ -2442,7 +2442,7 @@
    "ship_in": "0.1.12",
    "test": "",
    "proven": "",
-   "issue": "",
+   "issue": 183,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2456,7 +2456,7 @@
    "ship_in": "0.1.12",
    "test": "",
    "proven": "",
-   "issue": "",
+   "issue": 184,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2470,7 +2470,7 @@
    "ship_in": "0.1.12",
    "test": "",
    "proven": "",
-   "issue": "",
+   "issue": 185,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2484,7 +2484,7 @@
    "ship_in": "0.1.12",
    "test": "",
    "proven": "",
-   "issue": "",
+   "issue": 186,
    "moved_why": "",
    "moved_by_person": ""
   }
