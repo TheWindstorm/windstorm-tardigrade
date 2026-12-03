@@ -2599,6 +2599,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T186",
+   "seen": "2026-12-03, a stock Ubuntu 26.04.1 virtual machine, Claude Code 2.1.336, sessions never named: Claude Code gave each a derived name at every start (proj-99, then proj-cb, proj-d6, proj-fb, proj-b3), and the census and the record showed that one; the README's first screen, the plugin's description and the skill's description promised \"the same name\" without saying it is the name you gave the session.",
+   "promise": "The README's first screen, the plugin's description and the skill's description say the session comes back with the name you gave it, not \"the same name\" alone; the README's line says a session never named may show another name after each start (seen on Claude Code 2.1.336). A test reads the three places.",
+   "codon": "G5.52",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_52_the_readme_the_plugin_and_the_skill_promise_the_name_you_gave_it_not_the_same_name",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

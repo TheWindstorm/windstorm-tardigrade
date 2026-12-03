@@ -4,8 +4,9 @@
 
 A tardigrade is a tiny animal that dries out, stops, and carries on when the water returns. This plugin is
 modeled on it. When your machine restarts, crashes or loses power, every Claude Code session you had running comes
-back by itself: the same conversation, the same name, the same folder, the same model and permission mode. Each one
-is told what happened, so it can pick up where it left off.
+back by itself: the same conversation, the name you gave it, the same folder, the same model and permission mode. A
+session you never named may show another name after each start (seen on Claude Code 2.1.336). Each one is told what
+happened, so it can pick up where it left off.
 
 It also answers a question that gets harder the more sessions you run: *what is still running?* Close a terminal
 window and the session inside it can keep going for weeks. `census` lists every session, and marks the ones that run
@@ -247,8 +248,8 @@ waits, and the step, `tardigrade revive`.
 
 ## What comes back, and what does not
 
-**Comes back:** the conversation, the session's name, its folder, its model, effort and permission mode, every
-other start flag it had (see below), and its tmux session under the same name.
+**Comes back:** the conversation, the name you gave the session, its folder, its model, effort and permission
+mode, every other start flag it had (see below), and its tmux session under the same tmux name.
 
 **Does not come back:** anything the session had running in the background: timers, watchers, background commands.
 Tardigrade cannot restart those. Instead it tells each revived session, in one message, that they are gone, so the
@@ -443,7 +444,7 @@ revived session gets what your shell's usual setup gives it, the `env_file` and 
 else. Name the ones a session needs in `carry_env` or `env_file`.
 
 **A session nobody ever wrote in** has no conversation, so Claude Code cannot resume it. It comes back as a new
-session with the same name, folder and flags.
+session with the name it had on the record, the same folder and flags.
 
 **After a crash:** if more than half of your sessions vanish at the same moment (a tmux server that died, a
 terminal program closed with everything in it), Tardigrade does not take that for you ending them. They stay on
@@ -815,7 +816,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 293 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 294 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

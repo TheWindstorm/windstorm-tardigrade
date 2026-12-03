@@ -1,6 +1,6 @@
 ---
 name: tardigrade
-description: 'Windstorm Tardigrade brings every Claude Code session back after a reboot, crash or power cut (same conversation, name, folder, model and permission mode) and lists which sessions are running, which run with no window open, and which are down. Use when the user says "tardigrade", "tardigrade setup", "tardigrade census", "tardigrade status", "tardigrade revive" or "tardigrade open"; asks to restore, resurrect, reopen or bring back their Claude Code sessions, lanes or terminals after a restart; wants sessions to survive a reboot; or asks which Claude sessions are still running, running in the background, hidden or forgotten. Also use right after installing this plugin for the user, to run setup and show what it says. Not for reopening one conversation the user can pick with claude --resume, and not for restoring files or git state.'
+description: 'Windstorm Tardigrade brings every Claude Code session back after a reboot, crash or power cut (same conversation, the name you gave it, folder, model and permission mode) and lists which sessions are running, which run with no window open, and which are down. Use when the user says "tardigrade", "tardigrade setup", "tardigrade census", "tardigrade status", "tardigrade revive" or "tardigrade open"; asks to restore, resurrect, reopen or bring back their Claude Code sessions, lanes or terminals after a restart; wants sessions to survive a reboot; or asks which Claude sessions are still running, running in the background, hidden or forgotten. Also use right after installing this plugin for the user, to run setup and show what it says. Not for reopening one conversation the user can pick with claude --resume, and not for restoring files or git state.'
 license: Apache-2.0
 ---
 
@@ -139,7 +139,7 @@ recorded session, and starts nothing. A `VAR=value` word in the person's own sta
 for it: that prints the start file whole, values included, into this conversation.
 
 A line "Starting it new" means that session never had a conversation, so there was nothing to resume; it came
-back as a new session with the same name. Nothing was lost.
+back as a new session with the name it had on the record. Nothing was lost.
 
 If the census says sessions "vanished together", that was a crash. `revive --dry-run`, show it, then `revive`.
 

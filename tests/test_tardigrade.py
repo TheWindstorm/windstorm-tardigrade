@@ -8592,6 +8592,34 @@ end(0)
                       "sudo apt install git, typed in a terminal of your own.", need)
         self.assertIn("The one-file road below clones with it too.", need)
 
+    def test_G5_52_the_readme_the_plugin_and_the_skill_promise_the_name_you_gave_it_not_the_same_name(self):
+        """T186: seen 2026-12-03 on a stock Ubuntu 26.04.1, Claude Code 2.1.336, sessions never named: Claude Code gave
+        each a new derived name at every start and the census showed it, while the README's first screen, the
+        plugin's description and the skill's description promised "the same name". The three places, word for word."""
+        readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        first = readme[:readme.index("## ")] if "## " in readme else readme[:1500]
+        self.assertIn("back by itself: the same conversation, the name you gave it, the same folder, the same model "
+                      "and permission mode. A session you never named may show another name after each start (seen on "
+                      "Claude Code 2.1.336).", first)
+        plugin = json.loads(fread(os.path.join(ROOT, ".claude-plugin", "plugin.json")))["description"]
+        skill = fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split("\n")[2]
+        for where, text in (("plugin.json", plugin), ("SKILL.md", skill)):
+            self.assertIn("(same conversation, the name you gave it, folder, model and permission mode)", text, where)
+        for where, text in (("README", first), ("plugin.json", plugin), ("SKILL.md", skill)):
+            self.assertNotIn("same name", text, where)
+            self.assertNotIn("conversation, name,", text, where)
+        # the other places: the session's own name is the name you gave it; a new start is given the name on the
+        # record (--name); "the same name" is left only where it is a tmux session's name, and says tmux
+        whole = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
+        self.assertIn("**Comes back:** the conversation, the name you gave the session, its folder, its model, effort "
+                      "and permission mode, every other start flag it had (see below), and its tmux session under the "
+                      "same tmux name.", readme)
+        self.assertIn("It comes back as a new session with the name it had on the record, the same folder and flags.",
+                      readme)
+        self.assertIn("it came back as a new session with the name it had on the record. Nothing was lost.", whole)
+        self.assertEqual(re.findall(r"\S+ \S+ \S+ \S+ same name", readme), ["tmux session of the same name"])
+        self.assertNotIn("same name", whole)
+
     def test_G5_17_on_a_mac_setup_asks_launchd_before_its_first_write_and_names_what_a_refused_job_left(self):
         # seen 2026-11-24 on a Mac account with no login at its screen (launchctl print gui/<uid>: exit 125): setup
         # wrote its copy and the revive job's file, then said only "launchd did not take ..." (T83)
