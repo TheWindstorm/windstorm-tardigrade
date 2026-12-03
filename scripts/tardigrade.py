@@ -65,9 +65,13 @@ WINDOWS_WORDS = ("Windows is not supported yet. Windstorm Tardigrade stopped bef
 # G5.51 (T185): on Windows every command stops here, at its first act: before any module Windows lacks is imported,
 # and before any folder, lock, log line, record or setting is made. --version and help are answered here too.
 if __name__ == "__main__" and sys.platform.startswith("win"):
-    for stream in (sys.stdout, sys.stderr):     # T115, as the run below: set before anything prints
+    # G5.54 (T191, family rule 52 (i)): Windows' Python writes a pipe in the code page (cp1252), not UTF-8, and
+    # reads stdin the same way, so all three are UTF-8 before anything prints. The handler is the run's own (T115):
+    # under UTF-8 it replaces only a lone surrogate (a byte of a name that was not UTF-8), as a backslash form that
+    # names the byte where "?" would hide it, and it never raises.
+    for stream in (sys.stdout, sys.stderr, sys.stdin):
         try:
-            stream.reconfigure(errors="backslashreplace")
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
         except (AttributeError, ValueError):
             pass
     if sys.argv[1:2] == ["--version"]:

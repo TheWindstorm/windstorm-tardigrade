@@ -2629,6 +2629,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "T191",
+   "seen": "2026-12-03, family rule 52 (i): on Windows, Python writes stdout and stderr to a pipe in the code page (cp1252), not UTF-8, and reads stdin the same way. Tardigrade's Windows road (0.1.10.4, and 0.1.11's first-act stop) prints only ASCII, so no person has been shown other bytes: a MISS.",
+   "promise": "On Windows the first act sets stdout, stderr and stdin to UTF-8 before anything prints, with the handler the run already uses (backslashreplace, T115), chosen over replace because under UTF-8 it replaces only a lone surrogate (a byte of a name that was not UTF-8), as a backslash form that names the byte where \"?\" would hide it, and it never raises. A test reads the raw bytes of a line with letters outside cp1252 (CJK) through the three pipes, the child started with -X utf8=0 and PYTHONUTF8 and PYTHONIOENCODING removed; on Linux the C locale's ASCII stands in for the code page. Its Windows proof is that same test run by a Windows Python.",
+   "codon": "G5.54",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_54_on_windows_the_streams_are_utf8_from_the_first_act_and_a_line_outside_the_code_page_comes_through_whole",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T187",
    "seen": "2026-12-03, a stock Ubuntu 26.04.1 virtual machine, Claude Code 2.1.336, four restarts (three clean, one hard power-off): for sessions never named, Claude Code wrote a derived name per start (sessions/<pid>.json nameSource \"derived\"); the record took each new one and the census showed it, so the name the person sees moved at every boot (the tmux name stayed; revive found each session by its id; nothing was lost).",
    "promise": "For a session Claude Code names by derivation, the record keeps a name the person can recognise (the first one seen, or the tmux name) and the census shows that one; a name the person gave is kept as given. Seen on Claude Code 2.1.336, for sessions never named. A test plants a derived name that changes at each start.",

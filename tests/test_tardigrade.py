@@ -11950,6 +11950,48 @@ class WindowsFirstAct(unittest.TestCase):
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (1, self.WORDS + "\n", ""), form)
             self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
 
+    def test_G5_54_on_windows_the_streams_are_utf8_from_the_first_act_and_a_line_outside_the_code_page_comes_through_whole(self):
+        """T191 (family rule 52 (i)): Windows' Python writes stdout and stderr to a pipe in the code page (cp1252),
+        not UTF-8, and reads stdin the same way. From the first act on, all three are UTF-8, with a handler that never
+        raises. How it runs here: G5.51's stand-in, the child started with -X utf8=0 (UTF-8 mode is the default from
+        Python 3.15), PYTHONUTF8 and PYTHONIOENCODING removed, LC_ALL=C (on Linux the C locale's ASCII stands in
+        for the code page; on Windows it changes nothing). After the stop, the runner reads one line from stdin and
+        writes it to stdout and stderr: a folder's name with CJK letters outside cp1252, one letter in it and a dash.
+        Its raw bytes must come through whole on all three pipes. Line ends are read as LF (a Windows pipe writes
+        CRLF). Red on the head before it: the streams kept the code page, and the line came back in backslash
+        forms."""
+        line = "C:\\Users\\\u540d\u524d\\caf\u00e9 \u2014 work"
+        runner = self.RUNNER.replace(
+            "runpy.run_path(script, run_name='__main__')\n",
+            "code = 0\n"
+            "try:\n"
+            "    runpy.run_path(script, run_name='__main__')\n"
+            "except SystemExit as e:\n"
+            "    code = e.code\n"
+            "got = sys.stdin.readline()\n"
+            "sys.stdout.write(got)\n"
+            "sys.stderr.write(got)\n"
+            "sys.stdout.flush()\n"
+            "sys.stderr.flush()\n"
+            "sys.exit(code)\n") % (self.POSIX_ONLY,)
+        for form, code, first in ((["census"], 1, self.WORDS + "\n"), (["--version"], 0, None)):
+            home = tempfile.mkdtemp(dir=self.tmp)
+            with open(os.path.join(home, "tardigrade-test-home"), "w", encoding="utf-8") as f:
+                f.write(MARK_TEXT + "\n")
+            env = {k: v for k, v in os.environ.items()
+                   if not k.startswith("TARDIGRADE_") and k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+            env.update(HOME=home, USERPROFILE=home, TARDIGRADE_TESTING="1", LC_ALL="C")
+            r = subprocess.run([sys.executable, "-X", "utf8=0", "-I", "-B", "-c", runner, SCRIPT] + form, cwd=home,
+                               env=env, input=(line + "\n").encode("utf-8"), capture_output=True, timeout=60)
+            out, err = r.stdout.replace(b"\r\n", b"\n"), r.stderr.replace(b"\r\n", b"\n")
+            want = (line + "\n").encode("utf-8")
+            self.assertEqual(r.returncode, code, (form, err[-400:]))
+            self.assertTrue(out.endswith(want), (form, out[-200:]))
+            if first is not None:
+                self.assertEqual(out, first.encode("utf-8") + want, form)
+            self.assertEqual(err, want, form)
+            self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
+
 
 class Names(Base):
     """G5.28 (T109). The world of every test in this file is LC_ALL=C with no TMUX: the one in which the real tmux
@@ -12187,7 +12229,8 @@ class Names(Base):
         for m in main:
             first = ast.unparse(m.body[0])
             self.assertIn("sys.stdout, sys.stderr", first, "the streams are not the first thing the run sets")
-            self.assertIn("reconfigure(errors='backslashreplace')", first)
+            self.assertIn("errors='backslashreplace')", first)
+        self.assertIn("reconfigure(encoding='utf-8', errors='backslashreplace')", ast.unparse(main[0].body[0]))  # T191
 
     def test_G5_28_the_tools_code_puts_the_tmux_program_into_a_call_in_one_place_only(self):
         """the wrapper test above holds the roads it walks; this one reads the code, so that a road it does not walk
