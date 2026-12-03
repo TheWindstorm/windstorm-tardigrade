@@ -2571,6 +2571,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T182",
+   "seen": "2026-12-03, a new Claude Code dialog after a start (\"Autocompact now defaults to 400k tokens\", three choices, the first one applying a settings change on Enter) was seen on a restarted session. Planted from its words, the wake-up note's gate let a note be typed into it when its choices carry no number and the empty input box shows below it. Its real look is not read.",
+   "promise": "No wake-up note, and no key of the note, is typed while any choice list is open on the screen: a line that carries the cursor mark and is not the input box's own line holds the note, numbered or not, whether the input box shows below the list or not. The note's time is written with no bare digit that could choose an item. A test plants the dialog all four ways and the digit case, and the real screen when it is read.",
+   "codon": "G2.80",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

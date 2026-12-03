@@ -267,6 +267,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G2.77 | Due in 0.1.12 (T173). A typed revive whose terminal goes away finishes and writes its count; a terminate leaves one line that says it was stopped and the step. | Not built yet. |
 | G2.78 | Due in 0.1.12 (T178). The trust answer sends Down only with the cursor mark seen on another choice; with no mark it looks again, and says it will. | Not built yet. |
 | G2.79 | Due in 0.1.12 (T179). Every line a revive writes says its fact in words a person reads without the code. | Not built yet. |
+| G2.80 | Due in 0.1.11 (T182). No wake-up note is typed while a choice list is open on the screen, numbered or not, the input box below it or not. | Not built yet. |
 
 ### G3 Census: say what is running and what is not
 
