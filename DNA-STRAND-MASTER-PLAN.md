@@ -256,6 +256,10 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G2.71 | Due in 0.1.11 (T155; a direction, the one design makes it final). A revive that finds the lock of a run that did not finish says what it knows, that a revive did not finish, and names no cause it cannot tell; where it can tell that a logout ended the boot run, it says so. | `test_G2_71_a_lock_left_by_a_revive_names_only_the_cause_it_can_tell_and_a_stopped_boot_run_says_so` |
 | G2.72 | Due in 0.1.11 (T156). A command given a word it does not read does nothing: before its first act it names the word it could not use and the form it does read, and ends with exit 2, as an unknown command does. | `test_G2_72_a_word_a_command_does_not_read_stops_it_before_its_first_act` |
 | G2.73 | Due in 0.1.11 (T160). A revive whose lock the system refuses ends in the tool's own words, never a traceback, with the one step and an exit code that says nothing came back. | `test_G2_73_a_revive_whose_lock_the_system_refuses_ends_in_its_own_words` |
+| G2.74 | Due in 0.1.12 (T169). On a Mac the boot window counts from the person's own login at the screen, read plainly, never from the machine's start, which with FileVault on includes the wait at the disk password. | Not built yet. |
+| G2.75 | Due in 0.1.12 (T171). A recorded session whose folder cannot be reached is never started in another folder, and the line tells a folder that is not there from one that could not be reached. | Not built yet. |
+| G2.76 | Due in 0.1.12 (T172). A session that comes back with a login token where its row had none, or the other way, is said in those words, never as another login, with a step that changes it. | Not built yet. |
+| G2.77 | Due in 0.1.12 (T173). A typed revive whose terminal goes away finishes and writes its count; a terminate leaves one line that says it was stopped and the step. | Not built yet. |
 
 ### G3 Census: say what is running and what is not
 
@@ -365,6 +369,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G5.42 | Due in 0.1.12 (T164). Setup and uninstall force what they wrote and removed to the disk before they say so. | Not built yet. |
 | G5.44 | Due in 0.1.12 (T166). At an upgrade with a settings file that cannot be read, the copy that a restart runs has the cure before setup stops. | Not built yet. |
 | G5.45 | T167. What an older installed copy starts is said only where the settings file could not be read; where it reads, the version, the condition and that the rest is not known, and setup says it only where it ended without replacing that copy. | `test_G5_45_what_an_older_installed_copy_starts_is_said_only_where_the_settings_file_could_not_be_read` |
+| G5.46 | Due in 0.1.12 (T170). A copy older than the one that last wrote the record changes nothing and says which version wrote it, with the one step. | Not built yet. |
 | G5.4 | `uninstall` removes the service and the timer and touches no running session and no record. | Not verified by a test. |
 
 ### G7 Tests
