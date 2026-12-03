@@ -132,6 +132,10 @@ It worked and it was not good enough, and both halves are lessons.
   service's own fixed wait, 45 s. So 45 s of the 4 min 35 s are ours, and the rest is that machine's start. So: the
   boot run says when it began and what it waited for (G5.8), its own wait becomes a setting, `boot_wait_s`, still 45 s
   by default until a machine has shown a shorter one is safe, and `report` (G3.8) shows the parts.
+- The boot wait measured again, 2026-12-03, on a fresh desktop rebooted twice (a clean reboot, then a hard
+  power cut): the user's services were up 8 s and 9 s after boot, and every session was loaded 1 min 44 s and
+  1 min 47 s after boot, of which the fixed wait, 45 s, was 43%. A measure, not a lesson: `boot_wait_s` stays
+  45 s until a machine has shown a shorter one is safe (G5.8).
 - From the agent that runs that machine, who did by hand what the skill did not do. Nobody woke the sessions: all
   98 came back idle, as that machine was set, their watchers were gone, and 70 minutes later only 9 had done
   anything (G2.37). `/tmp` is emptied by a reboot, and tools some sessions relied on lived there (G2.37, G3.10).
@@ -167,6 +171,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G1.25 | T138. Where the boot run came after the boot window and did nothing, the record is not skipped for the rest of that boot: a revive by hand that is no dry run, was asked for every session on the record (no `--only`) and reached its report outside the boot window is this boot's revive, and the next record writes. Inside the window, with `--only`, in a dry run, or before its report it is not, and the boot run's own turn stays. Never over a record file that is not whole (whole means: not there, or an object with a list of sessions): then no marker is written and the run says so in one line (what the tool does with such a file: T142, due 0.1.11). While the record waits, the census says of a session that is not on it that the record waits for this boot's revive, and the step, never "the next record takes it"; the header over sessions started new under a new id says the same and never "the next record takes the new id". Seen 2026-11-26 on a stock Ubuntu 24.04 virtual machine with 0.1.10.4's work before this change: 5 record runs skipped in 24 minutes, 2 of them after a revive by hand. | `test_G1_25_a_whole_revive_by_hand_ends_the_standstill_and_the_record_goes_on`, `test_G1_25_a_revive_of_one_session_or_one_inside_the_window_is_not_this_boots_revive`, `test_G1_25_a_whole_revive_by_hand_in_which_one_start_fails_is_this_boots_revive_too`, `test_G1_25_a_revive_by_hand_writes_no_marker_over_a_record_file_that_is_not_whole`, `test_G1_25_the_census_does_not_say_the_next_record_takes_a_new_id_while_the_record_waits` |
 | G1.26 | Due in 0.1.11 (T152; a direction, the one design makes it final). Sessions that ended with the account's service manager, and not by their owner's hand, are not let go by the record job. | `test_G1_26_sessions_that_ended_with_the_service_manager_wait_for_this_starts_boot_run` |
 | G1.27 | Due in 0.1.11 (T168; filed: waits for a real report). Every write of the record holds one lock from its read of the record to its write, so that two writes never cross; a lock that cannot be taken never stops the record. | `test_G1_27_two_writes_of_the_record_never_cross` |
+| G1.28 | Due in 0.1.12 (T180). The README's limits say a session started in the last 5 minutes before the machine stops is not on the record. | Not built yet. |
 | G1.3 | While the machine is still starting, and (once setup has run) until this boot's revive has finished, `record` writes nothing. | `test_G1_3_record_waits_while_the_machine_is_still_starting` |
 | G1.4 | When no session is live, the previous record is kept. | `test_G1_4_record_never_replaces_the_record_with_an_empty_list` |
 | G1.5 | A recorded session that is no longer live moves to the "down" list with the time, and the record before each write is kept as `lanes.json.prev`. | `test_G1_5_a_session_that_went_down_moves_to_the_down_list` |
@@ -260,6 +265,8 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G2.75 | Due in 0.1.12 (T171). A recorded session whose folder cannot be reached is never started in another folder, and the line tells a folder that is not there from one that could not be reached. | Not built yet. |
 | G2.76 | Due in 0.1.12 (T172). A session that comes back with a login token where its row had none, or the other way, is said in those words, never as another login, with a step that changes it. | Not built yet. |
 | G2.77 | Due in 0.1.12 (T173). A typed revive whose terminal goes away finishes and writes its count; a terminate leaves one line that says it was stopped and the step. | Not built yet. |
+| G2.78 | Due in 0.1.12 (T178). The trust answer sends Down only with the cursor mark seen on another choice; with no mark it looks again, and says it will. | Not built yet. |
+| G2.79 | Due in 0.1.12 (T179). Every line a revive writes says its fact in words a person reads without the code. | Not built yet. |
 
 ### G3 Census: say what is running and what is not
 

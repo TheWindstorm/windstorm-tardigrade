@@ -2504,7 +2504,7 @@
   },
   {
    "id": "T175",
-   "seen": "Read in the code, 2026-12-03, after a fresh desktop whose one session ran in a Herdr pane with no tmux: such a session is recorded to come back in tmux on the tool's own socket, its Herdr tab attached; no test plants it and no machine has shown it.",
+   "seen": "Read in the code, 2026-12-03, after a fresh desktop whose one session ran in a Herdr pane with no tmux: such a session is recorded to come back in tmux on the tool's own socket, its Herdr tab attached; no test plants it and no machine has shown it. Seen twice in the wild, steered, not a proof: on a fresh Ubuntu 26.04 desktop with Herdr 0.9.5 and 0.1.10.4, set up by its keeper by hand (its own tmux server and trust answering), after a clean reboot and after a hard power cut, a session that had run in a Herdr pane outside tmux came back in tmux, one copy, and its Herdr tab was attached to it; Herdr itself had brought back only empty shells.",
    "promise": "A session that ran in a Herdr pane outside tmux comes back in tmux and the person sees it in its Herdr tab, attached; where Herdr is not running, the log and the census say so and how to open it. A test plants a Claude whose parent is Herdr and reads the row (socket, name, tab and workspace labels), the start, and the attach into that tab. The README says it in one sentence where it speaks of Herdr. Before the sitting, a read of what Herdr itself restores into the pane.",
    "codon": "G4.14",
    "owner": "maintainer",
@@ -2527,6 +2527,48 @@
    "test": "test_G5_49_the_readmes_needs_name_git_with_the_line_that_installs_it",
    "proven": "",
    "issue": 189,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T178",
+   "seen": "2026-12-03, after a hard power cut on a fresh desktop with trust answering on: a resumed session's trust question was seen with no cursor mark on Yes; the log said \"left for you\", and the next pass answered it 11 s later. Its cause is not read: no screen was captured; a screen still being drawn is one guess.",
+   "promise": "The trust answer sends Down only when the cursor mark is seen on a choice other than Yes; with no mark seen it looks again. Until the run gives up, its line says it will look again, never \"left for you\". Enter is still sent only with the cursor on Yes. A test plants the dialog drawn without its cursor mark, then with it, and reads that no Down is sent and that Yes is answered.",
+   "codon": "G2.78",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T179",
+   "seen": "2026-12-03, a revive log read after two reboots: \"up (child marker absent)\" and \"started (1 of at most 4 not yet seen up)\" are true, but they say nothing a person can use.",
+   "promise": "Every line a revive writes says its fact in words a person reads without the code: \"up (child marker absent)\" says that the session saves its conversation; the start line says how many are still starting. A test reads the lines.",
+   "codon": "G2.79",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T180",
+   "seen": "2026-12-03, a hard power cut 4 min 35 s after the last record: the record file was whole and every session in it came back; whether any session was started between the last record and the cut was not read.",
+   "promise": "The README's limits say the record is written every 5 minutes and at no other time, a shutdown included, so a session started in the last 5 minutes before the machine stops, by a shutdown or without one (a power cut, a crash, a forced reset), is not on the record and does not come back. A test reads that sentence.",
+   "codon": "G1.28",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
    "moved_why": "",
    "moved_by_person": ""
   }
