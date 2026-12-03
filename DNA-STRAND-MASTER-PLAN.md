@@ -172,6 +172,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G1.26 | Due in 0.1.11 (T152; a direction, the one design makes it final). Sessions that ended with the account's service manager, and not by their owner's hand, are not let go by the record job. | `test_G1_26_sessions_that_ended_with_the_service_manager_wait_for_this_starts_boot_run` |
 | G1.27 | Due in 0.1.11 (T168; filed: waits for a real report). Every write of the record holds one lock from its read of the record to its write, so that two writes never cross; a lock that cannot be taken never stops the record. | `test_G1_27_two_writes_of_the_record_never_cross` |
 | G1.28 | Due in 0.1.12 (T180). The README's limits say a session started in the last 5 minutes before the machine stops is not on the record. | Not built yet. |
+| G1.31 | Due in 0.1.12 (T187). A session Claude Code names by derivation keeps, on the record and in the census, a name the person can recognise; a name the person gave is kept as given. | Not built yet. |
 | G1.3 | While the machine is still starting, and (once setup has run) until this boot's revive has finished, `record` writes nothing. | `test_G1_3_record_waits_while_the_machine_is_still_starting` |
 | G1.4 | When no session is live, the previous record is kept. | `test_G1_4_record_never_replaces_the_record_with_an_empty_list` |
 | G1.5 | A recorded session that is no longer live moves to the "down" list with the time, and the record before each write is kept as `lanes.json.prev`. | `test_G1_5_a_session_that_went_down_moves_to_the_down_list` |
@@ -268,6 +269,8 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G2.78 | Due in 0.1.12 (T178). The trust answer sends Down only with the cursor mark seen on another choice; with no mark it looks again, and says it will. | Not built yet. |
 | G2.79 | Due in 0.1.12 (T179). Every line a revive writes says its fact in words a person reads without the code. | Not built yet. |
 | G2.80 | Due in 0.1.11 (T182). No wake-up note is typed while a choice list is open on the screen, numbered or not, the input box below it or not. | `test_G2_80_no_wake_up_note_while_a_choice_list_is_open_numbered_or_not_the_box_below_or_not` |
+| G2.81 | Due in 0.1.12 (T188). With no prompt history file yet, the log says "no prompt history yet", with no error name. | Not built yet. |
+| G2.82 | Due in 0.1.12 (T189). The wake-up note says a command that was running when the machine lost power may not show in the history. | Not built yet. |
 
 ### G3 Census: say what is running and what is not
 

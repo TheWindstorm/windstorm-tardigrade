@@ -2613,6 +2613,48 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T187",
+   "seen": "2026-12-03, a stock Ubuntu 26.04.1 virtual machine, Claude Code 2.1.336, four restarts (three clean, one hard power-off): for sessions never named, Claude Code wrote a derived name per start (sessions/<pid>.json nameSource \"derived\"); the record took each new one and the census showed it, so the name the person sees moved at every boot (the tmux name stayed; revive found each session by its id; nothing was lost).",
+   "promise": "For a session Claude Code names by derivation, the record keeps a name the person can recognise (the first one seen, or the tmux name) and the census shows that one; a name the person gave is kept as given. Seen on Claude Code 2.1.336, for sessions never named. A test plants a derived name that changes at each start.",
+   "codon": "G1.31",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T188",
+   "seen": "2026-12-03, a stock Ubuntu 26.04.1 virtual machine, Claude Code 2.1.336, four restarts (three clean, one hard power-off), a fresh account with no prompt typed: the revive log said the prompt history \"could not be used (FileNotFoundError)\".",
+   "promise": "Where there is no prompt history file yet, the log says \"no prompt history yet\", with no error name; a history that is there but cannot be read keeps its own words. A test runs a revive in a home with none.",
+   "codon": "G2.81",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T189",
+   "seen": "2026-12-03, a stock Ubuntu 26.04.1 virtual machine, Claude Code 2.1.336, four restarts (three clean, one hard power-off), once, after the hard power-off (the machine's process killed): a ! shell command that was running at the cut left no trace in the revived session's redrawn history; after the two clean restarts before it the same command showed \"(No output)\".",
+   "promise": "The wake-up note adds one plain line: a command that was running when the machine lost power may not show in the history. A test reads the note's words.",
+   "codon": "G2.82",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
