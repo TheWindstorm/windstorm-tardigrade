@@ -13553,6 +13553,13 @@ class Strand(unittest.TestCase):
         seen = collections.Counter(re.findall(r"^\| ((?:G|INV)[0-9.]+) \|", plan, re.M))
         self.assertEqual([c for c, n in seen.items() if n > 1], [], "a codon is used for two claims")
 
+    def test_a_rows_issue_is_a_number_or_null_never_a_url_or_text(self):
+        """seen 2026-12-03: three new rows were first written with the issue as its address, and every test passed"""
+        rows = json.loads(fread(os.path.join(ROOT, "PROMISES.json")))["rows"]
+        bad = [(r["id"], r.get("issue")) for r in rows
+               if "issue" not in r or not (r["issue"] is None or (type(r["issue"]) is int and r["issue"] > 0))]
+        self.assertEqual(bad, [], "an issue is the issue's number, or null where none is filed")
+
 
 def catalog_ref_commit(root, url, ref):
     """the commit a release tag points to (G5.13, T64): from this clone when the tag is in it, else asked of the
