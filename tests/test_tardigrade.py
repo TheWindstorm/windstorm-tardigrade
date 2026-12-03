@@ -5016,7 +5016,7 @@ class Revive(Base):
         after a start (captured as plain text, 2026-12-03). The mark is where the cursor sits, never a colour: a
         past prompt and the input box begin at the line's first column, a list's cursor line is indented. A mark at
         the first column that is not the input box's own line is a past prompt only when drawn on a background, as
-        every built-in theme of 2.1.335 draws one; otherwise it cannot be placed and holds the note (fail-safe:
+        seen with 2.1.335 in its six built-in themes; otherwise it cannot be placed and holds the note (fail-safe:
         colour only ever lets a note go, never causes a key)."""
         tg = self.load_tool()
         E, R = "\x1b", "\u2500" * 60
@@ -5027,8 +5027,8 @@ class Revive(Base):
             return "\n".join(("  \u276f " if i == 0 else "    ") + (f"{i + 1}. " if num else "") + c
                              for i, c in enumerate(ch))
         head = "  Autocompact now defaults to 400k tokens\n  Auto will now compact near 400k tokens instead of 1M."
-        # a past prompt as an unsigned Claude Code 2.1.335 drew it, read with -e (2026-12-03): every built-in theme,
-        # a 256-colour pane, a 16-colour terminal. Each is drawn on a background; with NO_COLOR nothing is.
+        # a past prompt as seen with an unsigned Claude Code 2.1.335, in its six built-in themes, at 16 and 256
+        # colours (read with -e, 2026-12-03): each on a background. With NO_COLOR nothing is styled.
         past = {"dark": f"{E}[38;2;153;153;153m{E}[48;2;55;55;55m\u276f {E}[38;2;255;255;255mcarry on{E}[0m",
                 "light": f"{E}[38;2;102;102;102m{E}[48;2;240;240;240m\u276f {E}[38;2;0;0;0mcarry on{E}[0m",
                 "light-daltonized": f"{E}[38;2;102;102;102m{E}[48;2;220;220;220m\u276f carry on{E}[0m",
@@ -5079,7 +5079,8 @@ class Revive(Base):
         flat = " ".join(fread(os.path.join(ROOT, "README.md")).split())
         self.assertIn("shows no question and no list of choices", flat)
         self.assertIn("Where Claude Code draws no colour (`NO_COLOR` set), an earlier prompt near the foot of the screen "
-                      "cannot be told from such a list", flat)
+                      "cannot be told from such a list: a revived session whose last prompt is near the foot comes back "
+                      "without its wake-up message, and the log and `report` name it", flat)
         self.assertTrue(tg.choice_open(real))
         self.assertFalse(goes(real))
         self.assertTrue(tg.choice_open(f"\u25cf Done.\n  Pick one\n  Enter to confirm \u00b7 Esc to close\n\n{box}"))

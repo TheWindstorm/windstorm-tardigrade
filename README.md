@@ -627,8 +627,8 @@ Setup tells you this for your machine. It never changes it for you.
   screen shows the cursor on "Yes, I trust".
 - It types one thing of its own, the wake-up message, and only into a session it started itself that is loaded,
   idle and shows no question and no list of choices. `"wake": "idle"` switches that off. Where Claude Code draws no
-  colour (`NO_COLOR` set), an earlier prompt near the foot of the screen cannot be told from such a list, so a revived
-  session whose last prompt is near the foot gets no wake-up message, and the log says why.
+  colour (`NO_COLOR` set), an earlier prompt near the foot of the screen cannot be told from such a list: a revived
+  session whose last prompt is near the foot comes back without its wake-up message, and the log and `report` name it.
 - **Nothing but the start command is on a command line.** A command line is visible to every `pkill -f WORD` on the
   machine, so the message is typed, and a session's settings are in a start file only you can read. Claude Code's
   own command line is what you would have typed: its flags and `--resume`.

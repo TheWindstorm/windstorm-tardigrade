@@ -3759,8 +3759,8 @@ def choice_open(styled):
     takes the input box's place or is drawn above an empty box; its mark is where the cursor sits. A cursor line that
     is indented is a list (Claude Code 2.1.335: its settings dialog by 2, its folder question by 1, both read), and so
     is a list's own foot, "Enter to confirm". A mark at the first column is the input box's own line (right under a
-    rule) or a past prompt; every built-in theme of 2.1.335 draws a past prompt on a background (read with -e,
-    2026-12-03), and with NO_COLOR nothing is. A mark at the first column on no background cannot be placed, so it
+    rule) or a past prompt. A past prompt on a background was seen with Claude Code 2.1.335, in its six built-in
+    themes, at 16 and 256 colours (read with -e, 2026-12-03); with NO_COLOR nothing is styled. A mark at the first column on no background cannot be placed, so it
     holds the note: colour only ever lets a note go. Holding by mistake costs a note; typing by mistake chooses."""
     raw = [ln for ln in cut_lines(styled) if SGR.sub("", ln).strip()][-(15 + under_box(styled)):]
     plain = [SGR.sub("", ln) for ln in raw]
