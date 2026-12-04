@@ -3036,6 +3036,20 @@
    "issue": 194,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T201",
+   "seen": "2026-12-04, a read in the test world (tmux 3.4) with the released 0.1.10.4: a tmux session named by its person with a $ before a letter (\"a$b c\"), recorded, a restart, one revive. The revive gave up (T199) and left its waiting screen in a tmux session under a name escaped once more. That screen's program is a Python process that ignores Ctrl+C, hangup and terminate and ends only when its terminal goes: 60 and 180 seconds after the revive ended it was still running, its window saying that the restore had stopped and to run `tardigrade revive`. The census said nothing of it: not as Tardigrade's own, and not that it is not counted. A revive from 0.1.11 on brings the session back once under its own name and leaves that screen where it stands (read the same day). Ending its tmux session by its id ended the program. A MISS: a process of Tardigrade's is left running and nothing names it. Ruled 2026-12-04, due 0.1.12.",
+   "promise": "The census names every waiting screen of Tardigrade's that runs with no session of its own to wait for, whatever its tmux session is called and whichever version of Tardigrade left it: it is shown as Tardigrade's own, with the session it was waiting for, that its program is still running and that it ends only with its tmux session, and with one next step that ends it by its tmux session's id; a waiting screen of an older version under an escaped name is told by Tardigrade's mark on its tmux session, never by its name. Where whether a tmux session is such a screen cannot be read, the census says that, and never counts it as nothing. Tests: a waiting screen left by the released 0.1.10.4 under an escaped name beside the same session brought back by this version (named, with its step, and the step taken ends it); one whose mark cannot be read (said so). Each fails on the code before this row.",
+   "codon": "G3.47",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
