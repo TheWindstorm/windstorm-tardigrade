@@ -2980,6 +2980,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T196",
+   "seen": "2026-12-04, on a test machine (Linux), when a census there listed a down session from an earlier test that the machine's keeper did not recognise: on the down list since 2026-11-22; record --force moved nothing. Read in the code (scripts/tardigrade.py, record: down_keep_days, 14): a session on the down list is dropped at the first record 14 days after it was moved there. The README never says so, its settings table does not list down_keep_days, and the census says when a session went down but never when it leaves. A person who wants one back later learns it is gone only when revive --only cannot find it. Claude Code's own cleanup of a conversation (cleanupPeriodDays, default 30 days after its last write) read in Claude Code 2.1.336's own code. A MISS; no hold on 0.1.11.",
+   "promise": "The README's down-list paragraph says a session stays on the down list down_keep_days days (14 by default), is dropped at the first record after that, and after that cannot be brought back with revive --only; its conversation stays on this computer until Claude Code's own cleanup deletes it (by default 30 days after it was last written; Claude Code's cleanupPeriodDays setting), and until then claude --resume in its folder opens it. The README names down_keep_days and its default, 14, in its settings table. Under the census table each down-list session's line says \"leaves the list after YYYY-MM-DD HH:MM\", in this machine's local time and the census's own date form. The census line follows the setting: a test plants a value other than 14 and reads the census line's date. No command to drop one by hand.",
+   "codon": "G1.32",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
