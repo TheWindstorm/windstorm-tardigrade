@@ -2994,6 +2994,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T197",
+   "seen": "2026-12-04, a world built on purpose on a Linux test machine (Claude Code 2.1.336 at ~/.local/bin/claude and an older npm copy, 2.1.280, at /usr/bin/claude): with /usr/bin put first on PATH, revive --dry-run --all printed each session's line as \"claude --permission-mode ... --resume <id>\", with no path and no version, nothing about 2.1.280. No session was seen starting on a stale claude. Read in the code: the claude line runs in `exec bash -ic '. <start file>'` (zsh: -lic) in a tmux pane; its PATH is the tmux server's (Tardigrade's `path` setting where Tardigrade starts the server, the running server's own where one runs), and then the shell's start files run and can change it. A dry run does not run those files (they are the person's: G5.19). A MISS; no hold on 0.1.11.",
+   "promise": "revive --dry-run (and --all) names the claude a start would run only where it can know it: where the claude_command is an absolute path, that file. Otherwise it says it could not tell, and why (the shell's start files run first and can change PATH), and never names a file it did not resolve the way the start does. After a revive's starts, each started session's line names the file its process runs (the kernel's own name for the running program, its real path) and that file's version. Beside both, the version the session last ran, read from the end of its own transcript (the last line that carries a version), with three answers: a version, \"not recorded\", or \"could not be read\"; nothing is decided on the third. Where the version found is older than the version it last ran, the line says \"older than the version it last ran\". A version is read by running the file with --version, a time limit of 10 seconds and no stdin; a time-out or a non-zero exit is \"could not be read\". It never picks another claude by itself: which one runs stays the person's setting. Tests: one real stand-in session started both ways (an absolute claude_command; a plain claude with a planted start file that puts an older claude first) and the file it ran compared with the one the dry run named, or with its \"could not tell\"; a planted older claude, a --version that hangs, one that exits non-zero, a transcript with no version and one that cannot be read.",
+   "codon": "G1.33",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
