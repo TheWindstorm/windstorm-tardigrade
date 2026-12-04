@@ -2753,6 +2753,20 @@
    "issue": 196,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T200",
+   "seen": "2026-12-04, a read in the test world (tmux 3.4) on 0.1.11's build, with a ~/.tmux.conf holding a run-shell line and session-created and session-closed hooks that each write a line. To learn how tmux keeps a $ or a backslash in a name (T199), and a # (T119, released since 0.1.10.3), a revive made a session of its own on the person's own tmux server and ended it. Their session-created and session-closed hooks ran for that session. Where no server ran after the restart, the asking started their server (their tmux.conf read and its run-shell line run), the server ended with that session, and the real start started it a second time: the conf read twice, two servers. Where their server ran, the hooks ran for our session. A tmux.conf that starts a plugin when its server starts (a restore, for one) runs it twice. The released 0.1.10.4 does it in kind for a name with a #. A RUNS: something of the person's runs that they never asked for. Holds 0.1.11.",
+   "promise": "Asking tmux how it keeps a name runs nothing of the person's: the asking is done on a tmux server of Tardigrade's own (its own socket, in a folder of its own that only this account can enter, the same tmux program the session will be started with, no settings file read, TMUX not set), which it ends by that socket alone and whose folder it removes by its path. No session, hook, settings file or server of the person's is made, run, read or started by the asking. Where the person's tmux server is already running and its version is not the program's, what it does is not guessed: the session is not started under a guessed name and the line says so. One function asks for the #, the $ and the backslash. Tests: a ~/.tmux.conf with a run-shell line and both hooks, over six revives (a plain name, a $ and a #; no server running and one running): the conf is read once at most and only for the real start, the hook runs once and only for it, no session-closed hook runs, no second server of theirs, the session back once. It fails on the code before this row.",
+   "codon": "G5.60",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_60_asking_tmux_how_it_keeps_a_name_runs_nothing_of_the_persons_tmux_and_starts_no_server_of_theirs",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

@@ -2641,6 +2641,46 @@ class Revive(Base):
         self.assertNotIn("before it read", out)
         self.assertNotIn("~/.bashrc", out)
 
+    def test_G5_60_asking_tmux_how_it_keeps_a_name_runs_nothing_of_the_persons_tmux_and_starts_no_server_of_theirs(self):
+        """T200, seen 2026-12-04: to learn how tmux keeps a $, a backslash (T199) or a # (T119) in a name, the revive
+        made a session of its own on the person's own tmux server: their session-created and session-closed hooks ran
+        for it, and where no server ran it started theirs (their tmux.conf read), the server ended with that session,
+        and the real start started it again. A ~/.tmux.conf with a run-shell line and the two hooks, each writing a
+        line; six revives: a plain name, a $ before a letter and a #, each with no server running after the restart
+        and with one running (another session, started by hand). In every case the person's conf is read once at most
+        (only where the real start starts their server), the hook runs once, for the real start, no session-closed
+        hook runs, no other server of theirs is started, and the session comes back once."""
+        self.maxDiff = None
+        log = os.path.join(self.home, "hook.log")
+        with open(os.path.join(self.home, ".tmux.conf"), "w") as f:
+            f.write(f"run-shell 'echo conf-read >> {log}'\n"
+                    f"set-hook -g session-created 'run-shell \"echo created server #{{pid}} >> {log}\"'\n"
+                    f"set-hook -g session-closed 'run-shell \"echo closed server #{{pid}} >> {log}\"'\n")
+        seen, wants = {}, {}
+        for k, (name, world) in enumerate((("plain", "down"), ("a$b c", "down"), ("h#x", "down"),
+                                           ("plain", "up"), ("a$b c", "up"), ("h#x", "up"))):
+            if k:
+                self.reboot()
+            self.start_lane(name, "Read Lane")
+            other = self.start_lane("beta", "Beta Lane") if world == "up" else None
+            self.tg("record", "--force")
+            self.reboot()
+            if other:
+                self.by_hand(other, "beta")
+            self.cfg({"retry_min": 0.1})
+            before = self.tmux(self.sock, "display", "-p", "#{pid}")[1].strip()
+            self.assertEqual(bool(before), world == "up", name + " " + world)
+            open(log, "w").close()
+            n = len(self.launches())
+            rc, out = self.tg("revive")
+            self.wait_launches(n + 1)
+            time.sleep(2)
+            after = self.tmux(self.sock, "display", "-p", "#{pid}")[1].strip()
+            want = ([] if before else ["conf-read"]) + [f"created server {after}"]
+            seen[name, world] = (fread(log).splitlines(), after == (before or after), len(self.launches()) - n)
+            wants[name, world] = (want, True, 1)
+        self.assertEqual(seen, wants)
+
     def test_G5_19_a_start_that_ended_with_a_code_is_named_with_the_code_and_is_not_counted_as_back(self):
         """T88, case 3: the session's start file was read and its command ended: not found (127), or by itself"""
         sid = self.one_up_one_down()
