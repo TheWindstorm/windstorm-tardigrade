@@ -41,17 +41,21 @@ import sys
 FLOOR = (3, 9)      # G5.11 (T58): the lowest Python this runs on (Apple's developer tools on macOS 13 bring 3.9.6)
 
 
-def too_old(found, floor=FLOOR):
+def too_old(found, floor=FLOOR, windows=None):
     """G5.11: the words for a Python below the floor; None at the floor or above. Asked before anything else is
     loaded or made. The whole file keeps to Python 3.6's grammar, so that an older python3 gets as far as this
-    and says so, instead of a SyntaxError that names no cause."""
+    and says so, instead of a SyntaxError that names no cause. G5.55 (T192): on Windows the words name python,
+    since python3 there is Windows' own stand-in from the Store, which runs nothing."""
     if tuple(found[:2]) >= tuple(floor):
         return None
-    return ("Windstorm Tardigrade stopped before doing anything: it runs on Python %d.%d or newer, and this python3 "
-            "(%s) is Python %s. Nothing was made or changed. Next step: start it with a python3 that is %d.%d or "
-            "newer (`python3 --version` says which one a command line finds)."
-            % (floor[0], floor[1], sys.executable or "its path is not known", ".".join(str(x) for x in found[:3]),
-               floor[0], floor[1]))
+    if windows is None:
+        windows = sys.platform.startswith("win")
+    py = "python" if windows else "python3"
+    return ("Windstorm Tardigrade stopped before doing anything: it runs on Python %d.%d or newer, and this %s "
+            "(%s) is Python %s. Nothing was made or changed. Next step: start it with a %s that is %d.%d or "
+            "newer (`%s --version` says which one a command line finds)."
+            % (floor[0], floor[1], py, sys.executable or "its path is not known", ".".join(str(x) for x in found[:3]),
+               py, floor[0], floor[1], py))
 
 
 if too_old(sys.version_info):

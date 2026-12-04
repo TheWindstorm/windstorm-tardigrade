@@ -2643,6 +2643,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "T192",
+   "seen": "2026-12-03, family rule 52 (j): on a stock Windows 11 laptop \"python3\" is the Microsoft Store's app alias; it prints Windows' own \"Python was not found\" and exits 9009 without reaching the script, even with Python installed (\"python\" ran 3.14; no \"py\" launcher). Tardigrade's README install line, its skill and its too-old words hand out python3, so a person or an agent on Windows never reached T185's words; the README's Windows line named no command. The README says Windows is not supported: a MISS.",
+   "promise": "Every command handed out for Windows names python (or py -3 where the launcher is), never python3: the README's Windows line names the command that reaches T185's words, what Windows' stand-in prints (\"Python was not found\", exit 9009), Python 3.9 or newer from python.org (the floor checked before T185's stop) and the App execution aliases switch; no step opens the Store. The skill says the same to an agent, and the too-old words name python on Windows. A test reads all three.",
+   "codon": "G5.55",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_55_on_windows_every_command_handed_out_names_python_not_the_stores_python3",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T187",
    "seen": "2026-12-03, a stock Ubuntu 26.04.1 virtual machine, Claude Code 2.1.336, four restarts (three clean, one hard power-off): for sessions never named, Claude Code wrote a derived name per start (sessions/<pid>.json nameSource \"derived\"); the record took each new one and the census showed it, so the name the person sees moved at every boot (the tmux name stayed; revive found each session by its id; nothing was lost).",
    "promise": "For a session Claude Code names by derivation, the record keeps a name the person can recognise (the first one seen, or the tmux name) and the census shows that one; a name the person gave is kept as given. Seen on Claude Code 2.1.336, for sessions never named. A test plants a derived name that changes at each start.",

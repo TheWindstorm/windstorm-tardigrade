@@ -388,6 +388,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G5.52 | Due in 0.1.11 (T186). The README's first screen, the plugin's description and the skill's description promise the name you gave a session, and the README says a session never named may show another name after each start. | `test_G5_52_the_readme_the_plugin_and_the_skill_promise_the_name_you_gave_it_not_the_same_name` |
 | G5.53 | Due in 0.1.11 (T190). Every text file keeps LF line ends: .gitattributes says so, and no file in the tree holds a carriage return. | `test_G5_53_every_text_file_keeps_lf_line_ends_by_gitattributes_and_holds_no_carriage_return` |
 | G5.54 | Due in 0.1.11 (T191). On Windows stdout, stderr and stdin are UTF-8 from the first act, with a handler that never raises: a line outside the code page comes through whole. | `test_G5_54_on_windows_the_streams_are_utf8_from_the_first_act_and_a_line_outside_the_code_page_comes_through_whole` |
+| G5.55 | Due in 0.1.11 (T192). Every command handed out for Windows names `python` (or `py -3`), never `python3`, Windows' own stand-in from the Store: the README's Windows line (with the alias's words, exit 9009 and the lowest Python that reaches T185's words), the skill, and the too-old words. | `test_G5_55_on_windows_every_command_handed_out_names_python_not_the_stores_python3` |
 | G5.4 | `uninstall` removes the service and the timer and touches no running session and no record. | Not verified by a test. |
 
 ### G7 Tests

@@ -8639,6 +8639,34 @@ end(0)
                         crlf.append(os.path.relpath(os.path.join(d, n), ROOT))
         self.assertEqual(crlf, [])
 
+    def test_G5_55_on_windows_every_command_handed_out_names_python_not_the_stores_python3(self):
+        """T192 (family rule 52 (j)): on a stock Windows 11 laptop "python3" is the Microsoft Store's app alias. It
+        prints Windows' own "Python was not found" and exits 9009 without reaching the script, even with Python
+        installed ("python" ran 3.14 there; no "py" launcher). So a person or an agent who followed python3 on Windows
+        never reached T185's words. The README's Windows line names the command that reaches them, what the alias
+        looks like and the lowest Python that reaches them (the floor of G5.11, checked before T185's stop), and no
+        step opens the Store. The skill says the same to an agent, and the too-old words name python on Windows."""
+        flat = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        line = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
+        self.assertEqual(len(line), 1, "one Windows line in the README")
+        win = " ".join(line[0].split("\n\n")[0].split())         # the line ends at the blank line after the list
+        for said in ("`python -I windstorm-tardigrade\\scripts\\tardigrade.py setup`", "`py -3`", "not `python3`",
+                     '"Python was not found"', "9009", "Python 3.9 or newer from python.org", "App execution aliases"):
+            self.assertIn(said, win)
+        for never in ("ms-windows-store:", "Microsoft Store app", "winget install"):
+            self.assertNotIn(never, flat)
+        skill = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
+        self.assertIn("On Windows run it with `python -I` (or `py -3 -I`), never `python3`", skill)
+        self.assertIn('"Python was not found"', skill)
+        tg = self.load_tool()
+        for old in ((3, 8, 18), (2, 7, 18)):
+            on_windows, elsewhere = tg.too_old(old, windows=True), tg.too_old(old, windows=False)
+            self.assertIn("start it with a python that is 3.9 or newer (`python --version` says", on_windows)
+            self.assertNotIn("python3", on_windows.replace(sys.executable, ""))      # the path found is the one exception
+            self.assertIn("start it with a python3 that is 3.9 or newer (`python3 --version` says", elsewhere)
+            self.assertEqual(tg.too_old(old), tg.too_old(old, windows=sys.platform.startswith("win")))
+        self.assertIsNone(tg.too_old((3, 9, 0), windows=True))
+
     def test_G5_17_on_a_mac_setup_asks_launchd_before_its_first_write_and_names_what_a_refused_job_left(self):
         # seen 2026-11-24 on a Mac account with no login at its screen (launchctl print gui/<uid>: exit 125): setup
         # wrote its copy and the revive job's file, then said only "launchd did not take ..." (T83)
