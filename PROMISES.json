@@ -3022,6 +3022,20 @@
    "issue": 193,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T184",
+   "seen": "2026-12-03, a real Mac (read only): the machine restarted and nobody logged in at its screen for four days; every agent of that login stopped, the record was last written two minutes before the restart, and sessions started again by hand in tmux ran while the record stood four days old. The census line of that kind gives the record's age with no word on why, as T137's seen line shows on Linux. Read in the code: \"RECORD NOT WRITTEN since TIME (AGE)\" comes only from the record job's own skip file, written when the job ran and skipped on failed reads for an hour or more; when the job does not run at all, nothing writes it, and report says nothing. A MISS; no hold on 0.1.11.",
+   "promise": "census and report say the age of the record in one of three answers: recent (written within three of the record job's runs: 15 minutes at its 5-minute interval, and three runs at any other); \"RECORD NOT WRITTEN since TIME (AGE)\", with why where a plain read of the system gives it (on Linux: the record timer is not active, or its last trigger; on a Mac: the record job is not loaded in this login, or no one has logged in at the screen since the machine started), or \"why not known\" where no such read answers; or \"the record's age could not be read\" when the record cannot be read, never taken as recent. Each says what it means: a restart now brings back only the sessions recorded before TIME. A test plants each answer, both systems' reasons and the unread case.",
+   "codon": "G1.30",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 194,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
