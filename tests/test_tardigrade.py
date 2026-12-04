@@ -3914,17 +3914,18 @@ class Revive(Base):
         kept = ("It never records a token or a key it finds in a session's environment: for a login token it keeps "
                 "the variable's name and an 8-digit one-way fingerprint. What %s into `claude_command`, "
                 "`account_command` or `start_command` %s is copied as written into each session's start file (in "
-                "Tardigrade's state folder, readable by %s only); a key written there is in those files until the "
+                "Tardigrade's state folder, readable by %s and this computer's administrators only); a key written there "
+                "is in those files until the "
                 "first revive after the session has left the record, and uninstall keeps that folder.")
         texts = [" ".join(fread(os.path.join(ROOT, *x)).split()) for x in (("README.md",),
                                                                            ("skills", "tardigrade", "SKILL.md"))]
-        self.assertIn(kept % ("you write", "yourself", "you"), texts[0])
-        self.assertIn(kept % ("the person writes", "themselves", "them"), texts[1])
+        self.assertIn(kept % ("you write", "yourself", "your account"), texts[0])
+        self.assertIn(kept % ("the person writes", "themselves", "their account"), texts[1])
         self.assertNotIn("never stores a token", " ".join(texts))
         files = {x: self.state(os.path.join("launch", x + ".sh")) for x in (a, b)}
         mode = lambda f: os.stat(f).st_mode & 0o7777
         self.assertEqual([mode(f) for f in files.values()] + [mode(os.path.dirname(files[a])), mode(self.state(""))],
-                         [0o600, 0o600, 0o700, 0o700], "readable by the person only")
+                         [0o600, 0o600, 0o700, 0o700], "mode 0600 for the start files, 0700 for their folders")
         pid_a = next(x["pid"] for x in new if a in x["argv"])
         self.kill(pid_a)                                    # alpha ends by itself (its pane keeps the shell it left)
         self.until(lambda: not running(pid_a), "alpha's Claude to end")
@@ -8666,6 +8667,53 @@ end(0)
             self.assertIn("start it with a python3 that is 3.9 or newer (`python3 --version` says", elsewhere)
             self.assertEqual(tg.too_old(old), tg.too_old(old, windows=sys.platform.startswith("win")))
         self.assertIsNone(tg.too_old((3, 9, 0), windows=True))
+
+    def test_G5_56_no_shipped_text_says_a_file_is_readable_by_the_person_alone(self):
+        """T193 (family rule 53): a mode the tool sets (0600, 0700) keeps out every other ordinary account, not the
+        computer's administrators: root, and any account that may become root, reads such a file on Linux and macOS,
+        and on a stock Windows profile the person's AppData grants SYSTEM and every administrator. On a home computer
+        a second person often has an administrator account. So no text of ours (the README, the skill, the tool's
+        words and help, a promise row, the plan) says a file or folder is readable by the person alone; where it says
+        who can read one, it says "your account and this computer's administrators". Words only: the modes the tool
+        sets and reads back stay as they are. The released sections of the changelog and the seen and proven lines
+        of the rows are history (what was written and seen then) and are not read."""
+        import json
+        import re
+        alone = re.compile(
+            r"only (you|they) can (read|open)|(readable|read|open) only by (you|them|the person|this user|the user)\b"
+            r"|readable by (you|them|the person|this user|the user) only\b"
+            r"|private to (you|them|the person|this user|the user)\b"
+            r"|(yours|theirs|this user's|the person's|the user's|your account's|their account's) only\b"
+            r"|(this|the) user only can read|(nobody|no one) else can (read|open)|only (your|their) account can",
+            re.I)
+
+        def flat(text):
+            return " ".join(text.split())
+        texts = {"README.md": fread(os.path.join(ROOT, "README.md")),
+                 "SKILL.md": fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")),
+                 "DNA-STRAND-MASTER-PLAN.md": fread(os.path.join(ROOT, "DNA-STRAND-MASTER-PLAN.md")),
+                 "scripts/tardigrade.py": fread(SCRIPT)}
+        log = fread(os.path.join(ROOT, "CHANGELOG.md"))
+        texts["CHANGELOG.md, not yet released"] = log[:log.index("\n## ")]      # each released section is history
+        rows = json.loads(fread(os.path.join(ROOT, "PROMISES.json")))["rows"]
+        texts["PROMISES.json promises"] = "\n".join(r["id"] + ": " + r["promise"] for r in rows)
+        found = [(name, m.group(0)) for name, text in texts.items() for m in alone.finditer(flat(text))]
+        self.assertEqual(found, [])
+        readme, help_text = flat(texts["README.md"]), flat(self.load_tool().__doc__)
+        self.assertIn("readable by their account and this computer's administrators only", flat(texts["SKILL.md"]))
+        for said in ("are readable by your account and this computer's administrators only (0600)",
+                     "in a start file that only your account and this computer's administrators can read"):
+            self.assertIn(said, readme)
+        self.assertIn("in a start file that only your account and this computer's administrators can read", help_text)
+        # the plant: each way of saying it the rule names is found, and the words that replace it are not
+        for plant in ("a start file only you can read", "readable by you only (0600)", "folders that are yours only",
+                      "this user's only (0600)", "written private to the user (0600)", "readable by the person only",
+                      "a file that this user only can read", "the state folder, readable by them only"):
+            self.assertTrue(alone.search(plant), plant)
+        for fine in ("readable by your account and this computer's administrators only (0600)",
+                     "readable by this user and the administrators only", "open to this user and the administrators only",
+                     "where only your account's background services stopped", "the person's own group"):
+            self.assertIsNone(alone.search(fine), fine)
 
     def test_G5_17_on_a_mac_setup_asks_launchd_before_its_first_write_and_names_what_a_refused_job_left(self):
         # seen 2026-11-24 on a Mac account with no login at its screen (launchctl print gui/<uid>: exit 125): setup

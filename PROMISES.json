@@ -534,7 +534,7 @@
   {
    "id": "T38",
    "seen": "2026-11-22, a Linux test machine: the per-boot 'revived' markers in the state folder had piled up (14 in two days), at mode 664, and the old ones are never read again.",
-   "promise": "only the newest few per-boot markers are kept, written private to the user (0600), like the record and the log.",
+   "promise": "only the newest few per-boot markers are kept, written readable by the user and the computer's administrators only (0600), like the record and the log.",
    "codon": "G2.42",
    "owner": "maintainer",
    "first_ship_in": "0.1.9",
@@ -975,7 +975,7 @@
   {
    "id": "T69",
    "seen": "2026-11-23, a real Mac (macOS 13, Claude Code 2.1.330) upgraded to 0.1.9 and then restarted: 0.1.9 kept the newest five per-boot markers and wrote its own two readable by the person only (0600), but the three it kept from earlier versions were still readable by others (0644). They would age out only as new boots replaced them.",
-   "promise": "setup and each boot run make every marker they keep readable by the person only, not only the ones they write; a test plants an old marker with a wider mode and sees it tightened.",
+   "promise": "setup and each boot run make every marker they keep readable by the person and the computer's administrators only (0600), not only the ones they write; a test plants an old marker with a wider mode and sees it tightened.",
    "codon": "G2.52",
    "owner": "maintainer",
    "first_ship_in": "0.1.10",
@@ -2651,6 +2651,20 @@
    "first_ship_in": "0.1.11",
    "ship_in": "0.1.11",
    "test": "test_G5_55_on_windows_every_command_handed_out_names_python_not_the_stores_python3",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T193",
+   "seen": "2026-12-04, family rule 53: on a stock Windows profile the person's AppData grants the person, SYSTEM and every administrator of the computer; on Linux and macOS root, and any account that may become root, reads a mode-600 file the same. Tardigrade's README said the record, the table, the progress file and the log are \"readable by you only (0600)\" in folders \"that are yours only (0700)\", and that a session's settings are \"in a start file only you can read\" (the tool's help said the same); two promise rows said \"private to the user\" (T38) and \"readable by the person only\" (T69). On a home computer a second person often has an administrator account. A narrow FALSE, there since 0.1.9 in released versions; it holds nothing.",
+   "promise": "No text of ours says a file or folder is readable by the person alone: where the README, the skill, the tool's words and help, a promise or the plan says who can read one, it says your account and this computer's administrators. Words only: the modes the tool sets (0600, 0700) and reads back stay as they are. A test reads every shipped text (the released changelog sections and the seen and proven lines are history and are not read) and fails on each way of saying it alone; it also reads the new words in the README and the help.",
+   "codon": "G5.56",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_56_no_shipped_text_says_a_file_is_readable_by_the_person_alone",
    "proven": "",
    "issue": null,
    "moved_why": "",

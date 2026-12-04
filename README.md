@@ -483,8 +483,10 @@ Known edge until 0.1.12 (T70): the permission mode that census and the dry run s
 that Claude Code runs in another mode was shown as "default" (seen once, with auto mode), and it came back in the
 mode Claude Code kept for it.
 
-The record, the table at `tsv_path`, the progress file and the log are readable by you only (0600), in folders
-that are yours only (0700), because they hold start flags word for word.
+The record, the table at `tsv_path`, the progress file and the log are readable by your account and this
+computer's administrators only (0600), in folders open to your account and this computer's administrators only
+(0700), because they hold start flags word for word. A mode keeps out every other ordinary account, never an
+administrator.
 
 **The first minutes:** a restore starts several sessions at a time (`starts_at_once`), so on a machine with many
 sessions the last can take a while. From the first minute, each place a session will come back to (its tmux
@@ -631,13 +633,14 @@ Setup tells you this for your machine. It never changes it for you.
   colour (`NO_COLOR` set), an earlier prompt near the foot of the screen cannot be told from such a list: a revived
   session whose last prompt is near the foot comes back without its wake-up message, and the log and `report` name it.
 - **Nothing but the start command is on a command line.** A command line is visible to every `pkill -f WORD` on the
-  machine, so the message is typed, and a session's settings are in a start file only you can read. Claude Code's
+  machine, so the message is typed, and a session's settings are in a start file that only your account and
+  this computer's administrators can read. Claude Code's
   own command line is what you would have typed: its flags and `--resume`.
 - **A permission mode comes back word for word.** It is never made looser.
 - It never records a token or a key it finds in a session's environment: for a login token it keeps the
   variable's name and an 8-digit one-way fingerprint. What you write into `claude_command`, `account_command` or
   `start_command` yourself is copied as written into each session's start file (in Tardigrade's state folder,
-  readable by you only); a key written there is in those files until the first revive after the session has left
+  readable by your account and this computer's administrators only); a key written there is in those files until the first revive after the session has left
   the record, and uninstall keeps that folder. The fingerprint is used to check that a session came back on the
   same login. The check comes before anything is typed: a session whose login changed is listed as "needs you", with no message typed and nothing run on the
   wrong account. A variable whose name looks like a secret's is never recorded or copied, whatever the settings say.
@@ -816,7 +819,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 297 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 298 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

@@ -24,7 +24,8 @@ Rules it keeps:
     on: `trust on`). It types one thing into a session, and only into one it started itself: its
     wake-up note, once that session is loaded and idle. `"wake": "idle"` switches the note off.
   * Nothing but the start command is ever on a command line: the note is typed, and the settings a
-    session needs are in a start file only you can read. A command line is what a broad, match-by-text
+    session needs are in a start file that only your account and this computer's administrators can
+    read. A command line is what a broad, match-by-text
     kill command is matched against.
   * It never stores a token or a key. For a login token it keeps the variable's name and an 8-digit
     one-way fingerprint, so it can tell whether a session came back on the same login.
@@ -260,7 +261,7 @@ READS = [False]     # this run only reads (a census, a report, a dry run, a setu
 
 
 def private_dirs():
-    """Tardigrade's own two folders are this user's only (0700): the record, the log, the start files and the
+    """Tardigrade's own two folders are open to this user and the administrators only (0700): the record, the log, the start files and the
     boot agent's output hold start flags word for word, and a home folder is not always closed (a Mac's is 755)."""
     for d in (STATE, CFG_DIR):
         try:
@@ -777,7 +778,7 @@ def write_whole(path, data, mode):
 
 
 def write_private(path, text):
-    """Write a file that this user only can read (0600), whole or not at all. The record holds start flags
+    """Write a file that only this user and the administrators can read (0600), whole or not at all. The record holds start flags
     word for word, and a home folder or ~/.config is not always closed to other users (a Mac's is 755)."""
     write_whole(path, text, 0o600)
 
@@ -1173,8 +1174,8 @@ MARKERS_KEPT = 5            # G2.42, T38: only the newest few boot markers; an o
 
 
 def write_marker(text):
-    """this boot's marker, this user's only (0600); the markers of all but the newest few boots are removed, and
-    the ones kept are made this user's only too, whichever version wrote them (G2.52)"""
+    """this boot's marker, mode 0600 (this user and the administrators); the markers of all but the newest few
+    boots are removed, and the ones kept are made 0600 too, whichever version wrote them (G2.52)"""
     write_private(marker(), text)
     try:
         old = sorted((p for p in glob.glob(os.path.join(STATE, "revived-*")) if p != marker() and is_ours(p, "marker")),
@@ -2829,7 +2830,7 @@ def launch_text(r):
 
 
 def write_launch_file(r):
-    """The start file for one session, readable by this user only. The pane's command line is just "read
+    """The start file for one session, readable by this user and the administrators only. The pane's command line is just "read
     this file", so no setting, no flag and no note sits on a command line, where a broad kill command that
     matches by text could match it."""
     os.makedirs(launch_dir(), mode=0o700, exist_ok=True)
