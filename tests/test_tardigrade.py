@@ -11806,7 +11806,8 @@ end(0)
     KNOWN_HITS = {("the tool", "rrect `python` in {} or take it out, then run setup again."): 1,
                   ("the tool", "or take it out, then run setup again."): 1,     # the same, its second piece
                   ("the tool", "null"): 1, ("the tool", "unset {}"): 1,         # JSON's word; the shell line that clears names
-                  ("the tool", " Esc in that session to drop it)"): 2}          # Claude Code's own queued prompt, and its piece
+                  ("the tool", " Esc in that session to drop it)"): 2,          # Claude Code's own queued prompt, and its piece
+                  ("the tool", "/dev/null"): 1}     # T200: tmux's -f /dev/null for the asking's own server, no step
 
     def test_G5_36_every_step_that_takes_a_key_back_is_true(self):
         """every step the tool prints, and every line of the README and the skill text, that tells a person to set a key
