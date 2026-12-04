@@ -6592,10 +6592,13 @@ def setup_writes(script, py, new, older, before, py_note):
     # are down, or the process list could not be read, setup writes no marker; where some are down it also leaves the
     # record as it was and says so (line 5): the boot run or a typed revive brings them back. On a Mac, as before.
     down = [] if MAC or marker_here() else record_not_running()
+    # G5.62 (T203): where this machine's start could not be read, setup writes no marker, its record does nothing
+    # and says why (G5.61), and setup never says it is set up (its last line, below)
+    start_why, start_step = start_unread()
     if down:
         say_setup_left(down)
     else:
-        if down is not None:
+        if down is not None and not start_why:
             write_marker("setup " + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
         # T35: a plain record, not a forced one: sessions that vanished are held as the timer's record holds them
         HERDR_WAIT["s"] = 120          # setup's first record: give a loaded machine's Herdr time to answer
@@ -6640,6 +6643,11 @@ def setup_writes(script, py, new, older, before, py_note):
     print(f"Installed copy: version {VERSION} now; before this setup: {before}.")
     if py_note:
         print(py_note)
+    if start_why:
+        print(f"\nNOT set up: this machine's start could not be read ({start_why}), so no record was taken and nothing "
+              "would come back by itself after a restart. The boot service and the record timer are in place. Next "
+              f"step: once `{start_step}` answers, run setup again.")
+        return 1
     print("\nWindstorm Tardigrade is set up. " + ("After a restart, your sessions come back by themselves." if not starts_nothing()
           else f"Until {CFG_FILE} is mended, so that {' and '.join(f'{k} holds {kind_said(k)}' for k in CFG_READ['lines'])}, nothing is "
                "brought back, by a restart or by a revive. Once it is, your sessions come back by themselves after a restart:"))
