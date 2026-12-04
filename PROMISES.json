@@ -3008,6 +3008,20 @@
    "issue": 192,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T183",
+   "seen": "2026-12-03, read in the code and in the local copy of the catalog Tardigrade was installed from: `--version` prints the bare version and nothing else, and the end of setup prints \"Installed copy: version X now; before this setup: Y.\"; neither says whether a newer version is released. Tardigrade's own catalog entry there holds a url source, a ref (v0.1.10.4) and a sha, and no version field: the released version is the ref's. Claude Code keeps when that copy was last updated in its own list of catalogs (known_marketplaces.json, lastUpdated). A person who asks \"is this the newest?\" gets no answer from the tool. A MISS; no hold on 0.1.11.",
+   "promise": "`--version` keeps the bare version as its first line, and its second line, and the end of setup, give one of six answers, read from Tardigrade's own entry in the local copy of the catalog it was installed from (the ref, and the version that ref names). Each gives that copy's age, never the time of the read, and none says what is released in the world: \"the newest in your copy of the catalog (X); that copy was last updated TIME\"; \"newer in your copy of the catalog: Y (you have X); that copy was last updated TIME\"; \"your copy of the catalog, last updated TIME, lists X, older than this copy (Y): not known\"; \"your copy of the catalog, last updated TIME, could not be read: not known\"; \"installed without a catalog: no release check\", where a catalog file reads and holds no entry for this copy; or, for a copy whose version is 0.0.0, that it is not a released version. When the copy was last updated is read from Claude Code's own list of the catalogs it keeps (known_marketplaces.json, that catalog's lastUpdated), with three answers: a time, in the person's local time with its zone; \"not recorded\", where the entry holds none; or \"could not be read\". On the second and third the line drops the time, says \"when it was last updated is not recorded\" or \"when it was last updated could not be read\", and never says newest. The installed version is read from the copy's own manifest (VERSION in the running script), never from the name of the folder it sits in. It starts no fetch and changes nothing. A test plants each of the six answers and each of the three time answers, and an old copy, last updated long ago, that holds X while Y exists upstream, and reads that no line says newest released.",
+   "codon": "G5.50",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 193,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
