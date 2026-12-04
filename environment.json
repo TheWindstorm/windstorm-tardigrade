@@ -106,6 +106,10 @@
    "note": "read only with both keys"
   },
   {
+   "name": "TARDIGRADE_FAKE_PROC",
+   "note": "read only with both keys"
+  },
+  {
    "name": "TARDIGRADE_FAKE_LINGER",
    "note": "read only with both keys"
   },

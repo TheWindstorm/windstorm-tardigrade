@@ -1065,56 +1065,142 @@ def claude_under(pid, P):
 
 
 # ---------- boot ----------
-def boot_id():
+# G5.61 (T202): WHEN THIS MACHINE STARTED is read with three answers on each system: read, or could not be read with
+# why, never a made-up value. Seen on a Mac with a PATH without /usr/sbin: sysctl named bare could not be run, the
+# uptime was taken as 1e9 s ("machine up 11574 days") and the boot id as "", and the next revive called its own lock
+# the person's. On Linux a failed read raised. sysctl is named by its full path, as the system's own tools are.
+SYSCTL = "/usr/sbin/sysctl"
+BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id"
+UPTIME_FILE = "/proc/uptime"
+
+
+def proc_file(path):
+    """the /proc file read; in the tests (both keys), TARDIGRADE_FAKE_PROC names a folder holding stand-ins for it"""
+    d = os.environ.get("TARDIGRADE_FAKE_PROC", "") if TESTING else ""
+    return os.path.join(d, os.path.basename(path)) if d else path
+
+
+def mac_boottime():
+    """a Mac's boot time from sysctl -> (seconds since the epoch, "") or (None, why)"""
+    rc, out = run([SYSCTL, "-n", "kern.boottime"], timeout=6)
+    m = re.search(r"sec = (\d+)", out) if rc == 0 else None
+    if m:
+        return int(m.group(1)), ""
+    why = "it could not be run" if rc == 99 else f"it ended with code {rc}" if rc else "it gave no boot time"
+    return None, f"when this machine started could not be read from {SYSCTL} -n kern.boottime: {why}"
+
+
+def boot_id_read():
+    """this boot's id -> (id, "") or (None, why). On a Mac the boot time's seconds, as every version wrote it."""
     if TESTING and os.environ.get("TARDIGRADE_FAKE_BOOT_ID"):
-        return os.environ["TARDIGRADE_FAKE_BOOT_ID"]
+        return os.environ["TARDIGRADE_FAKE_BOOT_ID"], ""
     if MAC:
-        return re.sub(r"\D", "", run(["sysctl", "-n", "kern.boottime"])[1].split(",")[0])
-    with open("/proc/sys/kernel/random/boot_id") as f:
-        return f.read().strip()
+        sec, why = mac_boottime()
+        return (str(sec), "") if sec is not None else (None, why)
+    try:
+        with open(proc_file(BOOT_ID_FILE), encoding="ascii") as f:
+            text = f.read().strip()
+    except (OSError, UnicodeDecodeError) as e:
+        return None, f"this machine's boot id could not be read from {BOOT_ID_FILE}: {type(e).__name__}"
+    if not re.fullmatch(r"\S+", text):
+        return None, f"this machine's boot id could not be read from {BOOT_ID_FILE}: " + ("empty" if not text else
+                                                                                           "not one boot id")
+    return text, ""
+
+
+def uptime_read():
+    """how long this machine has been up -> (seconds, "") or (None, why)"""
+    if TESTING and os.environ.get("TARDIGRADE_FAKE_UPTIME_S"):
+        return float(os.environ["TARDIGRADE_FAKE_UPTIME_S"]), ""
+    if MAC:
+        sec, why = mac_boottime()
+        return (time.time() - sec, "") if sec is not None else (None, why)
+    try:
+        with open(proc_file(UPTIME_FILE), encoding="ascii") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as e:
+        return None, f"how long this machine has been up could not be read from {UPTIME_FILE}: {type(e).__name__}"
+    try:
+        return float(text.split()[0]), ""
+    except (IndexError, ValueError):
+        return None, f"how long this machine has been up could not be read from {UPTIME_FILE}: not a number of seconds"
+
+
+def boot_id():
+    """this boot's id, or None where it could not be read (boot_id_read says why)"""
+    return boot_id_read()[0]
 
 
 def uptime_s():
-    if TESTING and os.environ.get("TARDIGRADE_FAKE_UPTIME_S"):
-        return float(os.environ["TARDIGRADE_FAKE_UPTIME_S"])
+    """seconds since this machine started, or None where that could not be read (uptime_read says why)"""
+    return uptime_read()[0]
+
+
+def start_unread():
+    """G5.61 (T202): ("", "") where this machine's start is read whole (its boot id and its uptime); else why, and the
+    command whose answer says when it can be read"""
+    (b, b_why), (u, u_why) = boot_id_read(), uptime_read()
+    if b is not None and u is not None:
+        return "", ""
+    why = "; ".join(dict.fromkeys(w for w in (b_why, u_why) if w))
     if MAC:
-        m = re.search(r"sec = (\d+)", run(["sysctl", "-n", "kern.boottime"])[1])
-        return time.time() - int(m.group(1)) if m else 1e9
-    with open("/proc/uptime") as f:
-        return float(f.read().split()[0])
+        return why, f"{SYSCTL} -n kern.boottime"
+    return why, "cat " + " ".join(f for f, v in ((BOOT_ID_FILE, b), (UPTIME_FILE, u)) if v is None)
+
+
+def start_stop(who):
+    """G5.61 (T202): record, revive and let-go do nothing where this machine's start could not be read: whether a revive
+    already ran since it started (its marker) and whose a lock is are read by it. -> 3, the reason said, or None."""
+    why, step = start_unread()
+    if not why:
+        return None
+    log(f"{who}: this machine's start could not be read ({why}), so whether a revive already ran since it started, "
+        f"and whose its lock is, could not be told; {who} did nothing. Next step: once `{step}` answers, run {who} "
+        "again.")
+    return 3
 
 
 def life():
     """G2.69 (T149), A and B: "<boot id>-<start ticks>" of this account's service manager where its start was read;
     the boot id alone where it was not there or could not be read, as before 0.1.11"""
     st, at, _ = manager_start()
-    return f"{boot_id()}-{int(round(at * os.sysconf('SC_CLK_TCK')))}" if st == "read" else boot_id()
+    boot = boot_id()
+    if boot is None:        # G5.61 (T202): no life where the boot could not be read
+        return None
+    return f"{boot}-{int(round(at * os.sysconf('SC_CLK_TCK')))}" if st == "read" else boot
 
 
 def marker():
-    """this start's marker: revived-<life> (G2.69, T149)"""
-    return os.path.join(STATE, f"revived-{life()}")
+    """this start's marker: revived-<life> (G2.69, T149); None where this boot could not be read (G5.61)"""
+    here = life()
+    return None if here is None else os.path.join(STATE, f"revived-{here}")
 
 
 def old_marker_life():
     """G2.69 (T149): the marker by the boot id alone (0.1.10.x, or written where the life was not read), where this
     life is read: "this" where it was written at or after this manager's start, or where its time or the start could
     not be read (as before); "earlier" where it was written before this manager started; "" where there is none."""
-    old = os.path.join(STATE, f"revived-{boot_id()}")
+    boot, up = boot_id(), uptime_s()
+    if boot is None:
+        return ""
+    old = os.path.join(STATE, f"revived-{boot}")
     if old == marker() or not os.path.exists(old):
         return ""
     try:
         written = os.stat(old).st_mtime
     except OSError:
         return "this"
-    started = time.time() - uptime_s() + manager_start()[1]
+    if up is None:          # G5.61: as where its time could not be read
+        return "this"
+    started = time.time() - up + manager_start()[1]
     return "this" if written >= started else "earlier"
 
 
 def marker_here():
     """G2.69 (T149): this start's revive has run: its marker is there, or an old-form marker of this boot written
     in this life"""
-    return os.path.exists(marker()) or old_marker_life() == "this"
+    here = marker()
+    return (here is not None and os.path.exists(here)) or old_marker_life() == "this"
 
 
 def earlier_life_here():
@@ -1178,6 +1264,8 @@ MARKERS_KEPT = 5            # G2.42, T38: only the newest few boot markers; an o
 def write_marker(text):
     """this boot's marker, mode 0600 (this user and the administrators); the markers of all but the newest few
     boots are removed, and the ones kept are made 0600 too, whichever version wrote them (G2.52)"""
+    if marker() is None:        # G5.61 (T202): no marker where this boot could not be read
+        return
     write_private(marker(), text)
     try:
         old = sorted((p for p in glob.glob(os.path.join(STATE, "revived-*")) if p != marker() and is_ours(p, "marker")),
@@ -1275,7 +1363,10 @@ def window_from_s():
 
 
 def in_boot_window():
-    return uptime_s() - window_from_s() < float(CFG["boot_window_min"]) * 60
+    """the machine is still in its boot window; not where its uptime could not be read (G5.61: record, revive and
+    let-go then do nothing, and the census cannot tell)"""
+    up = uptime_s()
+    return up is not None and up - window_from_s() < float(CFG["boot_window_min"]) * 60
 
 
 def manager_unread_line(why):
@@ -2237,15 +2328,22 @@ def lock_holder():
         o_boot, o_pid, _ = owner_fields(text)
     except ValueError:
         return "unread", "its owner file could not be read as Tardigrade writes it"
-    pid = int(o_pid)
-    return ("held", pid) if o_boot == boot_id() and pid != os.getpid() and alive(pid) else ("free", 0)
+    pid, boot = int(o_pid), boot_id()
+    if pid == os.getpid() or not alive(pid):
+        return "free", 0
+    if not o_boot or boot is None:      # G5.61 (T202): a boot not read on either side tells no boot apart
+        return "unread", ("its owner's boot could not be read when it was written" if not o_boot else
+                          "this machine's boot could not be read")
+    return ("held", pid) if o_boot == boot else ("free", 0)
 
 
 def owner_fields(text):
     """G2.71 (T155): the lock's owner file, "<boot id> <pid> <life>" (0.1.11), or "<boot id> <pid>" (before it, where
-    the life is ""). Anything else raises ValueError."""
-    f = text.split()
-    if len(f) not in (2, 3) or not f[1].isdigit():
+    the life is ""). G5.61 (T202): the boot id is "" where the run that wrote it could not read it (0.1.10.4 on a Mac
+    whose sysctl could not be run wrote " <pid>"). Fields are cut at single spaces, as take_lock writes them. Anything
+    else raises ValueError."""
+    f = text[:-1].split(" ") if text.endswith("\n") else text.split(" ")
+    if len(f) not in (2, 3) or not f[1].isdigit() or any(c.isspace() for x in f for c in x):
         raise ValueError(text[:40])
     return f[0], f[1], (f[2] if len(f) == 3 else "")
 
@@ -2354,6 +2452,9 @@ def record():
     """G1.27 (T168): the record's pass under the record lock (a dry run writes nothing and takes none). Held by another
     for the whole wait: skipped, as the other skips. Not taken for an error: it records as before the lock, and says so:
     a skip there would lose the record on every run on such a machine."""
+    stop = start_stop(who="record")
+    if stop:
+        return stop
     if DRY:
         return _record()
     fd, why = record_lock()
@@ -3890,8 +3991,9 @@ def wait_screen():
         pr = read_json(progress_path(), {})
         me = (pr.get("sessions") or {}).get(sid) or {}
         # the run is alive: its process is, it has not finished, and it began after this machine started
+        up = uptime_s()     # G5.61: where it could not be read, the run's own process alone says it
         alive_run = (not pr.get("done") and alive(int(pr.get("pid") or 0))
-                     and float(pr.get("began") or 0) >= time.time() - uptime_s() - 5)
+                     and (up is None or float(pr.get("began") or 0) >= time.time() - up - 5))
         lines = ["", "  Windstorm Tardigrade is bringing this session back.", "",
                  f"  Session:  \"{me.get('name') or sid[:8]}\""]
         if me.get("state") == "elsewhere":
@@ -4009,7 +4111,10 @@ AT_LIMIT = re.compile(r"limit reached|hit your (weekly |daily |session )?limit|r
 def tmp_emptied():
     """Was /tmp emptied by this restart? Only said when it was: nothing in it is older than this boot."""
     d = os.environ.get("TARDIGRADE_FAKE_TMP", "/tmp") if TESTING else "/tmp"
-    booted = time.time() - uptime_s()
+    up = uptime_s()
+    if up is None:          # G5.61: said only when it was, and that cannot be told
+        return False
+    booted = time.time() - up
     try:
         for e in os.scandir(d):
             if e.stat(follow_symlinks=False).st_mtime < booted - 5:
@@ -4350,6 +4455,9 @@ class Watch:
 
 
 def revive():
+    stop = start_stop(who="revive")
+    if stop:
+        return stop
     boot = "--boot" in ARGS
     if boot and not DRY:
         if manager_start()[0] == "unread":
@@ -4430,6 +4538,13 @@ def lock_refused(e, lock):
     return 1
 
 
+def lock_untold(lock, why, who="revive"):
+    """G5.61 (T202): the words where whose the revive's lock is could not be told, with the one step"""
+    done = "nothing was let go" if who == "let-go" else "no session is started"
+    return (f"{who}: its lock {lock} could not be read ({why}), so whose it is could not be told; {done}. If no revive "
+            f"is running (the census names one that is), move {lock} out of {STATE}, then run {who} again.")
+
+
 def take_lock(lock, owner, who="revive"):
     """True where the lock is ours now; else the exit code, the reason said. A refused write raises OSError. For let-go
     (G1.21): held by a live revive is 1, and a lock that is not ours is 3 (it could not be taken)."""
@@ -4440,6 +4555,9 @@ def take_lock(lock, owner, who="revive"):
         os.mkdir(lock)
     except FileExistsError:
         theirs = lock_not_ours(lock)
+        if theirs in LOCK_UNTOLD:       # G5.61 (T202): whose it is could not be told, never "the person's"
+            log(lock_untold(lock, theirs, who=who))
+            return 3
         if theirs:     # G3.28: a folder by this name that holds anything but our owner file is not a lock of ours
             if who == "let-go":
                 log(f"let-go: the revive's lock {lock} is there and holds what Tardigrade did not write ({theirs}); it "
@@ -4456,8 +4574,18 @@ def take_lock(lock, owner, who="revive"):
         try:
             with open(owner) as f:
                 o_boot, o_pid, o_life = owner_fields(f.read())
+            if not o_boot and alive(int(o_pid)):
+                # G5.61 (T202): written by a revive that could not read this machine's start, its process running:
+                # whether it is this boot's cannot be told, so whose the lock is cannot be either. Never "the person's".
+                done = "no session is started" if who == "revive" else "nothing was let go"
+                log(f"{who}: its lock {lock} was written by a revive that could not read this machine's start, and its "
+                    f"process {o_pid} still runs, so whose the lock is could not be told; {done}. If no revive is "
+                    f"running (the census names one that is), move {lock} out of {STATE}, then run {who} again.")
+                return 3
             stale = o_boot != boot_id() or not alive(int(o_pid))
-            if o_boot != boot_id():
+            if not o_boot:          # its process is gone; which boot it ran in is not known, so no cause is said
+                pass
+            elif o_boot != boot_id():
                 cause = "the machine restarted during it"
             elif o_life and o_life != o_boot and life() != boot_id():      # both lives read
                 cause = ("it was ended before it finished" if o_life == life() else
@@ -4484,9 +4612,14 @@ def take_lock(lock, owner, who="revive"):
     return True
 
 
+LOCK_UNTOLD = ("it cannot be read", "owner cannot be read", "owner is not as Tardigrade writes it")
+
+
 def lock_not_ours(lock):
     """'' when the lock folder is ours (a real folder holding nothing, or only our owner file); else what in it
-    is not ours, named"""
+    is not ours, named. G5.61 (T202): the answers in LOCK_UNTOLD say only that whose it is could not be told: a lock
+    or owner file that could not be read, or an owner line that is not as take_lock writes it (a write cut off is
+    one). They are never said to be the person's."""
     if os.path.islink(lock) or not os.path.isdir(lock):
         return "it is not a folder"
     try:
@@ -4503,7 +4636,9 @@ def lock_not_ours(lock):
             return "owner is not our owner file"
         with open(o) as f:
             text = f.read()
-    except (OSError, UnicodeDecodeError):
+    except UnicodeDecodeError:          # take_lock writes ASCII alone
+        return "owner is not our owner file"
+    except OSError:
         return "owner cannot be read"
     # ours says "<boot id> <pid> <life>" (before 0.1.11 "<boot id> <pid>"), read by owner_fields, the one reader of
     # take_lock's line; an empty one is ours too (a revive cut off between making it and writing it)
@@ -4513,7 +4648,7 @@ def lock_not_ours(lock):
         owner_fields(text)
         return ""
     except ValueError:
-        return "owner is not our owner file"
+        return "owner is not as Tardigrade writes it"
 
 
 def free_lock(lock):
@@ -5428,6 +5563,9 @@ def attach_tabs(rows, wait=True):
 def census_data():
     mine, others, helpers = live(with_launch=False)
     bad = [x.why for x in PROCS_NOW + PANES_NOW if not x.ok]
+    # G5.61 (T202): where this machine's start could not be read, whether a restore runs now and what this boot's
+    # revive did cannot be told, so neither can which sessions are down: the cannot-tell form, with no uptime
+    bad += [start_unread()[0]] if start_unread()[0] else []
     if bad:     # T53: a failed read gives no count at all: "down" read off a failed read gets sessions started twice
         return {"cannot_tell": "; ".join(bad), "uptime_s": uptime_s(), "record_not_written": record_not_written()}
     table = read_table()
@@ -8096,11 +8234,17 @@ def let_go():
         log("let-go: nothing was let go, because the settings file could not be read and no settings from before are "
             "kept.")
         return 1
+    stop = start_stop(who="let-go")
+    if stop:
+        return stop
     lock = os.path.join(STATE, "lock")
     owner = os.path.join(lock, "owner")
     took = False
     if DRY:
         theirs = lock_not_ours(lock) if os.path.lexists(lock) else ""
+        if theirs in LOCK_UNTOLD:
+            log(lock_untold(lock, theirs, who="let-go"))
+            return 3
         if theirs:
             log(f"let-go: the revive's lock {lock} is there and holds what Tardigrade did not write ({theirs}); it is "
                 "yours, so it is not taken or removed, and nothing was let go. Move it out of this folder, then run "

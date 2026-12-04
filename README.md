@@ -621,6 +621,10 @@ Setup tells you this for your machine. It never changes it for you.
   the tmux session it runs in. A session outside tmux that was started without `--resume` cannot be matched that
   way: census then lists the recorded sessions last seen outside tmux under CANNOT TELL, they are not counted as
   down, and a revive does not start them beside it (`revive --only <its id>` if you know it is down).
+  When this machine started cannot be read (its boot id or how long it has been up; on a Mac from
+  `/usr/sbin/sysctl`, named by its full path), census says it cannot tell and shows no uptime, and record, revive
+  and let-go do nothing, say why with the one step, and end with exit 3. A revive's lock whose owner could not be
+  read is never said to be yours: the words say whose it is could not be told.
   Known edge until 0.1.12 (T56): with Claude Code installed through npm at 2.1.112 or older (`readlink -f $(command
   -v claude)` ends in `cli.js`), a session started by hand cannot be seen as running until it has loaded: Claude Code
   runs under node's name at first, then renames itself and drops its start arguments. A restore can start a second
