@@ -2585,6 +2585,62 @@ class Revive(Base):
                if f in ("tick-ran", "dollar-ran", "sd", "st")]
         self.assertEqual(ran, [], "nothing in the name or the socket's path ran")
 
+    DOLLAR_NAMES = ("a$b c", "lone\\back", "typed\\$x", "end$")    # as a person types them after -s
+
+    def test_G5_59_a_tmux_name_with_a_dollar_or_a_backslash_comes_back_once_under_the_name_it_had(self):
+        """T199, seen 2026-12-04: tmux keeps a name given to -s in its own escaped form (tmux 3.4: session.c
+        session_check_name, utf8.c utf8_strvis: a backslash doubled, a $ before a letter, _ or { given one) and
+        prints it escaped once more (server-client.c server_client_print). The record held the printed form; after a
+        restart the revive made its tmux session under a name escaped again, could not find it under the recorded
+        one, and started nothing. Four sessions, as a person names them: a $ before a letter, a lone backslash, a \\$
+        typed by the person and a $ at the end. Recorded, a restart, one revive: each comes back once, in a tmux
+        session whose name tmux prints as before, and the census shows them running under those names."""
+        os.makedirs(os.path.dirname(self.sock), mode=0o700, exist_ok=True)
+        sid = {}
+        for i, name in enumerate(self.DOLLAR_NAMES):
+            sid[name] = str(uuid.uuid4())
+            before = len(self.launches())
+            rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", name, "-c", self.work,
+                              f"FAKE_SID={sid[name]} FAKE_NAME='Dollar {i}' claude --model claude-opus-5-5")
+            self.assertEqual(rc, 0, name)
+            self.wait_launches(before + 1)
+        held = lambda: sorted(x for x in self.tmux(self.sock, "list-sessions", "-F", "#{session_name}")[1].split("\n") if x)
+        names = held()
+        self.assertEqual(len(names), 4, names)
+        rc, out = self.tg("record", "--force")
+        self.assertEqual((rc, sorted(r["tmux_session"] for r in self.table()["lanes"])), (0, names), out)
+        self.reboot()
+        self.cfg({"retry_min": 0.1})
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        self.assertIn("revive: 4 started, 0 already running, 0 failed, 0 need you\n", out)
+        time.sleep(1)
+        self.assertEqual(sorted(x["sid"] for x in self.launches()[n:]), sorted(sid.values()), "each once: " + out)
+        self.assertEqual(held(), names, "each in a tmux session that tmux prints under the name it had")
+        census = self.tg("census")[1]
+        self.assertIn("Running: 4 ", census)
+        for name in names:
+            self.assertIn(f"tmux default:{name}", census)
+        self.assertNotIn("A revive did not", census)
+        self.tg("record")
+        self.assertEqual(sorted(r["tmux_session"] for r in self.table()["lanes"]), names, "the record keeps them")
+
+    def test_G5_59_a_pane_that_ends_before_its_own_process_says_a_word_is_never_said_to_have_read_no_start_file(self):
+        """T199: where a revive's tmux session is gone and no line of the pane's own process is in its mark, what
+        happened in it cannot be told: the words never say that the shell ended before it read the start file nor
+        send the person to their shell's start files. Planted: tmux's shell is /bin/false, so the pane ends before
+        any shell runs."""
+        sid = self.one_up_one_down()
+        self.other_up()                     # the other session first, by hand; then the server's shell is /bin/false
+        self.assertEqual(self.tmux(self.sock, "set-option", "-g", "default-shell", "/bin/false")[0], 0)
+        why, out = self.not_back("no shell at all")
+        self.assertEqual(why, "it ended at once and tmux removed it, before the pane's own process wrote a word: what "
+                              "happened in it could not be told. Next step: start a tmux session there by hand "
+                              f"(`{TMUX} -S {self.sock} new-session`) and read what it says, cure what it names, then "
+                              "run `tardigrade revive`.")
+        self.assertNotIn("before it read", out)
+        self.assertNotIn("~/.bashrc", out)
+
     def test_G5_19_a_start_that_ended_with_a_code_is_named_with_the_code_and_is_not_counted_as_back(self):
         """T88, case 3: the session's start file was read and its command ended: not found (127), or by itself"""
         sid = self.one_up_one_down()

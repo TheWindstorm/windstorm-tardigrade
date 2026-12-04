@@ -2739,6 +2739,20 @@
    "issue": 195,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T199",
+   "seen": "2026-12-04, a read in a scratch home with a stand-in claude, on 0.1.11's build and on the released 0.1.10.4: a tmux session named by its person with a $ before a letter (\"a$b c\"). While it ran, the census counted it running and a revive started nothing. After a restart the revive made its waiting screen in a tmux session under a name escaped once more, could not find that session under the recorded name, and gave up: the session never came back, a waiting screen was left behind under the escaped name, and the reason given was untrue (0.1.11: \"it ended at once and tmux removed it: the shell ended before it read the session's start file\", with a next step that sends the person to their shell's start file; 0.1.10.4: \"its tmux session is gone\"). Read in tmux's own source (3.4 and 3.8): a name given to -s is kept escaped (a backslash doubled, in 3.4 also a $ before a letter, _ or {), and printed escaped once more in 3.4; the record held the printed form and handed it back as it stood. The released 0.1.10.4 does the same in kind. A FALSE; it holds 0.1.11.",
+   "promise": "A session whose tmux name holds a backslash or a dollar sign comes back once after a restart, in a tmux session that tmux shows under the name it had. What to hand tmux for a name is read from tmux itself, asked once with a session of Tardigrade's own (as for a #), never guessed; where it cannot be asked the session is not started under a guessed name and the line says so. The tmux session a revive makes is found again by the id tmux gave it when it was made; a name is looked up only where no id is known, by the name as tmux prints it. Where a revive's tmux session is gone and its mark holds no line written by the pane's own process, the words never say that the shell ended before it read the start file: they say what happened could not be told, with a step that is true. Tests: four sessions named with a $ before a letter, a lone backslash, a \\$ typed by the person and a $ at the end, through a record, a restart and a revive, each back once under the name tmux showed; a pane that ends before any shell runs (tmux's shell /bin/false), its words. Each fails on the code before this row.",
+   "codon": "G5.59",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_59_a_tmux_name_with_a_dollar_or_a_backslash_comes_back_once_under_the_name_it_had",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
