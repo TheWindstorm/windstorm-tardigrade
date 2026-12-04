@@ -8715,6 +8715,27 @@ end(0)
                      "where only your account's background services stopped", "the person's own group"):
             self.assertIsNone(alone.search(fine), fine)
 
+    def test_G5_57_the_readme_says_how_to_report_a_problem_and_what_to_leave_out(self):
+        """T194 (family rule 54): a lane on a Windows laptop could not reach the maintainer (messages between sessions
+        reach only the same machine) and typed its report into another session's screen, where it stuck unsent. The
+        README named no road for a report. Now it has a short "Report a problem" section: the repository's issues
+        page, what to put in an issue (what was run, what it printed word for word with its exit code, the system
+        and its version, the Python, the Claude Code version and Tardigrade's), that an agent can open one the same
+        way, and that an issue is public (no keys, tokens, paths to keys or private names)."""
+        readme = fread(os.path.join(ROOT, "README.md"))
+        heads = [x for x in readme.split("\n") if x.startswith("## ")]
+        self.assertIn("## Report a problem", heads)
+        self.assertLess(heads.index("## Report a problem"), heads.index("## Where it comes from"))
+        part = readme.split("\n## Report a problem\n", 1)[1].split("\n## ", 1)[0]
+        said = " ".join(part.split())
+        for each in ("https://github.com/TheWindstorm/windstorm-tardigrade/issues", "what you ran",
+                     "what it printed, word for word, and its exit code", "the system and its version", "the Python",
+                     "the Claude Code version (`claude --version`)", "Tardigrade's version (its `--version`)",
+                     "An agent that meets a fault can open the issue the same way",
+                     "An issue is public: leave out keys, tokens, paths to keys and any name you would not post"):
+            self.assertIn(each, said)
+        self.assertLessEqual(len(part.strip().split("\n")), 8, "a short section")
+
     def test_G5_17_on_a_mac_setup_asks_launchd_before_its_first_write_and_names_what_a_refused_job_left(self):
         # seen 2026-11-24 on a Mac account with no login at its screen (launchctl print gui/<uid>: exit 125): setup
         # wrote its copy and the revive job's file, then said only "launchd did not take ..." (T83)

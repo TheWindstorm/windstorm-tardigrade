@@ -2671,6 +2671,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "T194",
+   "seen": "2026-12-04, family rule 54: a lane on a Windows laptop could not reach the maintainer (messages between sessions reach only the same machine) and typed its report into another session's screen, where it stuck unsent. Tardigrade's README named no road for a report: no issues page and nothing on what to put in one. A MISS.",
+   "promise": "The README has a short \"Report a problem\" section: the repository's issues page; what to put in an issue (what was run, what it printed word for word with its exit code, the system and its version, the Python, the Claude Code version and Tardigrade's version); that an agent can open one the same way; and that an issue is public (no keys, tokens, paths to keys or private names). A test reads each part.",
+   "codon": "G5.57",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_57_the_readme_says_how_to_report_a_problem_and_what_to_leave_out",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T187",
    "seen": "2026-12-03, a stock Ubuntu 26.04.1 virtual machine, Claude Code 2.1.336, four restarts (three clean, one hard power-off): for sessions never named, Claude Code wrote a derived name per start (sessions/<pid>.json nameSource \"derived\"); the record took each new one and the census showed it, so the name the person sees moved at every boot (the tmux name stayed; revive found each session by its id; nothing was lost).",
    "promise": "For a session Claude Code names by derivation, the record keeps a name the person can recognise (the first one seen, or the tmux name) and the census shows that one; a name the person gave is kept as given. Seen on Claude Code 2.1.336, for sessions never named. A test plants a derived name that changes at each start.",

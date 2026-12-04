@@ -819,7 +819,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 298 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 299 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -857,6 +857,14 @@ The plan this is built from, with each claim and its proof, is
 starting several sessions at a time, attaching each tab as its session comes up, saying on the screen that sessions
 are on their way, waking sessions that came back idle, and twenty more. It is not a wish list. The tests refuse a version while a promise due in it is
 not built, and refuse the next one until the promise has been seen to work on a real machine.
+
+## Report a problem
+
+Open an issue at https://github.com/TheWindstorm/windstorm-tardigrade/issues. Put in it what you ran (the
+command and its options), what it printed, word for word, and its exit code; the system and its version, the
+Python, the Claude Code version (`claude --version`) and Tardigrade's version (its `--version`). An agent that
+meets a fault can open the issue the same way. An issue is public: leave out keys, tokens, paths to keys and any
+name you would not post.
 
 ## Where it comes from
 
