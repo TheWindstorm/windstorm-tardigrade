@@ -2725,6 +2725,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T198",
+   "seen": "2026-12-04, two reads. (1) Claude Code 2.1.337 in a scratch home with no login and a made-up conversation: `claude --resume <id>` started on a terminal that had already hung up, with the hangup signal ignored (as a person's start file that traps it leaves it), loaded the conversation, added five lines of its own to it (its mode and cost state; the old lines kept), wrote its settings file, and ended with exit code 1 within a second, after a write to the terminal failed. No turn was taken. On a live terminal it stays and adds the same lines. (2) How Tardigrade gets there: a retry replaces a pane (respawn-pane -k) whose shell is still in the person's start files; a shell that ignores its hangup goes on, reads the session's start file and runs the claude line, beside the new pane's Claude Code, which resumes the same session. Planted for certain with `trap \"\" HUP` in ~/.bashrc (the plant of G5.19). The released 0.1.10.4 can do it too: its retry replaces any pane that holds a shell, and its start file ends in the same claude line. Only where the person's start files ignore a hangup. A RUNS: a second copy of a running session starts and writes into its conversation; nothing was seen lost. Holds 0.1.11.",
+   "promise": "A revive never starts a second copy of a session from a shell that is no longer the session's tmux pane. The start file starts Claude Code only from the shell that is its pane's own process at that moment, as tmux on Tardigrade's own socket says (the pane's process is that shell, or the process right above it). A shell that is not, such as an earlier start's shell that outlived a retry, ends without starting anything and leaves a line saying so in the mark. Where tmux gives no answer from inside the pane, nothing is started: the window says so, the mark says so, and the revive and the census name it with one next step. A retry never replaces a pane whose own shell has read the start file while its command has not ended; that is the other order, a shell past the check whose command is still on its way. Tests: an earlier start's shell that ignores its hangup and reaches the claude line after the retry (one copy, the new pane's own, and the old shell's line in the mark); a command that is a shell and is still at work when the retry comes (the pane is left alone, one copy); a tmux that gives no answer inside the pane (nothing started, the words and the step, and the step taken brings it back). Each test fails on the start file before this row.",
+   "codon": "G5.58",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_58_a_shell_of_an_earlier_start_that_reaches_the_claude_line_after_the_retry_starts_no_second_copy",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

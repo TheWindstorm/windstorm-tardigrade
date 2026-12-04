@@ -2466,6 +2466,84 @@ class Revive(Base):
         self.assertNotIn("exit code 7", census)
         self.assertNotIn("the shell ended before it read", census)
 
+    def parent_of(self, pid):
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[1]
+
+    def one_copy(self, sid, n, case):
+        """T198: from launch n on, the session was started exactly once, by its pane's own shell"""
+        rows = [x for x in self.launches()[n:] if x["sid"] == sid]
+        self.assertEqual(len(rows), 1, f"{case}: one copy of the session, never a second: {rows}")
+        self.assertEqual(self.parent_of(rows[0]["pid"]), self.pane("pane_pid"), f"{case}: started by its pane's shell")
+        return rows[0]
+
+    def test_G5_58_a_shell_of_an_earlier_start_that_reaches_the_claude_line_after_the_retry_starts_no_second_copy(self):
+        """T198, read 2026-12-04: Claude Code started with --resume on a terminal that has hung up loads the
+        conversation and writes into it. A retry replaces a pane whose shell waits in the person's start files; that
+        shell ignores its hangup, goes on after the respawn and reaches the claude line. It is no longer its pane's
+        process, so it starts nothing and says so in the mark; the new pane's own start is the only copy."""
+        sid = self.one_up_one_down()
+        first = os.path.join(self.tmp, "first-start")
+        self.lived_in(self.LIVED_IN_TMUX, f'trap "" HUP\nif [ ! -e {shlex.quote(first)} ]; then : > {shlex.quote(first)}; '
+                                          'read -p "Pick a profile: " x; sleep 3; fi\n')
+        self.cfg({"retry_min": 0.1, "claude_command": None})
+        self.other_up()
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        self.assertIn("revive: 1 started, 1 already running, 0 failed, 0 need you\n", out)
+        mark = self.state(os.path.join("launch", sid + ".mark"))
+        self.until(lambda: "ended not-pane" in fread(mark) or len(self.launches()) > n + 1,
+                   "the earlier start's shell to reach the claude line")
+        time.sleep(1)
+        self.one_copy(sid, n, "the old shell after the respawn")
+        old = [x.split()[-1] for x in fread(mark).splitlines() if x.startswith("ended not-pane ")]
+        self.assertEqual(len(old), 1, fread(mark))
+        self.assertNotEqual(old[0], self.pane("pane_pid"), "the line is the old shell's, never the pane's")
+        self.assertEqual(self.start_said(sid), "reached", "the new pane's own word is still read")
+        self.assertIn("Running: 2 ", self.tg("census")[1])
+
+    def test_G5_58_a_retry_never_replaces_a_pane_whose_shell_read_its_start_file_and_whose_command_has_not_ended(self):
+        """T198, the other order: the pane's shell has read the start file and is past the check, and its command
+        is a shell still at work (as a wrapper that fetches a login can be) when the retry comes. Replacing that
+        pane would leave the command running beside a new copy; the retry leaves it alone, and the session's one
+        copy starts when the command is done."""
+        sid = self.one_up_one_down()
+        fifo = os.path.join(self.tmp, "hold")
+        os.mkfifo(fifo)
+        cmd = (f"bash -c 'read -t 8 x <> {shlex.quote(fifo)}; exec {shlex.quote(os.path.join(self.bin, 'claude'))} "
+               '"$@"\' bash')
+        self.lived_in(self.LIVED_IN_TMUX, 'trap "" HUP\n')
+        self.cfg({"retry_min": 0.1, "claude_command": cmd})
+        self.other_up()
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        self.wait_launches(n + 1)
+        time.sleep(10)                            # past the end of every command a respawn would have left behind
+        self.one_copy(sid, n, "a command still at work when the retry came")
+        self.assertIn("Alpha Lane: its start file was read in its pane and its command has not ended; not starting it "
+                      "again there", out)
+        self.assertIn("Running: 2 ", self.tg("census")[1])
+
+    def test_G5_58_a_start_file_that_cannot_read_its_pane_starts_nothing_says_so_and_its_step_brings_it_back(self):
+        """T198: where tmux gives no answer from inside the pane, whether the shell is still its pane's cannot be
+        told, and a second copy is never risked: nothing starts, the window and the census say why, and the step
+        taken as printed brings the session back."""
+        sid = self.one_up_one_down()
+        wrap = os.path.join(self.tmp, "tmux-here")
+        with open(wrap, "w") as f:           # a tmux that does not answer inside the pane (the start files set this)
+            f.write(f'#!/bin/sh\n[ -n "$NO_TMUX_HERE" ] && exit 1\nexec {shlex.quote(TMUX)} "$@"\n')
+        os.chmod(wrap, 0o755)
+        why, out = self.not_back("no answer from tmux", rc="export NO_TMUX_HERE=1\n", cfg={"tmux": wrap})
+        self.assertIn("its tmux session holds a shell: its start file did not start `claude`: whether its shell was "
+                      "still its tmux pane's own process could not be read from inside the pane (tmux gave no answer "
+                      f"there), and a start beside another copy of the session is never risked. Next step: `{wrap} -S "
+                      f"{self.sock} attach -t '=alpha'` and read it, then run `tardigrade revive`.", out)
+        self.assertEqual(self.start_said(sid), "ended unchecked")
+        self.assertIn("Claude Code was not started here: whether this shell is still its tmux pane's own process could "
+                      "not be read", self.tmux(self.sock, "capture-pane", "-p", "-t", "=alpha:")[1])
+        self.lived_in(self.LIVED_IN_TMUX, None)  # what the window names, cured
+        self.back(sid, "no answer from tmux", why)
+
     def test_G5_19_a_start_that_ended_with_a_code_is_named_with_the_code_and_is_not_counted_as_back(self):
         """T88, case 3: the session's start file was read and its command ended: not found (127), or by itself"""
         sid = self.one_up_one_down()
