@@ -9760,6 +9760,37 @@ end(0)
         self.assertEqual({k: v for k, v in self.whole_home().items() if k != "systemctl.log"},
                          {k: v for k, v in listing.items() if k != "systemctl.log"}, out)
 
+    def test_G5_62_setup_never_says_it_is_set_up_while_the_machines_start_could_not_be_read(self):
+        """T203, read 2026-12-04 on 0.1.11's build: where this machine's start could not be read, setup's own record
+        did nothing (G5.61) and said so, and setup then said "Windstorm Tardigrade is set up. After a restart, your
+        sessions come back by themselves.", exit 0, with this boot's marker written. Nothing would have come back. Now:
+        no marker, no "is set up", NOT set up with why and the one step, exit 1; once the start can be read, setup
+        again is set up, marker and record written."""
+        proc = os.path.join(self.tmp, "proc")
+        os.makedirs(proc)
+        with open(os.path.join(proc, "boot_id"), "w") as f:
+            f.write("3c5e-boot\n")
+        self.stand_in_services()
+        unread = dict(TARDIGRADE_FAKE_PROC=proc, TARDIGRADE_FAKE_BOOT_ID="", TARDIGRADE_FAKE_UPTIME_S="")
+        rc, out = self.tg("setup", **unread)
+        why = "how long this machine has been up could not be read from /proc/uptime: FileNotFoundError"
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("is set up", out)
+        self.assertIn(f"record: this machine's start could not be read ({why})", out)
+        self.assertIn(f"NOT set up: this machine's start could not be read ({why}), so no record was taken and nothing "
+                      "would come back by itself after a restart. The boot service and the record timer are in "
+                      "place. Next step: once `cat /proc/uptime` answers, run setup again.", out)
+        self.assertEqual(glob.glob(self.state("revived-*")), [], out)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")))
+        with open(os.path.join(proc, "uptime"), "w") as f:
+            f.write("4242.17 9000.00\n")
+        rc, out = self.tg("setup", **unread)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Windstorm Tardigrade is set up.", out)
+        self.assertNotIn("NOT set up", out)
+        self.assertEqual([os.path.basename(p) for p in glob.glob(self.state("revived-*"))], ["revived-3c5e-boot"])
+        self.assertTrue(os.path.exists(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")))
+
     def test_G5_12_uninstall_waits_for_a_revive_whose_lock_owner_take_lock_itself_wrote(self):
         """Seen 2026-12-04 on 0.1.11's build: the lock's owner line carries the life since T155 (boot, pid, life), and
         the reader uninstall asks read two fields. Three were taken for no revive at all, so uninstall went on under a

@@ -2781,6 +2781,20 @@
    "issue": 199,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T203",
+   "seen": "2026-12-04, a read in the test world (stand-ins for the services) on 0.1.11's build, after T202's cure, with /proc/uptime made unreadable: setup's own record did nothing and said so (this machine's start could not be read), and setup then said \"Windstorm Tardigrade is set up. After a restart, your sessions come back by themselves.\", exit 0, with this boot's marker written. No record was taken, and every record and revive after it does nothing while the start cannot be read: nothing would have come back. A FALSE in a build not yet released.",
+   "promise": "Setup never says it is set up while this machine's start could not be read: it writes no marker, its own record says why it did nothing, and its last line is \"NOT set up\" with why (no record was taken and nothing would come back by itself after a restart; the boot service and the record timer are in place) and the one step, once the read answers to run setup again; exit 1. Once the start can be read, setup again is set up, its marker and record written. Test: setup with /proc/uptime missing, then present. It fails on the code before this row.",
+   "codon": "G5.62",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_62_setup_never_says_it_is_set_up_while_the_machines_start_could_not_be_read",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
