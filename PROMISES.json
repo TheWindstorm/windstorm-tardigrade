@@ -2966,6 +2966,20 @@
    "issue": 227,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T195",
+   "seen": "2026-12-04, read in the code after a sighting by another skill of ours on macOS 13.7.8 (Intel), in a session at the screen: loading a launch agent whose program is python3 showed \"Background Items Added. \"python3\" is an item that can run in the background. You can manage this in Login Items Settings.\", naming the program, not the skill. Tardigrade's Mac record job runs the Python that ran setup, and its boot job runs /bin/sh first. So a person is told of \"python3\" and nothing they read names Tardigrade; believed, not seen: by the same rule, sh. Switching an item off stops the 5-minute record or the return at login, and no text of Tardigrade's says so. A MISS.",
+   "promise": "The README's Mac part names the items macOS lists for Tardigrade in the notice's own words as a Mac sitting shows them (never an item from the rule alone), says they are Tardigrade's, and what switching each off stops. The census gives three answers for each job: switched off in Login Items, on, or cannot tell (an error is never an absence); a test plants a job switched off, and one fails the read to hold the third answer. The proof is a Mac sitting at the screen: the notice's words for both jobs, and what can be read without root once each is switched off.",
+   "codon": "G3.46",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
