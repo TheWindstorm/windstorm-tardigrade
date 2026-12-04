@@ -2205,13 +2205,40 @@ def starts_finished():
 
 
 def run_going():
-    """a revive is running now: its lock is held by a live process of this boot"""
+    """a revive is running now: its lock is held by a live process of this boot -> True, False, or the why where that
+    could not be told (lock_holder)"""
+    state, got = lock_holder()
+    return True if state == "held" else got if state == "unread" else False
+
+
+def lock_holder():
+    """WHO HOLDS THE REVIVE'S LOCK, read as take_lock writes it, through owner_fields (the one reader of the one
+    writer: in 0.1.11's build a reader of two fields took take_lock's three for no revive at all, and uninstall went
+    on under a running one). Three answers: ("held", pid): a live process of this boot other than this one;
+    ("free", 0): no lock, a folder that is not a lock of ours (a revive refuses to take it), no owner or an empty one
+    (a revive cut off before writing it, or 0.1.6 and older), another boot's, or its process gone; ("unread", why):
+    the owner file is there and could not be read, or not as Tardigrade writes it. Never an error taken as free."""
+    lock = os.path.join(STATE, "lock")
+    owner = os.path.join(lock, "owner")
+    if not os.path.lexists(lock) or os.path.islink(lock) or not os.path.isdir(lock):
+        return "free", 0
     try:
-        with open(os.path.join(STATE, "lock", "owner")) as f:
-            o_boot, o_pid = owner_fields(f.read())[:2]
-        return o_boot == boot_id() and alive(int(o_pid)) and int(o_pid) != os.getpid()
-    except (OSError, ValueError):
-        return False
+        if set(os.listdir(lock)) - {"owner"} or not os.path.lexists(owner):
+            return "free", 0
+        if os.path.islink(owner) or not os.path.isfile(owner) or os.path.getsize(owner) > 200:
+            return "unread", "its owner file is not one Tardigrade writes"
+        with open(owner, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as e:
+        return "unread", f"its owner file could not be read: {type(e).__name__}"
+    if not text.strip():
+        return "free", 0
+    try:
+        o_boot, o_pid, _ = owner_fields(text)
+    except ValueError:
+        return "unread", "its owner file could not be read as Tardigrade writes it"
+    pid = int(o_pid)
+    return ("held", pid) if o_boot == boot_id() and pid != os.getpid() and alive(pid) else ("free", 0)
 
 
 def owner_fields(text):
@@ -2398,8 +2425,13 @@ def _record():
         if w is None and CFG["auto_revive"] and not marker_here():
             log("record: skipped (this boot's revive has not run; the record is kept as it was)")
             return skipped()
-    if not force and run_going() and not starts_finished():
+    going = False if force else run_going()
+    if going is True and not starts_finished():
         log("record: skipped (a revive is starting sessions; waiting screens are not sessions gone)")
+        return skipped()
+    if isinstance(going, str):      # three answers: a lock whose owner could not be read is not "none running"
+        log(f"record: skipped (whether a revive is starting sessions could not be told: the revive's lock: {going}; "
+            "the record is kept as it was)")
         return skipped()
     mine, _, _ = live()
     # A failed read is "cannot tell", never "not running" or "no window": the process list and the pane list are
@@ -4473,9 +4505,15 @@ def lock_not_ours(lock):
             text = f.read()
     except (OSError, UnicodeDecodeError):
         return "owner cannot be read"
-    # ours says "<boot id> <pid> <life>" (before 0.1.11 "<boot id> <pid>"); an empty one is ours too (a revive cut off
-    # between making it and writing it)
-    return "" if re.fullmatch(r"(\S+ \d+( \S+)?\n?)?", text) else "owner is not our owner file"
+    # ours says "<boot id> <pid> <life>" (before 0.1.11 "<boot id> <pid>"), read by owner_fields, the one reader of
+    # take_lock's line; an empty one is ours too (a revive cut off between making it and writing it)
+    if not text:
+        return ""
+    try:
+        owner_fields(text)
+        return ""
+    except ValueError:
+        return "owner is not our owner file"
 
 
 def free_lock(lock):
@@ -7660,16 +7698,10 @@ def remove_ours(path, kind, kept, failed, gone=None):
 
 
 def revive_holding():
-    """the process number of a revive that holds the lock now (this boot's, its process alive), else 0"""
-    lock = os.path.join(STATE, "lock")
-    if not os.path.isdir(lock) or lock_not_ours(lock):
-        return 0
-    try:
-        with open(os.path.join(lock, "owner")) as f:
-            o_boot, o_pid = f.read().split()
-        return int(o_pid) if o_boot == boot_id() and alive(int(o_pid)) else 0
-    except (OSError, ValueError):
-        return 0
+    """the process number of a revive that holds the lock now (this boot's, its process alive); 0 where none does;
+    the why where that could not be told (lock_holder), which uninstall waits on as on a revive"""
+    state, got = lock_holder()
+    return got if state in ("held", "unread") else 0
 
 
 def still_on():
@@ -7790,16 +7822,23 @@ def uninstall():
     # G5.12 (T59): a revive that is starting sessions is waited for, never cut under and never a refusal
     # G5.27 (T107): and a boot service that is on its way (its wait, then its revive) is waited for in the same
     # way: uninstall never stops it (see units_off)
-    said = 0.0
+    said, kind, lock, why = 0.0, "", os.path.join(STATE, "lock"), ""
     try:
         while True:
             pid = revive_holding()
+            why = pid if isinstance(pid, str) else ""
             way = "" if pid or MAC else boot_on_its_way()
             if not pid and not way:
                 break
-            if time.time() - said >= 60:
-                said = time.time()
-                if pid:
+            now_kind = "unread" if why else "held" if pid else "way"
+            if time.time() - said >= 60 or now_kind != kind:      # said again when what it waits on changes
+                said, kind = time.time(), now_kind
+                if why:     # three answers: an owner that could not be read is waited on, never taken as none
+                    print(f"Waiting: whether a revive holds its lock could not be told ({why}), and uninstall takes "
+                          "nothing away while it cannot tell. Nothing has been removed yet. Uninstall goes on by itself "
+                          "once it can tell; if no revive is running (the census names one that is), move "
+                          f"{lock} out of {STATE} and it goes on.", flush=True)
+                elif pid:
                     print(f"Waiting: a revive is starting sessions right now (process {pid}), and uninstall takes "
                           "nothing away under it. Nothing has been removed yet. Uninstall goes on by itself when that "
                           "revive ends; to stop waiting, press Ctrl-C and run uninstall again later.", flush=True)
@@ -7811,8 +7850,13 @@ def uninstall():
                           "run uninstall again later.", flush=True)
             time.sleep(0.2 if TESTING else 2)
     except KeyboardInterrupt:           # the person left the wait, as the line says they can: said, with the step
-        print("\nStopped waiting. Nothing was removed and nothing was told to stop. Next step: run uninstall again "
-              f"later: {own_line('uninstall')}", flush=True)
+        if why:
+            print("\nStopped waiting. Nothing was removed and nothing was told to stop. Next step: if no revive is "
+                  f"running (the census names one that is), move {lock} out of {STATE}, then run uninstall again: "
+                  f"{own_line('uninstall')}", flush=True)
+        else:
+            print("\nStopped waiting. Nothing was removed and nothing was told to stop. Next step: run uninstall "
+                  f"again later: {own_line('uninstall')}", flush=True)
         return 130
     # A person's file in one of our folders never stops the leave (family rule 8): everything of ours goes, what
     # is theirs stays and is named, with why each folder stayed, and the exit code is success.
@@ -8062,7 +8106,13 @@ def let_go():
                 "yours, so it is not taken or removed, and nothing was let go. Move it out of this folder, then run "
                 "let-go again.")
             return 3
-        if run_going():
+        going = run_going()
+        if isinstance(going, str):
+            log(f"let-go: whether a revive is starting sessions could not be told (the revive's lock: {going}), so "
+                "nothing was let go. If no revive is running (the census names one that is), move "
+                f"{lock} out of {STATE}, then run let-go again.")
+            return 3
+        if going:
             log("let-go: a revive is starting sessions, so nothing was let go; run let-go again when it has ended "
                 "(the census says when).")
             return 1

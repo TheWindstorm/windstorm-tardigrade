@@ -136,9 +136,12 @@ the last after a `reset-failed` and a second reload. Not tried with Tardigrade's
 Uninstall reads everything of its own off before it removes anything. On Linux it stops the record timer and the
 record service and reads them stopped. It never stops the boot service: while that service is on its way (its wait
 of `boot_wait_s`, 45 seconds, then that boot's revive) uninstall waits and says so once a minute; Ctrl-C leaves the
-wait with nothing removed, and when the service has ended uninstall goes on by itself. On a Mac it tells both
-launchd jobs off and reads both gone. Where one is not read off (it still runs, or systemd or launchd gave no
-answer), uninstall removes nothing, says what it read of each, which was off already and which this run stopped,
+wait with nothing removed, and when the service has ended uninstall goes on by itself. A revive that holds its lock
+is waited for the same way; where whether one holds it cannot be told (its lock's owner file cannot be read as
+Tardigrade writes it), uninstall waits as well, removes nothing, and names the lock to move out of its folder once
+no revive runs. On a Mac it tells both launchd jobs off and reads both gone. Where one is not read off (it still
+runs, or systemd or launchd gave no answer), uninstall removes nothing, says what it read of each, which was off
+already and which this run stopped,
 and prints its own whole command line as the next step, with the python that is running it. Its first line says
 "NOT off this computer" only where something was read still on; where the only trouble is a read with no answer it
 says it could not read whether everything of Tardigrade's is off. Where that run had already stopped the record
@@ -822,7 +825,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 309 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 311 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

@@ -9537,7 +9537,9 @@ end(0)
         ud = os.path.join(self.home, ".config", "systemd", "user")
         rc, out = self.tg("setup")
         self.assertEqual(rc, 0, out)
-        # (a) a revive holds the lock: uninstall waits, says what holds it, and has removed nothing meanwhile
+        # (a) a revive holds the lock: uninstall waits, says what holds it, and has removed nothing meanwhile. The owner
+        # line here is the one a revive of 0.1.10.4 or older leaves (boot, pid): it stands only for such a lock. A lock
+        # of this version's is written by take_lock itself, in the test after this one.
         holder = subprocess.Popen(["sleep", "60"])
         self.pids.append(self.remembered(holder.pid))
         os.makedirs(self.state("lock"))
@@ -9658,6 +9660,64 @@ end(0)
         self.assertNotIn("Removed", out)
         self.assertEqual({k: v for k, v in self.whole_home().items() if k != "systemctl.log"},
                          {k: v for k, v in listing.items() if k != "systemctl.log"}, out)
+
+    def test_G5_12_uninstall_waits_for_a_revive_whose_lock_owner_take_lock_itself_wrote(self):
+        """Seen 2026-12-04 on 0.1.11's build: the lock's owner line carries the life since T155 (boot, pid, life), and
+        the reader uninstall asks read two fields. Three were taken for no revive at all, so uninstall went on under a
+        revive that was starting sessions. Here the owner is written by take_lock itself, the one writer, so a change
+        of its form can never leave a reader behind. This test's own process holds the lock."""
+        from unittest import mock
+        self.stand_in_services()
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        tg = self.load_tool()
+        lock = self.state("lock")
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_BOOT_ID="boot-a", TARDIGRADE_FAKE_UPTIME_S="100000"):
+            self.assertIs(tg.take_lock(lock, os.path.join(lock, "owner")), True)
+        un = subprocess.Popen([sys.executable, "-I", SCRIPT, "uninstall"], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, env=self.env)
+        self.pids.append(un.pid)
+        time.sleep(2)
+        still = un.poll() is None
+        there = os.path.exists(copy)
+        tg.free_lock(lock)
+        out = un.communicate(timeout=60)[0]
+        self.assertTrue(still and there, out)
+        self.assertEqual(un.returncode, 0, out)
+        self.assertIn(f"Waiting: a revive is starting sessions right now (process {os.getpid()}), and uninstall takes "
+                      "nothing away under it. Nothing has been removed yet.", out)
+        self.assertFalse(os.path.exists(copy), out)
+
+    def test_G5_12_a_lock_owner_that_cannot_be_read_is_waited_for_and_uninstall_removes_nothing_on_it(self):
+        """Three answers: an owner file of the revive's lock that cannot be read as Tardigrade writes it is "could not
+        be told whether a revive holds it", never "none holds it". Uninstall waits, removes nothing, says why and the
+        one step, and goes on by itself once the lock is moved away."""
+        self.stand_in_services()
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        unit = os.path.join(self.home, ".config", "systemd", "user", "windstorm-tardigrade-revive.service")
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        lock = self.state("lock")
+        os.makedirs(lock)
+        with open(os.path.join(lock, "owner"), "w") as f:
+            f.write("boot-a\n")          # a write cut off after the boot
+        un = subprocess.Popen([sys.executable, "-I", SCRIPT, "uninstall"], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, env=self.env)
+        self.pids.append(un.pid)
+        time.sleep(2)
+        still, there = un.poll() is None, (os.path.exists(copy), os.path.exists(unit))
+        os.remove(os.path.join(lock, "owner"))
+        os.rmdir(lock)
+        out = un.communicate(timeout=60)[0]
+        self.assertTrue(still, out)
+        self.assertEqual(there, (True, True), out)
+        self.assertEqual(un.returncode, 0, out)
+        self.assertIn("Waiting: whether a revive holds its lock could not be told (its owner file could not be read as "
+                      "Tardigrade writes it), and uninstall takes nothing away while it cannot tell. Nothing has been "
+                      "removed yet. Uninstall goes on by itself once it can tell; if no revive is running (the census "
+                      f"names one that is), move {lock} out of {os.path.dirname(lock)} and it goes on.", out)
+        self.assertFalse(os.path.exists(copy), out)
 
     def test_G3_32_what_uninstall_and_the_census_say_of_the_kept_things_is_what_setup_then_does(self):
         """T92: after an uninstall its last lines and the census say what a setup does with the settings, the record
@@ -11992,7 +12052,8 @@ class Windows(Base):
             run.wait(timeout=WAIT)
         src = fread(SCRIPT)
         rec = src[src.index("def record():"):src.index("mine, _, _ = live()", src.index("def record():"))]
-        self.assertIn("run_going() and not starts_finished()", rec)            # still skipped while it starts them
+        self.assertIn("going = False if force else run_going()", rec)          # still skipped while it starts them
+        self.assertIn("if going is True and not starts_finished():", rec)
         loop = src[src.index("waiting += len(inflight)"):src.index("end_due()", src.index("waiting += len(inflight)"))]
         self.assertIn('prog["starts_done"] = tries_done and not inflight', loop)
 
