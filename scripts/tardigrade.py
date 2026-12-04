@@ -1166,7 +1166,7 @@ def is_ours(path, kind):
     if kind == "start":
         return head.startswith(MARKS["start"])
     if kind == "mark":          # G5.19: what a start file says about itself; nothing else is ever in it
-        return bool(re.fullmatch(r"(?:(?:(?:start|reached) \d{1,10}|ended \d{1,3} \d{1,10})\n)*", head)
+        return bool(re.fullmatch(r"(?:(?:(?:start|reached) \d{1,10}|ended (?:\d{1,3}|unchecked|not-pane) \d{1,10})\n)*", head)
                     or re.fullmatch(r"(reached|ended \d{1,3})?\n?", head))
     return MARKS[kind] in head
 
@@ -2828,6 +2828,24 @@ def launch_text(r):
     lines.append("trap 'exit 143' TERM")
     # the session's own folder, whatever the shell's start files or the env_file said
     lines.append(f"cd -- {shlex.quote(r['cwd'] if os.path.isdir(r['cwd']) else HOME)} 2>/dev/null")
+    # T198 (G5.58): Claude Code starts only from the shell that is its tmux pane's own process NOW. A retry replaces
+    # a pane (respawn-pane -k) while its shell is still in the person's start files; a shell that ignores its hangup
+    # goes on, reads this same file and would start a second copy of the session beside the new pane's, on a
+    # terminal that is gone (a copy that loads the conversation and writes into it). After the respawn that shell is
+    # never the pane's process. tmux is asked on Tardigrade's own socket for the pane's process; the pane's command
+    # execs this shell, so it is $$ (read on Linux and macOS, bash, zsh and /bin/sh as tmux's shell); a shell one
+    # level under it ($PPID) is the pane's too. No answer is "could not tell": no start, said in the window and in
+    # the mark. A retry never replaces a pane whose own shell has read this file and whose command has not ended
+    # (start_lane_now): the other order.
+    tx = " ".join(shlex.quote(str(x)) for x in tmux_own(r["tmux_socket"]))     # the tool's own tmux call (G5.28)
+    lines.append(f"_tg_pane=$({tx} display -p -t "
+                 f"{shlex.quote('=' + r['tmux_session'] + ':')} '#{{pane_pid}}' 2>/dev/null)")
+    lines.append('case $_tg_pane in "$$"|"$PPID") ;; '
+                 f"''|*[!0-9]*) {{ echo \"ended unchecked $$\" >> {mark}; }} 2>/dev/null; "
+                 "echo 'Windstorm Tardigrade: Claude Code was not started here: whether this shell is still its tmux "
+                 "pane'\\''s own process could not be read (tmux gave no answer from inside the pane).'; "
+                 f"exec {sh} -l ;; "
+                 f"*) {{ echo \"ended not-pane $$\" >> {mark}; }} 2>/dev/null; exit 0 ;; esac")
     lines.append(f'{claude_line(r)}; {{ echo "ended $? $$" >> {mark}; }} 2>/dev/null; echo; '
                  f'echo "[session ended; shell kept]"; exec {sh} -l')
     return "\n".join(lines) + "\n"
@@ -3276,6 +3294,13 @@ def start_lane_now(r, created):
         if cur is not None and cur not in SHELLS:
             log(f"  {display(r)}: its tmux session is busy ({cur or 'could not be read'}); not touching it")
             return False
+        if start_mark(r) == "reached":
+            # T198 (G5.58): the pane's own shell has read the start file and its command has not ended (a command
+            # that is a shell, or a shell still on its way to the claude line): it is passed the check above the
+            # claude line, so a respawn would leave it running beside a new copy of the session
+            log(f"  {display(r)}: its start file was read in its pane and its command has not ended; not starting "
+                "it again there")
+            return False
     cmd = launch_cmd(r)
     if (sock, name) in created and has_session(sock, name):
         if is_waiting(sock, name):
@@ -3531,6 +3556,12 @@ def not_back_text(r):
                 + ("`tardigrade revive --dry-run` shows the line that starts it; run that line in a terminal to read "
                    f"what it says, cure what it names, {again}." if gone else
                    f"{look} and read it, {again}."))
+    if code == "unchecked":
+        # T198: the pane's own shell could not read from tmux whether it is still the pane's process: no start
+        return (f"its start file did not start `{word}`: whether its shell was still its tmux pane's own process "
+                "could not be read from inside the pane (tmux gave no answer there), and a start beside another copy "
+                "of the session is never risked. Next step: " + ("run `tardigrade revive`." if gone else
+                                                                    f"{look} and read it, {again}."))
     if gone or pane_program(sock, name) is None:
         if not mark:
             return ("it ended at once" + (" and tmux removed it" if gone else "") + ": the shell ended before it read "

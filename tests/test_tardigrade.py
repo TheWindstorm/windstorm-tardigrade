@@ -2422,7 +2422,8 @@ class Revive(Base):
                                  cfg={"claude_command": cmd})
         self.assertIn(self.QUESTION % (TMUX, self.sock), out)
         self.assertNotIn("ended by itself", out)
-        self.until(lambda: "ended 7" in fread(self.state(os.path.join("launch", sid + ".mark"))), "the old shell's end")
+        # T198: the old shell reads the start file and is not its pane's process any more: it starts nothing
+        self.until(lambda: "ended not-pane" in fread(self.state(os.path.join("launch", sid + ".mark"))), "the old shell's end")
         self.assertEqual(self.start_said(sid), "", "the new pane's shell has not read its start file")
 
     def test_G5_19_a_shell_of_an_earlier_start_that_writes_after_the_new_one_cannot_take_its_words_away(self):
@@ -2441,8 +2442,8 @@ class Revive(Base):
         why, out = self.not_back("an old shell writes after the new one", rc=rc, cfg={"claude_command": cmd})
         self.assertIn(f"its start file was read and `{cmd}` has not started Claude Code yet.", why)
         self.assertNotIn("ended by itself", out)
-        self.until(lambda: "ended 7" in fread(self.state(os.path.join("launch", sid + ".mark"))),
-                   "the old shell to have written its end, after the new pane's line")
+        self.until(lambda: "ended not-pane" in fread(self.state(os.path.join("launch", sid + ".mark"))),
+                   "the old shell to have written its end, after the new pane's line (T198: it starts nothing)")
         self.assertEqual(self.start_said(sid), "reached", "the new pane's line is still there, and only it counts")
         census = self.tg("census")[1]
         self.assertIn("      A revive did not bring it back: " + why, census)

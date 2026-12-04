@@ -2736,7 +2736,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_58_a_shell_of_an_earlier_start_that_reaches_the_claude_line_after_the_retry_starts_no_second_copy",
    "proven": "",
-   "issue": null,
+   "issue": 195,
    "moved_why": "",
    "moved_by_person": ""
   }
