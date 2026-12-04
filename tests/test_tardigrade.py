@@ -2545,6 +2545,46 @@ class Revive(Base):
         self.lived_in(self.LIVED_IN_TMUX, None)  # what the window names, cured
         self.back(sid, "no answer from tmux", why)
 
+    def test_G5_58_the_pane_check_reads_its_own_pane_whatever_the_name_and_socket_hold_and_runs_nothing_from_them(self):
+        """T198, family rule 31: the start file's check carries the tmux session name (its =NAME: target) and the
+        socket path as shell text. A session whose tmux name holds a single quote, a dollar sign, a backtick, a
+        command in $( ), spaces and a hash, on a socket whose path holds a space and the same letters, comes back:
+        the check reads ITS pane (one copy, started by the pane's own shell; the mark's own word is "reached", with
+        no "not-pane" and no "unchecked"), and nothing in the name or the path runs."""
+        name = "it's `touch tick-ran` $(touch dollar-ran) #W x"
+        sock = os.path.join(os.path.dirname(self.sock), "odd s'$(touch sd)`touch st`")
+        os.makedirs(os.path.dirname(self.sock), mode=0o700, exist_ok=True)
+        sid = str(uuid.uuid4())
+        rc, _ = self.tmux(sock, "new-session", "-d", "-s", self.name_for_this_tmux(name), "-c", self.work,
+                          f"FAKE_SID={sid} FAKE_NAME='Odd Lane' claude --model claude-opus-5-5")
+        self.assertEqual(rc, 0)
+        self.wait_launches(1)
+        rc, out = self.tg("record", "--force")
+        lanes = [(r["tmux_socket"], r["tmux_session"]) for r in self.table()["lanes"]]
+        self.assertEqual((rc, [x[0] for x in lanes]), (0, [sock]), out)
+        # the record's name reaches that session. A $ before a letter is not planted here: tmux 3.4 keeps one given to
+        # -s as \$ and prints that escaped again, a matter of its own, apart from this line
+        name = lanes[0][1]
+        self.assertEqual([c for c in "'$` #" if c not in name], [], name)
+        self.assertEqual(self.tmux(sock, "has-session", "-t", f"={name}")[0], 0, name)
+        self.reboot()
+        self.cfg({"retry_min": 0.1})
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        new = self.wait_launches(n + 1)[-1]
+        self.assertEqual(new["argv"][new["argv"].index("--resume") + 1], sid, out)
+        self.assertIn("revive: 1 started, 0 already running, 0 failed, 0 need you\n", out)
+        time.sleep(1)
+        rows = [x for x in self.launches()[n:] if x["sid"] == sid]
+        pid = self.tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}")[1].strip()
+        self.assertEqual((len(rows), self.parent_of(rows[0]["pid"])), (1, pid), "one copy, by its pane's own shell")
+        lines = fread(self.state(os.path.join("launch", sid + ".mark"))).splitlines()
+        self.assertIn(f"reached {pid}", lines)
+        self.assertEqual([x for x in lines if "not-pane" in x or "unchecked" in x], [], lines)
+        ran = [os.path.join(d, f) for top in (self.tmp, self.home) for d, _, fs in os.walk(top) for f in fs
+               if f in ("tick-ran", "dollar-ran", "sd", "st")]
+        self.assertEqual(ran, [], "nothing in the name or the socket's path ran")
+
     def test_G5_19_a_start_that_ended_with_a_code_is_named_with_the_code_and_is_not_counted_as_back(self):
         """T88, case 3: the session's start file was read and its command ended: not found (127), or by itself"""
         sid = self.one_up_one_down()
