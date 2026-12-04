@@ -100,6 +100,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import tempfile
 import time
 
 HOME = os.path.expanduser("~")
@@ -3106,20 +3107,25 @@ OURS_MARK = "@tardigrade_session"      # G5.19: a tmux option on a session the t
 # 2.6. Never: an exact target (=NAME), the command, the text the tool types, the socket's path. No versions known.
 # The folder goes over with each # doubled, always: tmux gives it back as one, and a tmux that did not would open
 # the pane elsewhere, where the start file's own cd still puts the session in its folder. For a name and a title
-# the tool asks the server itself, once in a run, and only when a value with a # is to be handed over.
+# the tool asks tmux itself, once in a run, and only when a value with a # is to be handed over: on a tmux server of
+# its own (T200, ask_tmux), so that nothing of the person's tmux runs for the asking.
 ASKS_AS = "tardigrade-asks-##"     # the made-up value: a tmux that reads the place as a format holds one # of the two
 ASKED = {}                         # tmux socket -> {"name": bool, "title": bool or None}
 ASK_WHY = {}                       # tmux socket -> why the last asking gave no answer
 ASK_WHYS = {                       # every cause there is for no answer, in this one place (a test reads each)
-    "taken": "the made-up name it asks with is taken by a tmux session that is there: one of Tardigrade's own "
-             "ends by itself within a minute, any other is a person's and is left alone",
     "none_made": {                 # one cause, said by what tmux did: its own words only when it said any
         "said": "tmux made no session to ask with, in its own words: {said}",
         "nothing": "tmux made no session to ask with and said nothing",
         "no_answer": "tmux made no session to ask with: it gave no answer in {s} seconds",
         "not_run": "tmux made no session to ask with: it could not be run ({err})",
+        "no_folder": "no folder of Tardigrade's own could be made to ask tmux in ({err})",
     },
     "other_name": "tmux held the made-up name as neither of the two forms it can have",
+    # T200: the asking is done on a server of Tardigrade's own, so its answer is the tmux program's. A server of
+    # the person's that already runs is asked only for its version, and its answer is taken only if they match.
+    "other_version": "the tmux server already running there is tmux {theirs} and the tmux program is tmux {mine}, "
+                     "and what that server does is not read from another version",
+    "version_unread": "the version of the tmux server already running there could not be read",
 }
 
 # tmux socket and session ids whose LAST try was not made because tmux could not be asked; and what their
@@ -3133,13 +3139,14 @@ NOT_ASKED_HEAD = "the name of its tmux session holds a # and tmux could not be a
 # T199 (G5.59): a name with a backslash or a $ (or a control character). tmux keeps a name given to -s in an escaped
 # form and prints it escaped (tmux 3.4: session.c session_check_name and utf8.c utf8_strvis, with a $ before a letter,
 # _ or { given a backslash on the way in AND on the way out, server-client.c server_client_print; tmux 3.8: tmux.c
-# clean_name, the same without the $ rule, which there needs VIS_DQ). Which of these a server does is asked of it,
-# once, with a session of the tool's own, never guessed from a version.
+# clean_name, the same without the $ rule, which there needs VIS_DQ). Which of these tmux does is asked of it, once,
+# on a server of the tool's own (T200, ask_tmux), never guessed from a version.
 ESC_ASKS_AS = "tardigrade-asks-$q\\"   # as handed: tardigrade-asks-$q and one backslash
 ESC_PRINTS = {"tardigrade-asks-\\\\$q\\\\": "dq", "tardigrade-asks-$q\\\\": "vis", "tardigrade-asks-$q\\": "plain"}
 ESCAPES = {}                       # tmux socket -> "dq" | "vis" | "plain"
 ESC_WHY = {}                       # tmux socket -> why the last asking gave no answer
 ESC_NOT_ASKED_HEAD = "the name of its tmux session holds a backslash or a $ and tmux could not be asked how it keeps one ("
+TMUX_V = []                        # T200: the tmux program's own version, read once
 IDS = {}                           # (tmux socket, the name as tmux prints it) -> the id tmux gave the session this run made
 
 
@@ -3165,63 +3172,129 @@ def tmux_first(sock):
     return argv
 
 
-def server_ended(sock, pid):
-    """The session Tardigrade asked with may have been that tmux server's only one. tmux then ends the server, and
-    a start that reaches it while it ends fails (tmux says "server exited unexpectedly"; seen on tmux 3.4).
-    So when no session is left there, the next start waits until that server's process is gone, 3 s at most."""
-    if not pid.isdigit() or tmux(sock, "list-sessions", "-F", "#{session_id}")[1].strip():
+def tmux_version(sock):
+    """the tmux program's own version, as its -V prints it without the word tmux ("3.4"); "" when it gave none.
+    -V is read before any server is reached: it asks no server, the socket is only the usual start of a call"""
+    if not TMUX_V:
+        rc, out = tmux(sock, "-V", timeout=6)
+        TMUX_V.append(out.strip()[5:].strip() if rc == 0 and out.startswith("tmux ") else "")
+    return TMUX_V[0]
+
+
+def ask_tmux(sock):
+    """T200 (G5.60): the one asking. How does tmux take a # in a session's name and a pane's title (T119), and how
+    does it keep a backslash and a $ in a name (T199)? Asked on a tmux server of Tardigrade's own, never the
+    person's: its own socket in a folder of its own (mode 700, made new), the tmux program the session will be
+    started with, no settings file (-f /dev/null), TMUX not set. Two sessions under made-up names, each a sleep that
+    ends by itself; what tmux holds is read back; then that server is ended by its own socket and its folder removed
+    by its path. Nothing of the person's runs: no tmux.conf of theirs is read, no hook of theirs fires, no server of
+    theirs is started. The answer is the program's; where the person's server already runs, it is that server's only
+    if it is the same version, which is read from it (no session made there); else it is not taken (a cause in
+    ASK_WHYS). Fills ASKED and ESCAPES, or ASK_WHY and ESC_WHY; the next try asks again."""
+    if server_up(sock):
+        rc, out = tmux(sock, "list-sessions", "-F", "#{version}", timeout=6)
+        theirs, mine = (out.split("\n")[0].strip() if rc == 0 else ""), tmux_version(sock)
+        if not theirs or not mine:
+            ESC_WHY[sock] = ASK_WHY[sock] = ASK_WHYS["version_unread"]
+            return
+        if theirs != mine:
+            ESC_WHY[sock] = ASK_WHY[sock] = ASK_WHYS["other_version"].format(theirs=theirs, mine=mine)
+            return
+    try:
+        own_dir = tempfile.mkdtemp(prefix="tardigrade-ask.")
+    except OSError as e:
+        ESC_WHY[sock] = ASK_WHY[sock] = ASK_WHYS["none_made"]["no_folder"].format(err=type(e).__name__)
         return
+    own = os.path.join(own_dir, "s")
+    env = server_env()
+    env.pop("TMUX", None)
+    wait_s = 3 if TESTING else 30
+
+    def make(as_name):
+        """one session of its own on its own server -> (id, the name tmux holds) or (None, (way, said, err)): the
+        way of none_made in ASK_WHYS, tmux's own words if it said any, and the error if it could not be run"""
+        how = ""
+        try:        # not run(): what tmux says when it makes none is on its error stream
+            made = subprocess.run(tmux_own(own) + ["-f", "/dev/null", "new-session", "-d", "-P", "-F",
+                                                   "#{session_id}\t#{session_name}", "-s", as_name, "-x", "200",
+                                                   "-y", "50", "-c", "/", "sleep 30"],
+                                  capture_output=True, timeout=wait_s, env=env)
+            rc, out, err = made.returncode, as_text(made.stdout), as_text(made.stderr)
+        except subprocess.TimeoutExpired:
+            rc, out, err, how = 99, "", "", "no_answer"
+        except OSError as e:
+            rc, out, err, how = 99, "", type(e).__name__, "not_run"
+        sid, _, got = out.rstrip("\n").partition("\t")
+        if rc != 0 or not re.fullmatch(r"\$[0-9]+", sid):
+            said = "" if how else tmux_said(err or out)
+            return None, (how or ("said" if said else "nothing"), said, err)
+        return sid, got
+
+    try:
+        one = ASKS_AS.replace("##", "#")
+        sid, got = make(ASKS_AS)
+        if sid is None:
+            ESC_WHY[sock] = ASK_WHY[sock] = ASK_WHYS["none_made"][got[0]].format(said=got[1], s=wait_s, err=got[2])
+            return
+        if got in (ASKS_AS, one):
+            tmux(own, "select-pane", "-t", f"{sid}:", "-T", ASKS_AS, env=env)
+            title = tmux(own, "display", "-p", "-t", f"{sid}:", "#{pane_title}", env=env)[1].rstrip("\n")
+            ASKED[sock] = {"name": got == one, "title": {one: True, ASKS_AS: False}.get(title)}
+        else:
+            ASK_WHY[sock] = ASK_WHYS["other_name"]
+        sid, got = make(ESC_ASKS_AS)
+        if sid is None:
+            ESC_WHY[sock] = ASK_WHYS["none_made"][got[0]].format(said=got[1], s=wait_s, err=got[2])
+        elif got in ESC_PRINTS:
+            ESCAPES[sock] = ESC_PRINTS[got]
+        else:
+            ESC_WHY[sock] = ASK_WHYS["other_name"]
+    finally:
+        end_own_server(own, own_dir, env)
+    name = os.path.basename(sock)
+    if sock in ASKED:
+        says = {True: "is read as a format, so it goes over with each # doubled", False: "is left as it stands",
+                None: "gave no answer, so a title goes over without its #"}
+        log(f"  tmux ({name}): asked once how it takes a #, on a tmux server of Tardigrade's own that it started and "
+            f"ended: a session's name {says[ASKED[sock]['name']]}; a pane's title {says[ASKED[sock]['title']]}")
+    if sock in ESCAPES:
+        says = {"dq": "a backslash is doubled and a $ before a letter is given one, and it prints that $ escaped "
+                      "once more", "vis": "a backslash is doubled", "plain": "it is kept as it stands"}
+        log(f"  tmux ({name}): asked once how it keeps a backslash and a $ in a session's name, on a tmux server of "
+            f"Tardigrade's own that it started and ended: {says[ESCAPES[sock]]}")
+
+
+def end_own_server(own, own_dir, env):
+    """T200: the tmux server the asking started on its own socket is ended by that socket, the only place this
+    tool ends a tmux server, and its folder is removed by its path once the server is gone (3 s at most). A
+    server that will not end holds only sleeps that end by themselves: the folder is left and the log names it."""
+    pid = tmux(own, "display", "-p", "#{pid}", timeout=6, env=env)[1].strip()
+    if os.path.exists(own):
+        tmux(own, "kill-server", timeout=6, env=env)
     end = time.time() + 3
-    while time.time() < end and alive(int(pid)):
+    while pid.isdigit() and alive(int(pid)) and time.time() < end:
         time.sleep(0.02)
+    if pid.isdigit() and alive(int(pid)):
+        log(f"  tmux: the server Tardigrade started to ask tmux one thing ({own_dir}) did not end; it holds only "
+            "sleeps, which end within a minute, and its folder is left")
+        return
+    for p in (own, own_dir):
+        try:
+            (os.rmdir if p == own_dir else os.unlink)(p)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            log(f"  tmux: the folder Tardigrade made to ask tmux one thing ({own_dir}) could not be removed: "
+                f"{type(e).__name__}")
+            return
 
 
 def tmux_asked(sock):
-    """How does the tmux server on this socket take a # in a session's name and in a pane's title? Asked with one
-    session of the tool's own making under a made-up name: its command is a sleep that ends by itself, what tmux
-    then holds is read back, and the session is ended by its id. A session already there under that name is left
-    alone, and then there is no answer. None: it could not be asked (ASK_WHY says why); the next try asks again."""
-    if sock in ASKED:
-        return ASKED[sock]
-    one = ASKS_AS.replace("##", "#")
-    argv = tmux_first(sock)
-    if has_session(sock, ASKS_AS) or has_session(sock, one):
-        ASK_WHY[sock] = ASK_WHYS["taken"]
-        return None
-    how, wait_s = "", 3 if TESTING else 30
-    try:        # not run(): what tmux says when it makes none is on its error stream
-        made = subprocess.run(argv + ["new-session", "-d", "-P", "-F", "#{session_id}\t#{session_name}",
-                                      "-s", ASKS_AS, "-x", "200", "-y", "50", "-c", "/", "sleep 30"],
-                              capture_output=True, timeout=wait_s, env=server_env())
-        rc, out, err = made.returncode, as_text(made.stdout), as_text(made.stderr)
-    except subprocess.TimeoutExpired:
-        rc, out, err, how = 99, "", "", "no_answer"
-    except OSError as e:
-        rc, out, err, how = 99, "", type(e).__name__, "not_run"
-    sid, _, got = out.rstrip("\n").partition("\t")
-    if rc != 0 or not re.fullmatch(r"\$[0-9]+", sid):
-        said = "" if how else tmux_said(err or out)
-        ASK_WHY[sock] = ASK_WHYS["none_made"][how or ("said" if said else "nothing")].format(said=said, s=wait_s, err=err)
-        return None
-    ans = None
-    if got in (ASKS_AS, one):
-        tmux(sock, "select-pane", "-t", f"{sid}:", "-T", ASKS_AS)
-        title = tmux(sock, "display", "-p", "-t", f"{sid}:", "#{pane_title}")[1].rstrip("\n")
-        ans = {"name": got == one, "title": {one: True, ASKS_AS: False}.get(title)}
-    else:
-        ASK_WHY[sock] = ASK_WHYS["other_name"]
-    server = tmux(sock, "display", "-p", "-t", f"{sid}:", "#{pid}")[1].strip()
-    if tmux(sock, "kill-session", "-t", sid)[0] != 0 and tmux(sock, "has-session", "-t", sid)[0] == 0:
-        log(f"  tmux ({os.path.basename(sock)}): the session Tardigrade made to ask tmux one thing could not be "
-            f"ended ({got}); it holds a sleep and ends by itself within a minute")
-    server_ended(sock, server)
-    if ans:
-        ASKED[sock] = ans
-        says = {True: "is read as a format, so it goes over with each # doubled", False: "is left as it stands",
-                None: "gave no answer, so a title goes over without its #"}
-        log(f"  tmux ({os.path.basename(sock)}): asked once how it takes a #, with a session of Tardigrade's own "
-            f"that it made and ended: a session's name {says[ans['name']]}; a pane's title {says[ans['title']]}")
-    return ans
+    """How does tmux take a # in a session's name and in a pane's title? -> {"name": bool, "title": bool or None},
+    or None: it could not be asked (ASK_WHY says why); the next try asks again (ask_tmux, T200)"""
+    if sock not in ASKED:
+        ask_tmux(sock)
+    return ASKED.get(sock)
 
 
 def name_for_tmux(sock, name):
@@ -3244,49 +3317,13 @@ def plain_name(name):
 
 
 def tmux_escapes(sock):
-    """T199: how does the tmux server on this socket keep and print a backslash and a $ before a letter in a
-    session's name? Asked as tmux_asked asks about a #: one session of the tool's own making under a made-up name, a
-    sleep that ends by itself, what tmux prints back read, the session ended by its id. "dq": a backslash doubled and
-    a $ before a letter given a backslash, both on the way in, and the $ once more on the way out (tmux 3.4); "vis":
-    a backslash doubled on the way in only (tmux 3.8); "plain": as handed. None: no answer (ESC_WHY says why), or an
-    answer that is none of these; the next try asks again."""
-    if sock in ESCAPES:
-        return ESCAPES[sock]
-    rc, out = tmux(sock, "list-sessions", "-F", "#{session_name}", timeout=6)
-    if rc == 0 and set(out.split("\n")) & set(ESC_PRINTS):
-        ESC_WHY[sock] = ASK_WHYS["taken"]
-        return None
-    argv = tmux_first(sock)
-    how, wait_s = "", 3 if TESTING else 30
-    try:
-        made = subprocess.run(argv + ["new-session", "-d", "-P", "-F", "#{session_id}\t#{session_name}",
-                                      "-s", ESC_ASKS_AS, "-x", "200", "-y", "50", "-c", "/", "sleep 30"],
-                              capture_output=True, timeout=wait_s, env=server_env())
-        rc, out, err = made.returncode, as_text(made.stdout), as_text(made.stderr)
-    except subprocess.TimeoutExpired:
-        rc, out, err, how = 99, "", "", "no_answer"
-    except OSError as e:
-        rc, out, err, how = 99, "", type(e).__name__, "not_run"
-    sid, _, got = out.rstrip("\n").partition("\t")
-    if rc != 0 or not re.fullmatch(r"\$[0-9]+", sid):
-        said = "" if how else tmux_said(err or out)
-        ESC_WHY[sock] = ASK_WHYS["none_made"][how or ("said" if said else "nothing")].format(said=said, s=wait_s, err=err)
-        return None
-    ans = ESC_PRINTS.get(got)
-    if ans is None:
-        ESC_WHY[sock] = ASK_WHYS["other_name"]
-    server = tmux(sock, "display", "-p", "-t", f"{sid}:", "#{pid}")[1].strip()
-    if tmux(sock, "kill-session", "-t", sid)[0] != 0 and tmux(sock, "has-session", "-t", sid)[0] == 0:
-        log(f"  tmux ({os.path.basename(sock)}): the session Tardigrade made to ask tmux one thing could not be "
-            f"ended ({got}); it holds a sleep and ends by itself within a minute")
-    server_ended(sock, server)
-    if ans:
-        ESCAPES[sock] = ans
-        says = {"dq": "a backslash is doubled and a $ before a letter is given one, and it prints that $ escaped "
-                      "once more", "vis": "a backslash is doubled", "plain": "it is kept as it stands"}
-        log(f"  tmux ({os.path.basename(sock)}): asked once how it keeps a backslash and a $ in a session's name, with "
-            f"a session of Tardigrade's own that it made and ended: {says[ans]}")
-    return ans
+    """T199: how does tmux keep a backslash and a $ before a letter in a session's name? "dq": a backslash doubled
+    and a $ before a letter given a backslash, both on the way in, and the $ once more on the way out (tmux 3.4);
+    "vis": a backslash doubled on the way in only (tmux 3.8); "plain": as handed. None: no answer (ESC_WHY says
+    why); the next try asks again (ask_tmux, T200)"""
+    if sock not in ESCAPES:
+        ask_tmux(sock)
+    return ESCAPES.get(sock)
 
 
 def typed_name(sock, printed):

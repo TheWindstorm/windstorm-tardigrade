@@ -5960,11 +5960,12 @@ class Revive(Base):
 
     def test_G2_62_a_tmux_that_cannot_be_asked_starts_no_session_under_a_guessed_name_and_says_so(self):
         """T119: three sessions, a plain one, one whose tmux session name holds a hash and one whose own name does.
-        A run with no hash anywhere asks tmux nothing. Then a tmux session stands under the made-up name the tool
-        asks with (a person's, or one left by a run that was cut off): it is not touched, tmux is not asked, the
-        session with the hash in its tmux name is not started under any name and its line says so with the cause;
-        the other two come back, the title without its hash (a title never stops a start). Once that tmux session
-        is gone, the next revive brings the third back under its own name."""
+        A run with no hash anywhere asks tmux nothing. Then (T200) a tmux server of the person's runs (a session they
+        keep) and the tmux program is another version than that server: the answer of the program is not taken for
+        the server's, so the session with the hash in its tmux name is not started under any name and its line says
+        so with the cause; the person's session is not touched; the other two come back, the title without its hash
+        (a title never stops a start). Once the program is the server's version again, the next revive brings the
+        third back under its own name."""
         self.cfg({"retry_min": 0.1, "retry_gap_s": 1})
         plan = [("plain", "Plain Lane"), ("lane#Work", "Hash Before A Letter"), ("own", "Own #W name")]
         sid = {}
@@ -5996,7 +5997,7 @@ class Revive(Base):
         out, started = revive()
         self.assertEqual(started, [sid["plain"]], out)
         self.assertEqual((self.logged("asked once how it takes a #"), names()), (0, ["plain"]), "no hash: nothing is asked")
-        # all three on the record; then the made-up name is taken
+        # all three on the record; then a server of the person's runs and the program is another version
         for s, n in plan[1:]:
             before = len(self.launches())
             self.tmux(self.sock, "new-session", "-d", "-s", self.name_for_this_tmux(s), "-c", self.work,
@@ -6006,20 +6007,25 @@ class Revive(Base):
         t = {r["session_id"]: (r["tmux_session"], r["name"]) for r in self.table()["lanes"]}
         self.assertEqual((rc, t), (0, {sid[s]: (s, n) for s, n in plan}), out)
         self.reboot()
-        self.assertEqual(self.tmux(self.sock, "new-session", "-d", "-s", "tardigrade-asks-##", "sleep 600")[0], 0)
-        taken = [x for x in names() if x.startswith("tardigrade-asks-")]
-        self.assertEqual(len(taken), 1, names())
-        pane = self.tmux(self.sock, "display", "-p", "-t", f"={taken[0]}:", "#{pane_pid}")[1]
+        taken = ["kept"]
+        self.assertEqual(self.tmux(self.sock, "new-session", "-d", "-s", "kept", "sleep 600")[0], 0)
+        pane = self.tmux(self.sock, "display", "-p", "-t", "=kept:", "#{pane_pid}")[1]
         self.addCleanup(lambda: pane.strip().isdigit() and self.kill(int(pane)))
+        theirs = self.tmux(self.sock, "display", "-p", "-t", "=kept:", "#{version}")[1].strip()
+        self.assertRegex(theirs, r"^[0-9]")
+        self.cfg({"tmux": self.script("tmux-another-version", f"#!{sys.executable}\nimport os, sys\n"
+                                      "if sys.argv[-1:] == ['-V']:\n    print('tmux 9.9')\n    sys.exit(0)\n"
+                                      f"os.execv({TMUX!r}, [{TMUX!r}] + sys.argv[1:])\n")})
         out, started = revive()
         self.assertEqual(sorted(started), sorted([sid["plain"], sid["own"]]), out)
         self.assertEqual(names(), sorted(["plain", "own"] + taken), "no tmux session under a guessed name")
-        self.assertEqual(self.tmux(self.sock, "display", "-p", "-t", f"={taken[0]}:", "#{pane_pid}")[1], pane,
-                         "the tmux session under the made-up name was not touched")
+        self.assertEqual(self.tmux(self.sock, "display", "-p", "-t", "=kept:", "#{pane_pid}")[1], pane,
+                         "the person's tmux session was not touched")
+        cause = (f"the tmux server already running there is tmux {theirs} and the tmux program is tmux 9.9, and what "
+                 "that server does is not read from another version")
         line = ("Hash Before A Letter: NOT STARTED. The name of its tmux session holds a # and tmux could not be asked "
-                "how it takes one (the made-up name it asks with is taken by a tmux session that is there: one of "
-                "Tardigrade's own ends by itself within a minute, any other is a person's and is left alone), so it "
-                "is not started under a guessed name. Nothing of it is lost. This run asks again at each try")
+                f"how it takes one ({cause}), so it is not started under a guessed name. Nothing of it is lost. This "
+                "run asks again at each try")
         # the session is down at that moment: the line ends there, with no step by hand, and no line names a rename
         self.assertEqual((self.logged(line + "\n"), self.logged(": NOT STARTED."), self.logged("rename")), (1, 1, 0), out)
         # the stop line at the end of the run names the next step: by hand, and where the README has it
@@ -6039,34 +6045,35 @@ class Revive(Base):
         # was made): under its row stands the reason its NOT STARTED line gave. A record keeps the row on the list a
         # revive reads (G1.20) and the reason with it: the census says the same after it
         why = ("\n      A revive did not start it: the name of its tmux session holds a # and tmux could not be asked "
-               "how it takes one (the made-up name it asks with is taken by a tmux session that is there: one of "
-               "Tardigrade's own ends by itself within a minute, any other is a person's and is left alone), so it "
-               "is not started under a guessed name. Nothing of it is lost. Next step: run revive again; it asks "
-               "tmux again\n")
+               f"how it takes one ({cause}), so it is not started under a guessed name. Nothing of it is lost. Next "
+               "step: run revive again; it asks tmux again\n")
         for after in ("the give-up", "a record"):
             census = self.tg("census")[1]
             self.assertEqual((census.count(why), census.count("A revive did not"), census.count("it ended at once")),
                              (1, 1, 0), after + "\n" + census)
             rc, out = self.tg("record")
             self.assertEqual((rc, [r["name"] for r in self.table()["down"]]), (0, []), out)
-        # the made-up name is free again: the next revive asks, and the third session is back under its own name
-        self.tmux(self.sock, "kill-session", "-t", f"={taken[0]}")
+        # the program is the server's version again: the next revive asks, and the third session is back under its
+        # own name; the person's session still runs, untouched
+        self.cfg({"tmux": TMUX})
         out, started = revive()
         self.assertEqual(started, [sid["lane#Work"]], out)
-        self.assertEqual(names(), sorted(s for s, _ in plan))
+        self.assertEqual(names(), sorted([s for s, _ in plan] + taken))
         self.assertIn("revive: 1 started, 2 already running, 0 failed, 0 need you", out)
         self.assertEqual(self.logged("asked once how it takes a #"), 1)
 
     def test_G2_62_every_cause_tmux_could_not_be_asked_stands_in_one_list_and_each_is_said_on_the_line(self):
         """T119: the causes for "tmux could not be asked" stand in one place in the tool, and this test walks every
-        one of them in a world of its own making: the made-up name taken (in the form the test above does not plant),
-        a tmux that makes no session and says why (its words carry a backtick, a dollar sign, an escape character
+        one of them in a world of its own making: (T200) a server of the person's running whose version is not the
+        program's, and one whose version cannot be read (the person's session there is not touched); a tmux that
+        makes no session and says why (its words carry a backtick, a dollar sign, an escape character
         and a second line: the line shows the first line with a ? for each), one that makes none and says nothing,
         one that never answers (the line says so with the time allowed, and never "in its own words"), and a tmux
         that holds the made-up name as a third thing (that session is ended by its id). Each time: the plain
         session comes back, the one with a hash in its tmux name is not started under any name, and its line
-        carries that cause. A tmux that cannot be run starts nothing at all, so that way is read from the tool's
-        own answer, with the tool loaded in this test."""
+        carries that cause. A tmux that cannot be run starts nothing at all, and a folder to ask in that cannot be
+        made is a fault of the machine, so those two ways are read from the tool's own answer, with the tool loaded
+        in this test."""
         self.cfg({"retry_min": 0.1, "retry_gap_s": 1})
         src = fread(SCRIPT)
         listed = re.search(r"^ASK_WHYS = (\{.*?^\})", src, re.S | re.M)
@@ -6096,26 +6103,33 @@ class Revive(Base):
                            + "    import time\n    time.sleep(600)\n" + tail)
         other = self.script("tmux-other-name", f"#!{sys.executable}\n" + head
                             + "    a[a.index('tardigrade-asks-##')] = 'tardigrade-asks-other'\n" + tail)
-        # the form of the made-up name that the test above does not plant on this machine's tmux
-        held = "tardigrade-asks-##" if self.reads_names else "tardigrade-asks-#"
+        older = self.script("tmux-another-version", f"#!{sys.executable}\nimport os, sys\n"
+                            "if sys.argv[-1:] == ['-V']:\n    print('tmux 9.9')\n    sys.exit(0)\n"
+                            f"os.execv({TMUX!r}, [{TMUX!r}] + sys.argv[1:])\n")
+        unread = self.script("tmux-version-unread", f"#!{sys.executable}\nimport os, sys\n"
+                             "if '#{version}' in sys.argv:\n    sys.exit(1)\n"
+                             f"os.execv({TMUX!r}, [{TMUX!r}] + sys.argv[1:])\n")
+        theirs = ""
         seen = {}
-        for key, way, stand_in, left in (("taken", "", TMUX, [held]), ("none_made", "said", none, []),
+        for key, way, stand_in, left in (("other_version", "", older, ["kept"]), ("version_unread", "", unread, ["kept"]),
+                                         ("none_made", "said", none, []),
                                          ("none_made", "nothing", silent, []), ("none_made", "no_answer", hung, []),
                                          ("other_name", "", other, [])):
             self.reboot()
             self.cfg({"tmux": stand_in})
-            if key == "taken":
-                self.assertEqual(self.tmux(self.sock, "new-session", "-d", "-s", self.name_for_this_tmux(held),
-                                           "sleep 600")[0], 0)
-                self.assertEqual(names(), [held])
-                pane = self.tmux(self.sock, "display", "-p", "-t", f"={held}:", "#{pane_pid}")[1]
+            if left:
+                self.assertEqual(self.tmux(self.sock, "new-session", "-d", "-s", "kept", "sleep 600")[0], 0)
+                self.assertEqual(names(), ["kept"])
+                pane = self.tmux(self.sock, "display", "-p", "-t", "=kept:", "#{pane_pid}")[1]
+                theirs = self.tmux(self.sock, "display", "-p", "-t", "=kept:", "#{version}")[1].strip()
                 self.addCleanup(lambda p=pane: p.strip().isdigit() and self.kill(int(p)))
             n0 = len(self.launches())
             r = subprocess.run([sys.executable, "-I", SCRIPT, "revive"], capture_output=True, encoding="utf-8",
                                errors="surrogateescape", env=self.env, timeout=240, cwd=self.tmp)
             out = r.stdout + r.stderr
             time.sleep(1)
-            why = (whys[key][way] if way else whys[key]).format(said="no room for it: ?x? ?(y) ?[1m", s=3)
+            why = (whys[key][way] if way else whys[key]).format(said="no room for it: ?x? ?(y) ?[1m", s=3,
+                                                                  theirs=theirs, mine="9.9")
             self.assertEqual("in its own words" in why, way == "said", why)
             line = ("Hash Before A Letter: NOT STARTED. The name of its tmux session holds a # and tmux could not be "
                     f"asked how it takes one ({why}), so it is not started under a guessed name. Nothing of it is lost. "
@@ -6132,18 +6146,30 @@ class Revive(Base):
         # the guard (G7.11): a child of this test's own process carries the test's tmux folder; the tool's own
         # environment for a server does not hand TMUX_TMPDIR on, and the program here is never run
         tg.server_env = lambda: dict(self.env)
+        self.reboot()                                       # no server of the person's: the program alone is asked
         self.assertEqual((tg.tmux_asked(self.sock), tg.ASK_WHY.get(self.sock)),
                          (None, whys["none_made"]["not_run"].format(err="PermissionError")))
         seen["none_made", "not_run"] = True
+        # T200: no folder of its own to ask in: nothing is run at all, and the cause says so
+        from unittest import mock
+        tg.ASK_WHY.clear()
+        tg.CFG["tmux"] = TMUX
+
+        def no_room(*a, **k):
+            raise PermissionError(13, "made up for this test")
+        with mock.patch.object(tg.tempfile, "mkdtemp", no_room):
+            self.assertEqual((tg.tmux_asked(self.sock), tg.ASK_WHY.get(self.sock), tg.tmux_escapes(self.sock)),
+                             (None, whys["none_made"]["no_folder"].format(err="PermissionError"), None))
+        seen["none_made", "no_folder"] = True
         listed = [(k, w) for k, v in whys.items() for w in (v if isinstance(v, dict) else [""])]
         self.assertEqual(sorted(seen), sorted(listed), "every cause and every way in the list was walked, no other")
-        self.assertEqual(sorted(whys), ["none_made", "other_name", "taken"], "three causes")
+        self.assertEqual(sorted(whys), ["none_made", "other_name", "other_version", "version_unread"], "four causes")
         self.assertEqual(self.logged("asked once how it takes a #"), 0)
 
     def test_G2_62_a_start_that_fails_for_another_cause_once_tmux_could_be_asked_is_not_laid_to_the_hash(self):
         """T119: the give-up line points to the README's edge for the hash only when the LAST try was not made
-        because tmux could not be asked. Here the made-up name is taken at the first tries (NOT STARTED is said),
-        then it is free in the same run: tmux is asked, the session is started under its own name, and its start
+        because tmux could not be asked. Here tmux makes no session to ask with at the first tries (NOT STARTED is
+        said), then it does in the same run: tmux is asked, the session is started under its own name, and its start
         fails for a cause of its own (the stand-in ends at once). Its give-up line names no README edge."""
         self.cfg({"retry_min": 0.5, "retry_gap_s": 1})
         plan = [("plain", "Plain Lane"), ("lane#Work", "Hash Before A Letter")]
@@ -6161,18 +6187,18 @@ class Revive(Base):
         self.reboot()
         with open(os.path.join(self.home, "failsid"), "w") as f:
             f.write(sid["lane#Work"])
-        self.assertEqual(self.tmux(self.sock, "new-session", "-d", "-s", "tardigrade-asks-##", "sleep 600")[0], 0)
+        free = os.path.join(self.tmp, "asking-free")
+        self.cfg({"tmux": self.script("tmux-not-yet", f"#!{sys.executable}\nimport os, sys\na = sys.argv[1:]\n"
+                                      f"if 'new-session' in a and 'tardigrade-asks-##' in a and not os.path.exists({free!r}):\n"
+                                      "    sys.stderr.write('not yet' + chr(10))\n    sys.exit(1)\n"
+                                      f"os.execv({TMUX!r}, [{TMUX!r}] + a)\n")})
         names = lambda: sorted(x for x in self.tmux(self.sock, "list-sessions", "-F", "#{session_name}")[1].split("\n") if x)
-        taken = names()
-        self.assertEqual(len(taken), 1, taken)
-        pane = self.tmux(self.sock, "display", "-p", "-t", f"={taken[0]}:", "#{pane_pid}")[1]
-        self.addCleanup(lambda: pane.strip().isdigit() and self.kill(int(pane)))
         n0 = len(self.launches())
         p = subprocess.Popen([sys.executable, "-I", SCRIPT, "revive"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              encoding="utf-8", errors="surrogateescape", env=self.env, cwd=self.tmp)
         try:
             self.until(lambda: self.logged(": NOT STARTED.") == 1, "the first try is not made: tmux cannot be asked")
-            self.tmux(self.sock, "kill-session", "-t", f"={taken[0]}")
+            open(free, "w").close()
             out = p.communicate(timeout=240)[0]
         finally:
             if p.poll() is None:
@@ -6184,66 +6210,60 @@ class Revive(Base):
         self.assertEqual([x for x in names() if x not in ("plain", "lane#Work")], [], "no tmux session under another name")
         self.assertEqual(self.logged(": NOT STARTED."), 1)
 
-    def test_G2_62_a_start_right_after_the_asking_waits_until_the_tmux_server_has_ended(self):
-        """T119: when the session the tool asks with was the tmux server's only one, tmux ends the server, and a
-        start that reaches it while it ends fails (seen on tmux 3.4: "server exited unexpectedly"). Here
-        ONE session is on the record and its tmux name holds a hash, so after a restart the asking session is alone
-        on its server. The tmux is a stand-in for that moment made wide: its server takes a second and a half to
-        end after its last session was ended, says so by its process number, and refuses every start that reaches
-        it before. The session comes back at the first try, under its own name, and no start was refused."""
+    def test_G2_62_the_asking_is_done_on_a_tmux_server_of_its_own_ended_by_its_own_socket_and_its_folder_removed(self):
+        """T200 (G5.60): tmux is asked how it takes a # and how it keeps a $ on a tmux server of Tardigrade's own,
+        never the person's. Two sessions on the record, one with a # and one with a $ in its tmux name, a restart,
+        one revive, with a stand-in tmux that writes down each call it gets and then runs the real one. Every call
+        that names a made-up name goes to one socket that is not the person's, in a folder made new for it (mode
+        700, its name Tardigrade's), with no settings file (-f /dev/null) and no TMUX in its environment; the one
+        server it ends is ended by that socket, and no call to the person's socket ends anything; the folder is
+        gone after the run. Both sessions come back once, under their own names."""
         self.cfg({"retry_min": 0.2, "retry_gap_s": 1})
         os.makedirs(os.path.dirname(self.sock), mode=0o700, exist_ok=True)
-        sid = str(uuid.uuid4())
-        rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", self.name_for_this_tmux("lane#Work"), "-c", self.work,
-                          f"FAKE_SID={sid} FAKE_NAME='Hash Before A Letter' claude --model claude-opus-5-5")
-        self.assertEqual(rc, 0)
-        self.wait_launches(1)
+        sid = {}
+        for s, n in (("lane#Work", "Hash Lane"), ("a$b c", "Dollar Lane")):
+            before = len(self.launches())
+            sid[s] = str(uuid.uuid4())
+            rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", self.name_for_this_tmux(s), "-c", self.work,
+                              f"FAKE_SID={sid[s]} FAKE_NAME='{n}' claude --model claude-opus-5-5")
+            self.assertEqual(rc, 0, s)
+            self.wait_launches(before + 1)
         rc, out = self.tg("record", "--force")
-        self.assertEqual((rc, [r["tmux_session"] for r in self.table()["lanes"]]), (0, ["lane#Work"]), out)
+        self.assertEqual(rc, 0, out)
+        printed = sorted(r["tmux_session"] for r in self.table()["lanes"])
         self.reboot()
-        d = os.path.join(self.tmp, "ends-slowly")
-        os.makedirs(d)
-        slow = self.script("tmux-ends-slowly", f"#!{sys.executable}\n" + f"D, TMUX = {d!r}, {TMUX!r}\n" + r"""
-import os, subprocess, sys, time
-a = sys.argv[1:]
-P, K, R = (os.path.join(D, x) for x in ("server-pid", "last-session-ended", "refused"))
-
-
-def ending():
-    try:
-        os.kill(int(open(P).read()), 0)
-        return os.path.exists(K)
-    except (OSError, ValueError):
-        return False
-
-
-if "new-session" in a and "tardigrade-asks-##" in a:        # the server this stand-in speaks for: gone 1.5 s after K
-    p = subprocess.Popen([sys.executable, "-c", "import os, sys, time\nwhile not os.path.exists(sys.argv[1]):\n"
-                          "    time.sleep(0.02)\ntime.sleep(1.5)\n", K], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    open(P, "w").write(str(p.pid))
-elif any("#{pid}" in x for x in a) and os.path.exists(P):
-    print(open(P).read())
-    sys.exit(0)
-elif "kill-session" in a and os.path.exists(P) and not os.path.exists(K):
-    rc = subprocess.run([TMUX] + a, stdin=subprocess.DEVNULL).returncode
-    open(K, "w").close()
-    sys.exit(rc)
-elif "new-session" in a and ending():
-    open(R, "a").write("x")
-    sys.stderr.write("server exited unexpectedly\n")
-    sys.exit(1)
-os.execv(TMUX, [TMUX] + a)
-""")
-        self.cfg({"tmux": slow})
+        calls = os.path.join(self.tmp, "tmux-calls.jsonl")
+        self.cfg({"tmux": self.script("tmux-writes-down", f"#!{sys.executable}\nimport json, os, sys\n"
+                                      "a = sys.argv[1:]\nS = a[a.index('-S') + 1] if '-S' in a else ''\n"
+                                      "try:\n    mode = oct(os.stat(os.path.dirname(S)).st_mode & 0o777) if S else ''\n"
+                                      "except OSError:\n    mode = 'gone'\n"
+                                      f"open({calls!r}, 'a').write(json.dumps([S, mode, 'TMUX' in os.environ, a]) + chr(10))\n"
+                                      f"os.execv({TMUX!r}, [{TMUX!r}] + a)\n")})
+        n0 = len(self.launches())
         rc, out = self.tg("revive")
-        names = sorted(x for x in self.tmux(self.sock, "list-sessions", "-F", "#{session_name}")[1].split("\n") if x)
-        refused = os.path.getsize(os.path.join(d, "refused")) if os.path.exists(os.path.join(d, "refused")) else 0
-        self.assertEqual((os.path.exists(os.path.join(d, "last-session-ended")), refused, names,
-                          [x["sid"] for x in self.launches()[1:]],
-                          "revive: 1 started, 0 already running, 0 failed, 0 need you" in out),
-                         (True, 0, ["lane#Work"], [sid], True), out[-3000:])
-        self.assertEqual(self.logged("asked once how it takes a #"), 1)
+        self.wait_launches(n0 + 2)
+        rows = [json.loads(x) for x in fread(calls).splitlines()]
+        asking = [r for r in rows if any(x.startswith("tardigrade-asks-") for x in r[3])]
+        own = sorted({r[0] for r in asking})
+        self.assertEqual(len(own), 1, asking)
+        own = own[0]
+        self.assertNotEqual(os.path.realpath(own), os.path.realpath(self.sock))
+        self.assertTrue(os.path.basename(os.path.dirname(own)).startswith("tardigrade-ask."), own)
+        made = [r for r in asking if "new-session" in r[3]]
+        self.assertEqual(sorted(x for r in made for x in r[3] if x.startswith("tardigrade-asks-")),
+                         ["tardigrade-asks-##", "tardigrade-asks-$q\\"], "two made-up names, one session each")
+        self.assertEqual({(r[1], r[2], r[3][r[3].index("-f") + 1] if "-f" in r[3] else None) for r in made},
+                         {("0o700", False, "/dev/null")})
+        self.assertEqual({r[2] for r in rows if r[0] == own}, {False}, "no TMUX in any call to it")
+        ends = [r for r in rows if "kill-server" in r[3]]
+        self.assertEqual([r[0] for r in ends], [own], "the one server ended is the asking's, by its socket")
+        self.assertEqual([r for r in rows if r[0] != own and ({"kill-server", "kill-session"} & set(r[3]))], [],
+                         "no call to the person's socket ends anything")
+        self.assertFalse(os.path.lexists(os.path.dirname(own)), "the asking's folder is removed")
+        self.assertEqual(sorted(x for x in self.tmux(self.sock, "list-sessions", "-F", "#{session_name}")[1].split("\n")
+                                if x), printed)
+        self.assertEqual(sorted(x["sid"] for x in self.launches()[n0:]), sorted(sid.values()), out)
+        self.assertIn("revive: 2 started, 0 already running, 0 failed, 0 need you", out)
 
 
     def test_G2_67_the_boot_window_counts_from_this_accounts_service_manager_start(self):
@@ -13626,27 +13646,34 @@ class Invariants(unittest.TestCase):
         self.src = fread(SCRIPT)
 
     def test_INV1_it_never_ends_a_session(self):
-        for word in ("kill-server", "kill-pane", "kill-window", "SIGKILL", "pkill", "killall"):
+        for word in ("kill-pane", "kill-window", "SIGKILL", "pkill", "killall"):
             self.assertNotIn(word, self.src, word)
-        # the tmux sessions it ends are its own: its waiting screen, from one function, after checking the mark; and
-        # (T119) the one it makes to ask tmux one thing, in the function that made it, by the id tmux gave for it; and
-        # (T199) the one it makes to ask how tmux keeps a backslash and a $, the same way
-        self.assertEqual(self.src.count("kill-session"), 3)
+        # the tmux sessions it ends are its own: its waiting screen, from one function, after checking the mark
+        self.assertEqual(self.src.count("kill-session"), 1)
         end = self.src[self.src.index("def end_waiting_screen("):self.src.index("def write_progress(")]
         self.assertIn("kill-session", end)
         self.assertLess(end.index("if is_waiting(sock, name):"), end.index("kill-session"))
-        ask = self.src[self.src.index("def tmux_asked(sock):"):self.src.index("def name_for_tmux(")]
-        self.assertEqual(ask.count('tmux(sock, "kill-session", "-t", sid)'), 1)
-        self.assertLess(ask.index('"new-session", "-d", "-P", "-F", "#{session_id}'), ask.index("kill-session"))
-        self.assertLess(ask.index('re.fullmatch(r"\\$[0-9]+", sid)'), ask.index("kill-session"))   # an id, never a name
-        self.assertIn('"-s", ASKS_AS,', ask)
+        import re
+        # T200 (G5.60): the one tmux server it ends is the one it started to ask tmux how it takes a name: on a socket
+        # in a folder it made new, from one function, by that socket alone; never a person's socket
+        self.assertEqual(self.src.count("kill-server"), 1)
+        own = self.src[self.src.index("def end_own_server(own, own_dir, env):"):self.src.index("def tmux_asked(sock):")]
+        self.assertEqual(own.count('tmux(own, "kill-server", timeout=6, env=env)'), 1)
+        ask = self.src[self.src.index("def ask_tmux(sock):"):self.src.index("def end_own_server(")]
+        self.assertEqual(self.src.count("end_own_server("), 2)       # its definition and one call, in ask_tmux
+        self.assertIn("    finally:\n        end_own_server(own, own_dir, env)\n", ask)
+        self.assertIn('own_dir = tempfile.mkdtemp(prefix="tardigrade-ask.")', ask)
+        self.assertIn('own = os.path.join(own_dir, "s")', ask)
+        self.assertIn('tmux_own(own) + ["-f", "/dev/null", "new-session"', ask)
+        self.assertIn('env.pop("TMUX", None)', ask)
+        self.assertEqual(re.findall(r"tmux\((\w+), ", ask), ["sock", "own", "own"])  # the person's: list-sessions only
+        ver = self.src[self.src.index("def tmux_version(sock):"):self.src.index("def ask_tmux(sock):")]
+        self.assertEqual(re.findall(r"tmux\((\w+), (\"[^\"]*\")", ver), [("sock", '"-V"')])   # reaches no server
+        self.assertIn('tmux(sock, "list-sessions", "-F", "#{version}", timeout=6)', ask)
+        self.assertNotIn("tmux_first(", ask)
+        self.assertIn('"-s", as_name,', ask)
         self.assertIn('"sleep 30"', ask)
-        esc = self.src[self.src.index("def tmux_escapes(sock):"):self.src.index("def typed_name(")]
-        self.assertEqual(esc.count('tmux(sock, "kill-session", "-t", sid)'), 1)
-        self.assertLess(esc.index('"new-session", "-d", "-P", "-F", "#{session_id}'), esc.index("kill-session"))
-        self.assertLess(esc.index('re.fullmatch(r"\\$[0-9]+", sid)'), esc.index("kill-session"))   # an id
-        self.assertIn('"-s", ESC_ASKS_AS,', esc)
-        self.assertIn('"sleep 30"', esc)
+        self.assertEqual((ask.count("make(ASKS_AS)"), ask.count("make(ESC_ASKS_AS)")), (1, 1))
         # SIGTERM appears only where the waiting screen says it ignores it, and (G2.71, T155) where the boot run takes
         # the service manager's stop: its own handler, then that signal raised in this process alone
         self.assertEqual([ln.split("#")[0].strip() for ln in self.src.splitlines() if "SIGTERM" in ln],
@@ -13678,7 +13705,8 @@ class Invariants(unittest.TestCase):
                                     "signal", "termios", "select",    # the waiting screen (G4.4): standard, no network
                                     "ctypes",    # macOS only: a process's own argument list from the kernel (G2.39)
                                     "zoneinfo",   # the zone a limit reply names, to read when it resets (G2.48)
-                                    "fcntl"})     # the record lock, an flock (G1.27): standard, no network
+                                    "fcntl",      # the record lock, an flock (G1.27): standard, no network
+                                    "tempfile"})  # the folder of the server it asks tmux on (G5.60): standard
 
 
     def test_G5_15_every_environment_read_is_on_one_list(self):

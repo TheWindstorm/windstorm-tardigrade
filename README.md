@@ -376,17 +376,20 @@ followed by certain letters, or two # in a row, was not brought back after a res
 tmux session under a changed name (laneork for lane#Work), and the other sessions came back. From 0.1.10.3 on
 Tardigrade hands tmux each of these so that tmux holds it letter for letter, and such a session comes back as
 itself: under its own tmux name, in its folder, with its own name in the waiting screen's title. How tmux takes a #
-in a name differs between its versions (2.6 leaves it as it stands, 2.7 and later read it), so Tardigrade asks the
-tmux it finds: once in a run, and only when a name or a title with a # is to be handed over, it makes one tmux
-session of its own, which tmux shows as tardigrade-asks-# or tardigrade-asks-## and which holds a sleep, reads back
-what tmux holds, and ends it. When that was the only session on that tmux server, tmux ends the server too, and a
-start that reaches it just then fails (seen with tmux 3.4 alone, in 2 of 300 tries in one trial and in 1 of 300 in
-another): Tardigrade waits until that server is gone, 3 seconds at most, before it starts anything. If tmux cannot
-be asked, a session whose tmux name holds a # is not started under a guessed name: its line in the log says NOT
-STARTED and why, and the other sessions come back. The causes it can name: a tmux session of that made-up name is
-already there (one of Tardigrade's own, left by a run that was cut off, ends by itself within a minute; any other is
-yours and is left alone); tmux made no session (the line carries tmux's own words if it said any; else it says that
-tmux said nothing, gave no answer in 30 seconds, or could not be run); tmux held the made-up name as something else.
+in a name differs between its versions (2.6 leaves it as it stands, 2.7 and later read it), so Tardigrade asks tmux:
+once in a run, and only when a name or a title with a # is to be handed over (from 0.1.11 also a name with a $ or a
+backslash), it starts a tmux server of its own, on a socket in a folder it makes new for it, with the same tmux
+program and no settings file, makes a session there under a made-up name (tardigrade-asks-##) that holds a sleep,
+reads back what tmux holds, ends that server and removes its folder. Nothing of yours runs for it: your tmux.conf is
+not read, no hook of yours fires and no tmux server of yours is started (T200, cured in 0.1.11: before, the asking
+was done on your own tmux server, so your hooks ran for it and, where no server of yours ran, yours was started for
+it and again for the session). If your tmux server already runs and is another version than the tmux program, the
+program's answer is not taken for your server's. If tmux cannot be asked, a session whose tmux name holds a # is not
+started under a guessed name: its line in the log says NOT STARTED and why, and the other sessions come back. The
+causes it can name: your running tmux server is another version than the tmux program, or its version could not be
+read; no folder could be made to ask in; tmux made no session (the line carries tmux's own words if it said any; else
+it says that tmux said nothing, gave no answer in 30 seconds, or could not be run); tmux held the made-up name as
+something else.
 The run asks again at each try, once a minute for 25 minutes (`retry_min`). If it gives up, that is a start that
 failed like any other (T103, T104): the session stays on the list a revive reads, the census shows it with that
 reason, and the next revive asks tmux again.

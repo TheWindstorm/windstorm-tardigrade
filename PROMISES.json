@@ -2764,7 +2764,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_60_asking_tmux_how_it_keeps_a_name_runs_nothing_of_the_persons_tmux_and_starts_no_server_of_theirs",
    "proven": "",
-   "issue": null,
+   "issue": 197,
    "moved_why": "",
    "moved_by_person": ""
   }
