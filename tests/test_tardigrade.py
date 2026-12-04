@@ -2076,7 +2076,7 @@ class Revive(Base):
         # (a) the mark is the tool's own, in its state folder; the session's folder and the home got nothing; the
         # census counts no session for it
         mark = self.state(os.path.join("launch", sid + ".mark"))
-        self.assertEqual(fread(mark), "reached\n")
+        self.assertEqual(self.start_said(sid), "reached")
         self.assertEqual(sorted(os.listdir(self.work)), work_before)
         self.assertEqual([x for x in os.listdir(self.home) if x.endswith(".mark")], [])
         self.assertEqual(len(self.table()["lanes"]), 1)
@@ -2133,6 +2133,19 @@ class Revive(Base):
 
     def pane(self, what, session="alpha"):
         return self.tmux(self.sock, "display", "-p", "-t", f"={session}:", "#{" + what + "}")[1].strip()
+
+    def start_said(self, sid, session="alpha", start=True):
+        """G5.19: what the session's start file said IN ITS PANE NOW: the last word of the mark's lines whose pid is
+        the pane's own process ("" for none). With start: the pid Tardigrade noted when it made the pane is that same pane's. A line
+        with no pid, or with another pid, is not counted, so a wrong word or a missing pid fails the caller."""
+        path = self.state(os.path.join("launch", sid + ".mark"))
+        lines = fread(path).splitlines() if os.path.exists(path) else []
+        pid = self.pane("pane_pid", session)
+        if start:
+            self.assertIn(f"start {pid}", lines, f"the pid noted at the start is the pane's: {lines}")
+        own = [x.rsplit(" ", 1)[0] for x in lines
+               if pid and x.endswith(" " + pid) and not x.startswith("start ") and len(x.split()) >= 2]
+        return own[-1] if own else ""       # the last word the pane's own shell wrote, as the tool reads it
 
     def mark(self, session="alpha", mark="@tardigrade_session"):
         """the tmux option of that name on a tmux session: the id of the session Tardigrade made it for"""
@@ -2285,7 +2298,7 @@ class Revive(Base):
                       "read. Tardigrade does not end that program. Next step: in that file, keep the line that starts "
                       "`sleep` from running inside tmux, end that program in its window "
                       f"({look}), then run `tardigrade revive`.", out)
-        self.assertFalse(os.path.exists(self.state(os.path.join("launch", sid + ".mark"))))
+        self.assertEqual(self.start_said(sid), "", "the pane's shell did not read the start file")
         kids = subprocess.run(["pgrep", "-x", "sleep", "-P", self.pane("pane_pid")], capture_output=True, text=True)
         pid = int((kids.stdout.split() or [self.pane("pane_pid")])[0])
         self.assertEqual(cmdline_of(pid).split()[:1], ["sleep"])
@@ -2394,6 +2407,65 @@ class Revive(Base):
         self.lived_in(self.LIVED_IN_TMUX, 'echo welcome\n[ -n "$TMUX" ] || read -p "Pick a profile: " x\n')
         self.back(sid, "the pane ended later", why)
 
+    def test_G5_19_a_shell_of_an_earlier_start_that_writes_after_the_retry_does_not_speak_for_the_new_pane(self):
+        """Seen 2026-12-04 under load (the whole suite on 3.14): a retry writes the start file again, which takes the
+        mark away, and then replaces the pane (respawn-pane -k). The OLD shell, at a question in the person's start
+        files, can see the end of its input before its hangup lands, read the start file and write into the mark
+        AFTER the new start took it away. Planted here for certain: that shell ignores the hangup. The revive must
+        still say what the NEW pane holds: a question that waits; never the old shell's end."""
+        sid = self.one_up_one_down()
+        cmd = os.path.join(self.tmp, "seven")       # what the old shell runs once it reads the start file: an end
+        with open(cmd, "w") as f:
+            f.write("#!/bin/sh\nexit 7\n")
+        os.chmod(cmd, 0o755)
+        why, out = self.not_back("an old shell writes last", rc='trap "" HUP\necho welcome\nread -p "Pick a profile: " x\n',
+                                 cfg={"claude_command": cmd})
+        self.assertIn(self.QUESTION % (TMUX, self.sock), out)
+        self.assertNotIn("ended by itself", out)
+        self.until(lambda: "ended 7" in fread(self.state(os.path.join("launch", sid + ".mark"))), "the old shell's end")
+        self.assertEqual(self.start_said(sid), "", "the new pane's shell has not read its start file")
+
+    def test_G5_19_a_shell_of_an_earlier_start_that_writes_after_the_new_one_cannot_take_its_words_away(self):
+        """The other order: the NEW pane's shell reads the start file and says so first; the OLD shell, which
+        ignores its hangup, writes later (an end with a code, as a command run with no terminal can give). Its
+        line must not take the new pane's away, nor be read as the new pane's: the revive says the start file was
+        read in the pane and the command has not started Claude Code yet."""
+        sid = self.one_up_one_down()
+        first, again = os.path.join(self.tmp, "first-start"), os.path.join(self.tmp, "command-ran")
+        cmd = os.path.join(self.tmp, "wait-or-seven")
+        with open(cmd, "w") as f:      # the new pane's command waits; the old shell's, run later, ends with 7
+            f.write(f"#!/bin/sh\nif [ -e {shlex.quote(again)} ]; then exit 7; fi\n: > {shlex.quote(again)}\nexec sleep 60\n")
+        os.chmod(cmd, 0o755)
+        rc = (f'trap "" HUP\nif [ ! -e {shlex.quote(first)} ]; then : > {shlex.quote(first)}; '
+              'read -p "Pick a profile: " x; sleep 3; fi\n')
+        why, out = self.not_back("an old shell writes after the new one", rc=rc, cfg={"claude_command": cmd})
+        self.assertIn(f"its start file was read and `{cmd}` has not started Claude Code yet.", why)
+        self.assertNotIn("ended by itself", out)
+        self.until(lambda: "ended 7" in fread(self.state(os.path.join("launch", sid + ".mark"))),
+                   "the old shell to have written its end, after the new pane's line")
+        self.assertEqual(self.start_said(sid), "reached", "the new pane's line is still there, and only it counts")
+        census = self.tg("census")[1]
+        self.assertIn("      A revive did not bring it back: " + why, census)
+
+    def test_G5_19_a_mark_whose_lines_belong_to_no_pane_it_can_read_is_said_to_be_unknown_never_not_read(self):
+        """Where the pane that a mark's lines would belong to cannot be read (tmux removed it) and the lines carry
+        another shell's pid, whose they are cannot be told: the census says so, and never "not read" (that would
+        be the false line the other way round) nor the other shell's end."""
+        sid = self.one_up_one_down()
+        self.script("zsh", "#!/bin/sh\nexit 0\n")
+        why, out = self.not_back("zsh", cfg={"shell": "zsh"}, conf="set -g base-index 1\n")
+        self.assertTrue(why.startswith("it ended at once and tmux removed it"), why)
+        mark = self.state(os.path.join("launch", sid + ".mark"))
+        with open(mark, "a") as f:          # a shell of an earlier start, which outlived its pane, wrote its end
+            f.write("reached 999999\nended 7 999999\n")
+        census = self.tg("census")[1]
+        self.assertIn("      A revive did not bring it back: whether its start file was read could not be told: its "
+                      "mark holds lines, and the pane they belong to could not be read (tmux has removed it). Next "
+                      "step: `tardigrade revive --dry-run` shows the line that starts it; run that line in a terminal "
+                      "to read what it says, cure what it names, then run `tardigrade revive`.", census)
+        self.assertNotIn("exit code 7", census)
+        self.assertNotIn("the shell ended before it read", census)
+
     def test_G5_19_a_start_that_ended_with_a_code_is_named_with_the_code_and_is_not_counted_as_back(self):
         """T88, case 3: the session's start file was read and its command ended: not found (127), or by itself"""
         sid = self.one_up_one_down()
@@ -2401,13 +2473,14 @@ class Revive(Base):
         self.assertIn("its tmux session holds a shell: `claude-nowhere` ended with exit code 127, not found: the PATH "
                       "that the shell's start files (~/.bashrc) leave has no such program. Next step: set "
                       "claude_command in config.json to that program's whole path, then run `tardigrade revive`.", out)
-        self.assertEqual(fread(self.state(os.path.join("launch", sid + ".mark"))), "ended 127\n")
+        self.assertEqual(self.start_said(sid), "ended 127")
         place = self.pane("session_id")
         # the next step, taken: the whole path in the setting
         self.cfg({"claude_command": os.path.join(self.bin, "claude")})
         self.back(sid, "not found", why)
         self.assertEqual(self.pane("session_id"), place, "started in that place")
-        self.until(lambda: fread(self.state(os.path.join("launch", sid + ".mark"))) == "reached\n", "a new start's mark")
+        self.until(lambda: self.start_said(sid, start=False) == "reached", "a new start's mark")
+        self.assertEqual(self.start_said(sid), "reached")
         self.reboot()                                       # another restart of the machine: a new failure
         line = "sh -c 'echo no licence; exit 3'"
         why, out = self.not_back("a code", cfg={"claude_command": line})
@@ -2456,7 +2529,7 @@ class Revive(Base):
                              f"yet. Next step: `{TMUX} -S {self.sock} attach -t '=alpha'`: if it asks something, answer "
                              "it there and Claude Code starts in that window; if it is still at work, Claude Code "
                              "starts there when it is done.")
-            self.assertEqual(fread(self.state(os.path.join("launch", sid + ".mark"))), "reached\n")
+            self.assertEqual(self.start_said(sid), "reached")
             n = len(self.launches())
             take()
             new = self.wait_launches(n + 1)[-1]
@@ -2563,7 +2636,8 @@ class Revive(Base):
         rc, out = self.tg("revive", TARDIGRADE_FAKE_STOP_AT="claude_started:1")
         self.assertEqual(rc, 137, f"the planted stop was not reached: {out}")
         mark = self.state(os.path.join("launch", sid + ".mark"))
-        self.until(lambda: os.path.exists(mark) and fread(mark) == "ended 127\n", "the start to have failed")
+        self.until(lambda: os.path.exists(mark) and self.start_said(sid, start=False) == "ended 127",
+                   "the start to have failed")
         place = self.pane("session_id")
         self.assertEqual(self.tmux(self.sock, "show-options", "-qv", "-t", "=alpha:", "@tardigrade_session")[1].strip(), sid)
         self.record_pass("a stopped run")

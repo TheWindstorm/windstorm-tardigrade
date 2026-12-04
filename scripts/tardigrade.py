@@ -1166,7 +1166,8 @@ def is_ours(path, kind):
     if kind == "start":
         return head.startswith(MARKS["start"])
     if kind == "mark":          # G5.19: what a start file says about itself; nothing else is ever in it
-        return bool(re.fullmatch(r"(reached|ended \d{1,3})?\n?", head))
+        return bool(re.fullmatch(r"(?:(?:(?:start|reached) \d{1,10}|ended \d{1,3} \d{1,10})\n)*", head)
+                    or re.fullmatch(r"(reached|ended \d{1,3})?\n?", head))
     return MARKS[kind] in head
 
 
@@ -2793,9 +2794,12 @@ def launch_text(r):
     sh = CFG["shell"]
     lines = ["# Windstorm Tardigrade start file. Written again at each revive; safe to delete."]
     # G5.19 (T88): the shell's start files ran before this line, and they are the person's: they can ask, exit or
-    # start another program. This mark says they let the start file be read (`>|`: also under noclobber).
+    # start another program. This mark says they let the start file be read. Each line carries the pid of the shell
+    # that wrote it ($$: the pane's own process, which the pane's command execs), and is ADDED, never written over:
+    # a shell of an earlier start that outlives its pane (a retry's respawn) can read this same file and write too,
+    # before or after the new one; the reader takes only the pane's own lines (start_mark).
     mark = shlex.quote(mark_path(r["session_id"]))
-    lines.append(f"{{ echo reached >| {mark}; }} 2>/dev/null")
+    lines.append(f'{{ echo "reached $$" >> {mark}; }} 2>/dev/null')
     pairs, left = env_file_pairs()
     if left and not SAID.get("env_file"):
         SAID["env_file"] = True      # once per run, names only
@@ -2824,7 +2828,7 @@ def launch_text(r):
     lines.append("trap 'exit 143' TERM")
     # the session's own folder, whatever the shell's start files or the env_file said
     lines.append(f"cd -- {shlex.quote(r['cwd'] if os.path.isdir(r['cwd']) else HOME)} 2>/dev/null")
-    lines.append(f'{claude_line(r)}; {{ echo "ended $?" >| {mark}; }} 2>/dev/null; echo; '
+    lines.append(f'{claude_line(r)}; {{ echo "ended $? $$" >> {mark}; }} 2>/dev/null; echo; '
                  f'echo "[session ended; shell kept]"; exec {sh} -l')
     return "\n".join(lines) + "\n"
 
@@ -3239,7 +3243,29 @@ def new_session(sock, name, cwd, cmd, then=(), sid=""):
     return run(argv, env=server_env())[0]      # nothing of the caller's environment, and no value on a command line
 
 
+def note_start_pid(r):
+    """G5.19: the pid of the pane a start just made, read at once and added to the session's mark ("start PID"), so
+    that a mark can be read as this pane's even after tmux has removed the pane. Not read: nothing is added, and
+    the reader says it could not tell."""
+    sock, name = r["tmux_socket"], r["tmux_session"]
+    pid = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}", timeout=6)[1].strip()
+    if pid.isdigit():
+        try:
+            fd = os.open(mark_path(r["session_id"]), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8", errors="strict") as f:
+                f.write(f"start {pid}\n")
+        except OSError:
+            pass
+
+
 def start_lane(r, created):
+    rc = start_lane_now(r, created)
+    if rc:
+        note_start_pid(r)
+    return rc
+
+
+def start_lane_now(r, created):
     sock, name = r["tmux_socket"], r["tmux_session"]
     cwd = r["cwd"] if os.path.isdir(r["cwd"]) else HOME
     if (sock, name) in created and has_session(sock, name) and not is_waiting(sock, name):
@@ -3441,15 +3467,38 @@ def pane_holds(r):
 
 
 def start_mark(r):
-    """what the session's start file last said about itself: "" (not read by the shell), "reached", "ended N" """
+    """what the session's start file last said about itself, in its pane now: "" (not read by that pane's shell),
+    "reached", "ended N", or "unknown" (lines are there, but which shell is the pane's could not be read).
+    Only lines whose pid is the pane's own count: the pane's process now (tmux keeps it for an ended pane), else
+    the pid Tardigrade read when it started the pane ("start PID"). A line of another shell (an earlier start's,
+    that outlived its pane) says nothing about this pane, whichever wrote last (G5.19)."""
     p = mark_path(r["session_id"])
     if not is_ours(p, "mark"):
         return ""
     try:
         with open(p, encoding="utf-8") as f:
-            return f.read(64).strip()
+            lines = [x.split() for x in cut_lines(f.read(4096)) if x.strip()]
     except (OSError, ValueError):
         return ""
+    if lines and len(lines[0]) == 1 or lines and lines[0][0] == "ended" and len(lines[0]) == 2:
+        return ""          # a mark in the form before pids: it cannot say whose it is; never this pane's
+    said = [x for x in lines if x[0] != "start"]
+    if not said:
+        return ""
+    sock, name = r["tmux_socket"], r["tmux_session"]
+    live = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}", timeout=6)[1].strip() \
+        if has_session(sock, name) else ""
+    pid = live if live.isdigit() else next((x[1] for x in reversed(lines) if x[0] == "start"), "")
+    own = [x for x in said if pid.isdigit() and x[-1] == pid]
+    if own:
+        last = own[-1]
+        return "reached" if last[0] == "reached" else "ended " + last[1]
+    # Only another shell's lines. They say nothing of this pane only where this pane's process is known to be the
+    # shell that reads the start file (its command line names it): then its own line would carry its pid. Anywhere
+    # else (a pane that ended or went, a shell that stays above the command, one that handed the pane on) whose the
+    # lines are cannot be told, and "not read" would be a guess.
+    ours = live.isdigit() and any(launch_dir() in x for x in argv_of(int(live)))
+    return "" if ours else "unknown"
 
 
 def not_back_text(r):
@@ -3474,6 +3523,14 @@ def not_back_text(r):
     code = mark[6:] if mark.startswith("ended ") else ""
     again = "then run `tardigrade revive`"
     gone = not has_session(sock, name)
+    look = f"`{CFG['tmux']} -S {shlex.quote(sock)} attach -t {q_target(name)}`"
+    if mark == "unknown":
+        # lines are in its mark, but which shell is its pane's could not be read: never a guess (G5.19)
+        return ("whether its start file was read could not be told: its mark holds lines, and the pane they "
+                "belong to could not be read" + (" (tmux has removed it)" if gone else "") + ". Next step: "
+                + ("`tardigrade revive --dry-run` shows the line that starts it; run that line in a terminal to read "
+                   f"what it says, cure what it names, {again}." if gone else
+                   f"{look} and read it, {again}."))
     if gone or pane_program(sock, name) is None:
         if not mark:
             return ("it ended at once" + (" and tmux removed it" if gone else "") + ": the shell ended before it read "
@@ -3486,7 +3543,6 @@ def not_back_text(r):
                 f"terminal to read what it says, cure what it names, {again}.")
     if is_waiting(sock, name):
         return ""
-    look = f"`{CFG['tmux']} -S {shlex.quote(sock)} attach -t {q_target(name)}`"
     if not mark:
         cur = pane_holds(r)
         if cur and cur not in SHELLS:
