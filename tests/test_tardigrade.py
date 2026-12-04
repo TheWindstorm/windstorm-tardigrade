@@ -2143,8 +2143,8 @@ class Revive(Base):
         pid = self.pane("pane_pid", session)
         if start:
             self.assertIn(f"start {pid}", lines, f"the pid noted at the start is the pane's: {lines}")
-        own = [x.rsplit(" ", 1)[0] for x in lines
-               if pid and x.endswith(" " + pid) and not x.startswith("start ") and len(x.split()) >= 2]
+        own = [x.rsplit(" ", 1)[0] for x in lines      # T199: "spawned" is the pane's process before any start file
+               if pid and x.endswith(" " + pid) and not x.startswith(("start ", "spawned ")) and len(x.split()) >= 2]
         return own[-1] if own else ""       # the last word the pane's own shell wrote, as the tool reads it
 
     def mark(self, session="alpha", mark="@tardigrade_session"):
@@ -3043,14 +3043,17 @@ class Revive(Base):
         """The line that sends a person to a start file names the files of the shell the tool itself starts the
         session with (its `shell` setting, else the login shell): the ones zsh reads for zsh, never a ~/.bashrc
         that a person on a Mac does not have; and no file at all for a shell it has no list for. The stand-in
-        shells end at once, so this reads the words only; the step is taken by the tests with a real bash."""
+        shells run the pane's first command (so the pane's own process writes its line, T199) and end as soon as they
+        are asked to read their start files, so this reads the words only; the step is taken by the tests with a real
+        bash."""
         self.one_up_one_down()
         for k, (shell, files) in enumerate((
                 ("zsh", "the shell's start files (~/.zshenv, ~/.zprofile, ~/.zshrc, ~/.zlogin)"),
                 ("fish", "the shell's own start files"))):
             if k:
                 self.reboot()                               # another restart of the machine: a new failure
-            self.script(shell, "#!/bin/sh\nexit 0\n")
+            self.script(shell, '#!/bin/sh\n[ "$1" = -c ] && case "$2" in *spawned*) exec /bin/sh -c "$2";; esac\n'
+                        'exit 0\n')
             why, out = self.not_back(shell, cfg={"shell": shell}, conf="set -g base-index 1\n")
             self.assertEqual(why, "it ended at once and tmux removed it: the shell ended before it read the session's "
                              f"start file. The usual cause is a line in {files} that ends the shell, or that runs a "
@@ -13586,8 +13589,9 @@ class Invariants(unittest.TestCase):
         for word in ("kill-server", "kill-pane", "kill-window", "SIGKILL", "pkill", "killall"):
             self.assertNotIn(word, self.src, word)
         # the tmux sessions it ends are its own: its waiting screen, from one function, after checking the mark; and
-        # (T119) the one it makes to ask tmux one thing, in the function that made it, by the id tmux gave for it
-        self.assertEqual(self.src.count("kill-session"), 2)
+        # (T119) the one it makes to ask tmux one thing, in the function that made it, by the id tmux gave for it; and
+        # (T199) the one it makes to ask how tmux keeps a backslash and a $, the same way
+        self.assertEqual(self.src.count("kill-session"), 3)
         end = self.src[self.src.index("def end_waiting_screen("):self.src.index("def write_progress(")]
         self.assertIn("kill-session", end)
         self.assertLess(end.index("if is_waiting(sock, name):"), end.index("kill-session"))
@@ -13597,6 +13601,12 @@ class Invariants(unittest.TestCase):
         self.assertLess(ask.index('re.fullmatch(r"\\$[0-9]+", sid)'), ask.index("kill-session"))   # an id, never a name
         self.assertIn('"-s", ASKS_AS,', ask)
         self.assertIn('"sleep 30"', ask)
+        esc = self.src[self.src.index("def tmux_escapes(sock):"):self.src.index("def typed_name(")]
+        self.assertEqual(esc.count('tmux(sock, "kill-session", "-t", sid)'), 1)
+        self.assertLess(esc.index('"new-session", "-d", "-P", "-F", "#{session_id}'), esc.index("kill-session"))
+        self.assertLess(esc.index('re.fullmatch(r"\\$[0-9]+", sid)'), esc.index("kill-session"))   # an id
+        self.assertIn('"-s", ESC_ASKS_AS,', esc)
+        self.assertIn('"sleep 30"', esc)
         # SIGTERM appears only where the waiting screen says it ignores it, and (G2.71, T155) where the boot run takes
         # the service manager's stop: its own handler, then that signal raised in this process alone
         self.assertEqual([ln.split("#")[0].strip() for ln in self.src.splitlines() if "SIGTERM" in ln],

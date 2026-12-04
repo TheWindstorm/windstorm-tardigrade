@@ -2750,7 +2750,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_59_a_tmux_name_with_a_dollar_or_a_backslash_comes_back_once_under_the_name_it_had",
    "proven": "",
-   "issue": null,
+   "issue": 196,
    "moved_why": "",
    "moved_by_person": ""
   }

@@ -1166,7 +1166,7 @@ def is_ours(path, kind):
     if kind == "start":
         return head.startswith(MARKS["start"])
     if kind == "mark":          # G5.19: what a start file says about itself; nothing else is ever in it
-        return bool(re.fullmatch(r"(?:(?:(?:start|reached) \d{1,10}|ended (?:\d{1,3}|unchecked|not-pane) \d{1,10})\n)*", head)
+        return bool(re.fullmatch(r"(?:(?:(?:start|spawned|reached) \d{1,10}|ended (?:\d{1,3}|unchecked|not-pane) \d{1,10})\n)*", head)
                     or re.fullmatch(r"(reached|ended \d{1,3})?\n?", head))
     return MARKS[kind] in head
 
@@ -1470,7 +1470,7 @@ def panes():
 
 
 def has_session(sock, name):
-    return os.path.exists(sock) and tmux(sock, "has-session", "-t", f"={name}")[0] == 0
+    return os.path.exists(sock) and tmux(sock, "has-session", "-t", tgt(sock, name))[0] == 0
 
 
 # ---------- what is running ----------
@@ -2136,7 +2136,7 @@ def live(with_launch=True):
             if row["status"] == "starting":
                 # Has Claude Code stopped at its own "trust this folder?" question? Read the pane to find out.
                 # Nothing from the pane is kept or printed.
-                screen = tmux(detail[0], "capture-pane", "-p", "-t", f"={detail[1]}:", timeout=6)[1]
+                screen = tmux(detail[0], "capture-pane", "-p", "-t", tgt(detail[0], detail[1]) + ":", timeout=6)[1]
                 if trust_dialog(screen):
                     row["status"] = "trust?"
         if unread:
@@ -2595,7 +2595,7 @@ def _record():
             if exits[r["session_id"]]:
                 d.update(ended="exit", ended_at=int(exits[r["session_id"]]))
             elif not crash and has_session(r["tmux_socket"], r["tmux_session"]) and tmux(
-                    r["tmux_socket"], "display", "-p", "-t", f"={r['tmux_session']}:",
+                    r["tmux_socket"], "display", "-p", "-t", tgt(r["tmux_socket"], r["tmux_session"]) + ":",
                     "#{pane_current_command}")[1].strip() in SHELLS:
                 d.update(ended="shell")
             down.append(d)
@@ -2837,9 +2837,13 @@ def launch_text(r):
     # level under it ($PPID) is the pane's too. No answer is "could not tell": no start, said in the window and in
     # the mark. A retry never replaces a pane whose own shell has read this file and whose command has not ended
     # (start_lane_now): the other order.
+    # T199: the pane is asked for by its own id, which tmux gives every pane it spawns or respawns in TMUX_PANE
+    # (spawn.c, 3.4 and 3.8); only where the start files took that away, by the session's name, and that only where
+    # tmux keeps the name as it stands. With neither the target is empty: no answer, and nothing starts.
     tx = " ".join(shlex.quote(str(x)) for x in tmux_own(r["tmux_socket"]))     # the tool's own tmux call (G5.28)
-    lines.append(f"_tg_pane=$({tx} display -p -t "
-                 f"{shlex.quote('=' + r['tmux_session'] + ':')} '#{{pane_pid}}' 2>/dev/null)")
+    fb = shlex.quote("=" + r["tmux_session"] + ":") if plain_name(r["tmux_session"]) else "''"
+    lines.append(f'_tg_t=${{TMUX_PANE:-}}; [ -n "$_tg_t" ] || _tg_t={fb}')
+    lines.append(f"_tg_pane=$({tx} display -p -t \"$_tg_t\" '#{{pane_pid}}' 2>/dev/null)")
     lines.append('case $_tg_pane in "$$"|"$PPID") ;; '
                  f"''|*[!0-9]*) {{ echo \"ended unchecked $$\" >> {mark}; }} 2>/dev/null; "
                  "echo 'Windstorm Tardigrade: Claude Code was not started here: whether this shell is still its tmux "
@@ -2890,8 +2894,14 @@ def shown_line(r):
 
 
 def launch_cmd(r):
+    """the pane's command. T199: first of all the pane's own process adds "spawned PID" to the mark, before the
+    person's start files run; then it becomes the shell that reads them and the start file (exec: the same pid, the
+    pane's). Without that line, a pane that ended says nothing of a shell (not_back_text)."""
     sh = CFG["shell"]
-    return f"exec {sh} -{'l' if sh == 'zsh' else ''}ic {shlex.quote('. ' + shlex.quote(write_launch_file(r)))}"
+    path = write_launch_file(r)
+    inner = (f'{{ echo "spawned $$" >> {shlex.quote(mark_path(r["session_id"]))}; }} 2>/dev/null; '
+             f"exec {sh} -{'l' if sh == 'zsh' else ''}ic {shlex.quote('. ' + shlex.quote(path))}")
+    return f"exec {sh} -c {shlex.quote(inner)}"
 
 
 def pace():
@@ -3120,6 +3130,17 @@ NOT_ASKED_NEXT = ('. It was not started for the # in the name of its tmux sessio
                   'To bring it back by hand: the README, under "A # in a name or a folder (T119, cured in 0.1.10.3)"')
 # how the reason of such a session begins wherever it is kept (the run's report and progress file, the record)
 NOT_ASKED_HEAD = "the name of its tmux session holds a # and tmux could not be asked how it takes one ("
+# T199 (G5.59): a name with a backslash or a $ (or a control character). tmux keeps a name given to -s in an escaped
+# form and prints it escaped (tmux 3.4: session.c session_check_name and utf8.c utf8_strvis, with a $ before a letter,
+# _ or { given a backslash on the way in AND on the way out, server-client.c server_client_print; tmux 3.8: tmux.c
+# clean_name, the same without the $ rule, which there needs VIS_DQ). Which of these a server does is asked of it,
+# once, with a session of the tool's own, never guessed from a version.
+ESC_ASKS_AS = "tardigrade-asks-$q\\"   # as handed: tardigrade-asks-$q and one backslash
+ESC_PRINTS = {"tardigrade-asks-\\\\$q\\\\": "dq", "tardigrade-asks-$q\\\\": "vis", "tardigrade-asks-$q\\": "plain"}
+ESCAPES = {}                       # tmux socket -> "dq" | "vis" | "plain"
+ESC_WHY = {}                       # tmux socket -> why the last asking gave no answer
+ESC_NOT_ASKED_HEAD = "the name of its tmux session holds a backslash or a $ and tmux could not be asked how it keeps one ("
+IDS = {}                           # (tmux socket, the name as tmux prints it) -> the id tmux gave the session this run made
 
 
 def hashes_doubled(v):
@@ -3204,12 +3225,120 @@ def tmux_asked(sock):
 
 
 def name_for_tmux(sock, name):
-    """what to hand tmux after -s so that it holds exactly this name. None: the name holds a # and this server
-    could not be asked. The name as it stands goes only to a server that showed, in this run, that it leaves it alone."""
+    """what to hand tmux after -s so that it holds exactly this name (the name as tmux printed it, as the record
+    keeps it). None: the name holds a # or (T199) a backslash or a $, and this server could not be asked how it
+    takes one. The name as it stands goes only to a server that showed, in this run, that it leaves it alone."""
+    name = typed_name(sock, name)
+    if name is None:
+        return None
     if "#" not in name:
         return name
     a = tmux_asked(sock)
     return None if a is None else hashes_doubled(name) if a["name"] else name
+
+
+def plain_name(name):
+    """T199: a name tmux keeps and prints exactly as handed (tmux's source: only a backslash, a $ and a character
+    that is not printable are ever escaped): no answer of tmux is needed for it, and `=name` finds it"""
+    return re.fullmatch(r"[^\\$\x00-\x1f\x7f]*", name) is not None
+
+
+def tmux_escapes(sock):
+    """T199: how does the tmux server on this socket keep and print a backslash and a $ before a letter in a
+    session's name? Asked as tmux_asked asks about a #: one session of the tool's own making under a made-up name, a
+    sleep that ends by itself, what tmux prints back read, the session ended by its id. "dq": a backslash doubled and
+    a $ before a letter given a backslash, both on the way in, and the $ once more on the way out (tmux 3.4); "vis":
+    a backslash doubled on the way in only (tmux 3.8); "plain": as handed. None: no answer (ESC_WHY says why), or an
+    answer that is none of these; the next try asks again."""
+    if sock in ESCAPES:
+        return ESCAPES[sock]
+    rc, out = tmux(sock, "list-sessions", "-F", "#{session_name}", timeout=6)
+    if rc == 0 and set(out.split("\n")) & set(ESC_PRINTS):
+        ESC_WHY[sock] = ASK_WHYS["taken"]
+        return None
+    argv = tmux_first(sock)
+    how, wait_s = "", 3 if TESTING else 30
+    try:
+        made = subprocess.run(argv + ["new-session", "-d", "-P", "-F", "#{session_id}\t#{session_name}",
+                                      "-s", ESC_ASKS_AS, "-x", "200", "-y", "50", "-c", "/", "sleep 30"],
+                              capture_output=True, timeout=wait_s, env=server_env())
+        rc, out, err = made.returncode, as_text(made.stdout), as_text(made.stderr)
+    except subprocess.TimeoutExpired:
+        rc, out, err, how = 99, "", "", "no_answer"
+    except OSError as e:
+        rc, out, err, how = 99, "", type(e).__name__, "not_run"
+    sid, _, got = out.rstrip("\n").partition("\t")
+    if rc != 0 or not re.fullmatch(r"\$[0-9]+", sid):
+        said = "" if how else tmux_said(err or out)
+        ESC_WHY[sock] = ASK_WHYS["none_made"][how or ("said" if said else "nothing")].format(said=said, s=wait_s, err=err)
+        return None
+    ans = ESC_PRINTS.get(got)
+    if ans is None:
+        ESC_WHY[sock] = ASK_WHYS["other_name"]
+    server = tmux(sock, "display", "-p", "-t", f"{sid}:", "#{pid}")[1].strip()
+    if tmux(sock, "kill-session", "-t", sid)[0] != 0 and tmux(sock, "has-session", "-t", sid)[0] == 0:
+        log(f"  tmux ({os.path.basename(sock)}): the session Tardigrade made to ask tmux one thing could not be "
+            f"ended ({got}); it holds a sleep and ends by itself within a minute")
+    server_ended(sock, server)
+    if ans:
+        ESCAPES[sock] = ans
+        says = {"dq": "a backslash is doubled and a $ before a letter is given one, and it prints that $ escaped "
+                      "once more", "vis": "a backslash is doubled", "plain": "it is kept as it stands"}
+        log(f"  tmux ({os.path.basename(sock)}): asked once how it keeps a backslash and a $ in a session's name, with "
+            f"a session of Tardigrade's own that it made and ended: {says[ans]}")
+    return ans
+
+
+def typed_name(sock, printed):
+    """T199: what to hand tmux after -s (before a # is seen to) so that it keeps the name it prints as `printed`.
+    tmux's own answer decides (tmux_escapes); the escapes undone are only those tmux writes for such a name (vis(3)
+    C style: a backslash, a tab, a line feed, and the $ of tmux 3.4). None: tmux could not be asked, or the name
+    holds an escape no answer accounts for: it is never handed over guessed."""
+    if plain_name(printed):
+        return printed
+    mode = tmux_escapes(sock)
+    if mode is None:
+        return None
+    if mode == "plain":
+        return printed
+    s = re.sub(r"\\(\$[A-Za-z_{])", r"\1", printed) if mode == "dq" else printed   # the escape added in print
+    out, i = [], 0
+    while i < len(s):
+        if s[i] != "\\":
+            out.append(s[i])
+            i += 1
+            continue
+        nx = s[i + 1:i + 2]
+        if nx == "$" and mode != "dq":
+            return None
+        k = {"\\": "\\", "$": "$", "t": "\t", "n": "\n"}.get(nx)
+        if k is None:
+            return None
+        out.append(k)
+        i += 2
+    return "".join(out)
+
+
+def tgt(sock, name):
+    """T199: exactly the tmux session the record names (by the name as tmux prints it). A plain name: `=name`.
+    Any other: the id tmux gave the session when this run made it, while that session is there, else the id tmux
+    lists now beside that printed name. With neither, `=name`, which finds no session."""
+    if plain_name(name):
+        return f"={name}"
+    i = IDS.get((sock, name))
+    if i and tmux(sock, "has-session", "-t", i, timeout=6)[0] == 0:
+        return i
+    rc, out = tmux(sock, "list-sessions", "-F", "#{session_id}\t#{session_name}", timeout=6)
+    for line in out.split("\n") if rc == 0 else []:
+        k, _, n = line.partition("\t")
+        if n == name and re.fullmatch(r"\$[0-9]+", k):
+            return k
+    return f"={name}"
+
+
+def q_tgt(sock, name):
+    """the target of a line for the person, quoted: `=name` for a plain name (q_target), else the session's id"""
+    return q_target(name) if plain_name(name) else shlex.quote(tgt(sock, name))
 
 
 def title_for_tmux(sock, text):
@@ -3223,9 +3352,14 @@ def title_for_tmux(sock, text):
 
 
 def not_asked_why(r):
-    """the reason a session was not started for the # in its tmux name, with the cause of the last asking: the
-    words of its NOT STARTED line, kept as its why so that it is never shown without one"""
-    return (f"{NOT_ASKED_HEAD}{ASK_WHY[r['tmux_socket']]}), so it is not started under a guessed name. "
+    """the reason a session was not started for the # in its tmux name (or, T199, its backslash or $), with the
+    cause of the last asking: the words of its NOT STARTED line, kept as its why so that it is never shown without
+    one"""
+    sock = r["tmux_socket"]
+    if not plain_name(r["tmux_session"]) and sock not in ESCAPES:
+        return (f"{ESC_NOT_ASKED_HEAD}{ESC_WHY.get(sock, ASK_WHYS['other_name'])}), so it is not started under a "
+                "guessed name. Nothing of it is lost")
+    return (f"{NOT_ASKED_HEAD}{ASK_WHY[sock]}), so it is not started under a guessed name. "
             "Nothing of it is lost")
 
 
@@ -3249,16 +3383,24 @@ def new_session(sock, name, cwd, cmd, then=(), sid=""):
     handed = name_for_tmux(sock, name)
     if handed is None:
         return 98
-    argv += ["new-session", "-d", "-s", handed, "-x", "200", "-y", "50", "-c", hashes_doubled(cwd), cmd]
+    # T199: tmux prints the id of the session it made; the rest of the run finds that session by it (tgt)
+    argv += ["new-session", "-d", "-P", "-F", "#{session_id}", "-s", handed, "-x", "200", "-y", "50", "-c",
+             hashes_doubled(cwd), cmd]
+    # The commands after it in the same call reach the new session with no -t: new-session makes it the current
+    # one (tmux's cmd-new-session.c, cmd_find_from_session(current, s, 0), 3.4 and 3.8), so no name is read back.
     # G5.19 (T88): a session comes back with no window attached. Where the person's tmux settings end such a session
     # (destroy-unattached), this one session is asked to stay, in the call that makes it: a moment later it would be
     # gone. The server's own setting, and every session the person makes, stay as they are.
-    argv += [";", "set-option", "-t", f"={name}:", "destroy-unattached", "off"]
+    argv += [";", "set-option", "destroy-unattached", "off"]
     if sid:     # G5.19: a later revive knows this place as made for this session, for as long as it lives
-        argv += [";", "set-option", "-t", f"={name}:", OURS_MARK, str(sid)]
+        argv += [";", "set-option", OURS_MARK, str(sid)]
     if then:
         argv += [";"] + list(then)
-    return run(argv, env=server_env())[0]      # nothing of the caller's environment, and no value on a command line
+    rc, out = run(argv, env=server_env())      # nothing of the caller's environment, and no value on a command line
+    made = out.strip().split("\n")[0] if rc == 0 else ""
+    if re.fullmatch(r"\$[0-9]+", made):
+        IDS[(sock, name)] = made
+    return rc
 
 
 def note_start_pid(r):
@@ -3266,7 +3408,7 @@ def note_start_pid(r):
     that a mark can be read as this pane's even after tmux has removed the pane. Not read: nothing is added, and
     the reader says it could not tell."""
     sock, name = r["tmux_socket"], r["tmux_session"]
-    pid = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}", timeout=6)[1].strip()
+    pid = tmux(sock, "display", "-p", "-t", tgt(sock, name) + ":", "#{pane_pid}", timeout=6)[1].strip()
     if pid.isdigit():
         try:
             fd = os.open(mark_path(r["session_id"]), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -3310,12 +3452,12 @@ def start_lane_now(r, created):
             # environment, as new_session does, or at boot the pane gets the boot service's PATH (G2.49).
             # Claude takes the pane and the screen's mark comes off in one tmux call (G2.53): a run stopped right
             # after it leaves no session that runs Claude and still carries the mark of a waiting screen
-            rc = tmux(sock, "respawn-pane", "-k", "-t", f"={name}:", "-c", hashes_doubled(cwd), cmd, ";",
-                      "set-option", "-u", "-t", f"={name}:", WAIT_MARK, env=server_env())[0]
+            rc = tmux(sock, "respawn-pane", "-k", "-t", tgt(sock, name) + ":", "-c", hashes_doubled(cwd), cmd, ";",
+                      "set-option", "-u", "-t", tgt(sock, name) + ":", WAIT_MARK, env=server_env())[0]
             planted_stop("respawned")
-            tmux(sock, "clear-history", "-t", f"={name}:")
+            tmux(sock, "clear-history", "-t", tgt(sock, name) + ":")
             return rc == 0
-        rc = tmux(sock, "respawn-pane", "-k", "-t", f"={name}:", "-c", hashes_doubled(cwd), cmd, env=server_env())[0]
+        rc = tmux(sock, "respawn-pane", "-k", "-t", tgt(sock, name) + ":", "-c", hashes_doubled(cwd), cmd, env=server_env())[0]
     else:
         rc = new_session(sock, name, cwd, cmd, sid=r["session_id"])
         if rc == 98:
@@ -3337,9 +3479,9 @@ def progress_path():
 def is_waiting(sock, name):
     """Does this tmux session hold one of our waiting screens? The mark is a tmux option on the session
     (never its name), and the pane must still run the waiting program, not Claude and not a shell."""
-    if tmux(sock, "show-options", "-qv", "-t", f"={name}:", WAIT_MARK, timeout=6)[1].strip() != "1":
+    if tmux(sock, "show-options", "-qv", "-t", tgt(sock, name) + ":", WAIT_MARK, timeout=6)[1].strip() != "1":
         return False
-    out = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}", timeout=6)[1].strip()
+    out = tmux(sock, "display", "-p", "-t", tgt(sock, name) + ":", "#{pane_pid}", timeout=6)[1].strip()
     a = argv_of(int(out)) if out.isdigit() else []
     return len(a) >= 3 and a[-2] == "wait" and any(x.endswith("tardigrade.py") for x in a)
 
@@ -3351,7 +3493,7 @@ def ours_not_started(r):
     mark of ours, a mark for another id, or a program runs in it: not touched. None: the mark or the pane could not
     be read: not touched, and said so."""
     sock, name = r["tmux_socket"], r["tmux_session"]
-    rc, out = tmux(sock, "show-options", "-qv", "-t", f"={name}:", OURS_MARK, timeout=6)
+    rc, out = tmux(sock, "show-options", "-qv", "-t", tgt(sock, name) + ":", OURS_MARK, timeout=6)
     if rc != 0:
         return None
     cur = pane_holds(r)
@@ -3396,13 +3538,13 @@ def in_way_text(r, ours):
                 "read (tmux or the process list gave no answer). Nothing in it was touched. Next step: run "
                 "`tardigrade revive` again.")
     cur = pane_holds(r)
-    mine = tmux(sock, "show-options", "-qv", "-t", f"={name}:", OURS_MARK, timeout=6)[1].strip() == str(r["session_id"])
+    mine = tmux(sock, "show-options", "-qv", "-t", tgt(sock, name) + ":", OURS_MARK, timeout=6)[1].strip() == str(r["session_id"])
     if runs:
         return (f"its tmux session {name} runs Claude Code under another session id (a conversation started new in "
                 "the same place). Nothing was started beside it; the next record follows that one.")
     if mine:
         return (f"its tmux session {name} holds a running program (`{cur}`), and Tardigrade does not end it. Next "
-                f"step: end that program in its window (`{at} attach -t {q_target(name)}`), then run "
+                f"step: end that program in its window (`{at} attach -t {q_tgt(sock, name)}`), then run "
                 "`tardigrade revive`.")
     holds = ("a pane whose program has ended" if cur is None else "a shell" if cur in SHELLS else f"`{cur}`")
     # "does not know it as one it made": it carries no mark of ours for this session. That is a tmux session the
@@ -3410,7 +3552,7 @@ def in_way_text(r, ours):
     return (f"a tmux session named {name} is in the way, and Tardigrade does not know it as one it made for this "
             "session (it "
             f"holds {holds}). Nothing in it was touched. Next step: give it another name with "
-            f"`{at} rename-session -t {q_target(name)} {shlex.quote(free_name(sock, name))}`, then run "
+            f"`{at} rename-session -t {q_tgt(sock, name)} {shlex.quote(free_name(sock, name))}`, then run "
             "`tardigrade revive`.")
 
 
@@ -3426,11 +3568,11 @@ def down_why(r, tried, kept=""):
         if is_waiting(sock, name):
             return "", ""
         ours = ours_not_started(r)
-        mark = tmux(sock, "show-options", "-qv", "-t", f"={name}:", OURS_MARK, timeout=6)[1].strip()
+        mark = tmux(sock, "show-options", "-qv", "-t", tgt(sock, name) + ":", OURS_MARK, timeout=6)[1].strip()
         if ours is None or mark != str(r["session_id"]):
             return "start it", in_way_text(r, ours)
         return "bring it back", not_back_text(r)
-    if kept.startswith(NOT_ASKED_HEAD):
+    if kept.startswith((NOT_ASKED_HEAD, ESC_NOT_ASKED_HEAD)):
         return "start it", kept + ". Next step: run revive again; it asks tmux again"
     return ("bring it back", not_back_text(r)) if tried else ("", "")
 
@@ -3451,17 +3593,17 @@ def show_waiting(todo, created):
         cmd = f"exec {shlex.quote(py)} -I {shlex.quote(script)} wait {shlex.quote(str(r['session_id']))}"
         # the screen and its mark in one tmux call: a run stopped right here never leaves a waiting screen that
         # the next run cannot know as ours (it would take it for someone's session and start nothing in it)
-        if new_session(sock, name, cwd, cmd, then=["set-option", "-t", f"={name}:", WAIT_MARK, "1"],
+        if new_session(sock, name, cwd, cmd, then=["set-option", WAIT_MARK, "1"],
                        sid=r["session_id"]) == 0:
             created.add((sock, name))
             planted_stop("screen_made")
-            tmux(sock, "select-pane", "-t", f"={name}:", "-T", title_for_tmux(sock, f"{display(r)} (coming back)"))
+            tmux(sock, "select-pane", "-t", tgt(sock, name) + ":", "-T", title_for_tmux(sock, f"{display(r)} (coming back)"))
 
 
 def pane_program(sock, name):
     """the program a tmux session's pane runs now, as tmux names it: "" when it cannot be read, None when the pane's
     program has ended and tmux keeps the pane (the person's remain-on-exit)"""
-    out = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_dead} #{pane_current_command}", timeout=6)[1].split()
+    out = tmux(sock, "display", "-p", "-t", tgt(sock, name) + ":", "#{pane_dead} #{pane_current_command}", timeout=6)[1].split()
     return None if out[:1] == ["1"] else " ".join(out[1:])
 
 
@@ -3476,7 +3618,7 @@ def pane_holds(r):
     cur = pane_program(sock, name)
     if not cur or cur not in SHELLS:
         return cur
-    pid = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}", timeout=6)[1].strip()
+    pid = tmux(sock, "display", "-p", "-t", tgt(sock, name) + ":", "#{pane_pid}", timeout=6)[1].strip()
     P = procs()
     if not pid.isdigit() or not P.ok:
         return ""
@@ -3507,11 +3649,11 @@ def start_mark(r):
         return ""
     if lines and len(lines[0]) == 1 or lines and lines[0][0] == "ended" and len(lines[0]) == 2:
         return ""          # a mark in the form before pids: it cannot say whose it is; never this pane's
-    said = [x for x in lines if x[0] != "start"]
+    said = [x for x in lines if x[0] not in ("start", "spawned")]
     if not said:
         return ""
     sock, name = r["tmux_socket"], r["tmux_session"]
-    live = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}", timeout=6)[1].strip() \
+    live = tmux(sock, "display", "-p", "-t", tgt(sock, name) + ":", "#{pane_pid}", timeout=6)[1].strip() \
         if has_session(sock, name) else ""
     pid = live if live.isdigit() else next((x[1] for x in reversed(lines) if x[0] == "start"), "")
     own = [x for x in said if pid.isdigit() and x[-1] == pid]
@@ -3524,6 +3666,19 @@ def start_mark(r):
     # lines are cannot be told, and "not read" would be a guess.
     ours = live.isdigit() and any(launch_dir() in x for x in argv_of(int(live)))
     return "" if ours else "unknown"
+
+
+def spawned_said(r):
+    """T199: did the pane of the last start say it ran ("spawned PID" in the mark, written by the pane's own process
+    before anything of the person's)? The mark is taken away at each start, so such a line is that start's."""
+    p = mark_path(r["session_id"])
+    if not is_ours(p, "mark"):
+        return False
+    try:
+        with open(p, encoding="utf-8") as f:
+            return any(x.startswith("spawned ") for x in cut_lines(f.read(4096)))
+    except (OSError, ValueError):
+        return False
 
 
 def not_back_text(r):
@@ -3548,7 +3703,7 @@ def not_back_text(r):
     code = mark[6:] if mark.startswith("ended ") else ""
     again = "then run `tardigrade revive`"
     gone = not has_session(sock, name)
-    look = f"`{CFG['tmux']} -S {shlex.quote(sock)} attach -t {q_target(name)}`"
+    look = f"`{CFG['tmux']} -S {shlex.quote(sock)} attach -t {q_tgt(sock, name)}`"
     if mark == "unknown":
         # lines are in its mark, but which shell is its pane's could not be read: never a guess (G5.19)
         return ("whether its start file was read could not be told: its mark holds lines, and the pane they "
@@ -3563,6 +3718,12 @@ def not_back_text(r):
                 "of the session is never risked. Next step: " + ("run `tardigrade revive`." if gone else
                                                                     f"{look} and read it, {again}."))
     if gone or pane_program(sock, name) is None:
+        if not mark and not spawned_said(r):
+            # T199: no line of the pane's own process: whether any shell ran in it cannot be told
+            return ("it ended at once" + (" and tmux removed it" if gone else "") + ", before the pane's own process "
+                    "wrote a word: what happened in it could not be told. Next step: start a tmux session there by "
+                    f"hand ({look.split(' attach -t ')[0]} new-session`) and read what it says, cure what it "
+                    f"names, {again}.")
         if not mark:
             return ("it ended at once" + (" and tmux removed it" if gone else "") + ": the shell ended before it read "
                     f"the session's start file. The usual cause is a line in {sf} that "
@@ -3581,7 +3742,7 @@ def not_back_text(r):
                     "has not ended, so the session's start file was not read. Tardigrade does not end that program. "
                     f"Next step: in that file, keep the line that starts `{cur}` from running inside tmux, end that "
                     f"program in its window ({look}), {again}.")
-        pid = tmux(sock, "display", "-p", "-t", f"={name}:", "#{pane_pid}", timeout=6)[1].strip()
+        pid = tmux(sock, "display", "-p", "-t", tgt(sock, name) + ":", "#{pane_pid}", timeout=6)[1].strip()
         own = argv_of(int(pid)) if pid.isdigit() else []
         if cur and own and not any(launch_dir() in x for x in own):
             # the pane's own process is no longer the shell that was to read the start file: another shell took
@@ -3620,7 +3781,7 @@ def end_waiting_screen(sock, name):
     """INV1's one exception for a tmux session: our own waiting screen, when its session turned out to be
     running somewhere else. Only a session that carries the mark and still runs the waiting program."""
     if is_waiting(sock, name):
-        tmux(sock, "kill-session", "-t", f"={name}")
+        tmux(sock, "kill-session", "-t", tgt(sock, name))
 
 
 def write_progress(p):
@@ -3685,7 +3846,7 @@ def wait_screen():
 def came_up(r, P=None):
     """The Claude process in this session's tmux pane, or None. P: a process list taken a moment ago; on a
     machine with thousands of processes one list per pass is taken and handed down, not one per session."""
-    rc, out = tmux(r["tmux_socket"], "list-panes", "-t", f"={r['tmux_session']}", "-F", "#{pane_pid}")
+    rc, out = tmux(r["tmux_socket"], "list-panes", "-t", tgt(r["tmux_socket"], r["tmux_session"]), "-F", "#{pane_pid}")
     if rc != 0 or not out.split():
         return None
     c = claude_under(int(out.split()[0]), P or procs())
@@ -3739,7 +3900,7 @@ def answer_trust(r):
     the folder it was recorded in: if Claude Code's "trust this folder?" question is the dialog open at
     the foot of its pane, choose Yes. The screen is read again right before the key that confirms, and
     Enter is sent only with the cursor on Yes."""
-    sock, target = r["tmux_socket"], f"={r['tmux_session']}:"
+    sock, target = r["tmux_socket"], tgt(r["tmux_socket"], r["tmux_session"]) + ":"
 
     def look():
         return trust_dialog(tmux(sock, "capture-pane", "-p", "-t", target, timeout=6)[1])
@@ -3896,7 +4057,7 @@ def type_note(r, note):
     whose login was checked, once Claude Code reports it idle and its screen shows no question. Right before
     the Enter the screen is read again (T182): a list or a question that came up while the note was typed gets no
     Enter. A numbered list that opens in that half second can still take a digit of the note; that is its limit."""
-    sock, target = r["tmux_socket"], f"={r['tmux_session']}:"
+    sock, target = r["tmux_socket"], tgt(r["tmux_socket"], r["tmux_session"]) + ":"
     tmux(sock, "send-keys", "-t", target, "-l", note)
     time.sleep(0.5)
     styled = tmux(sock, "capture-pane", "-e", "-p", "-t", target, timeout=6)[1]
@@ -4023,7 +4184,7 @@ class Watch:
                     self.held[sid] = HELD_ACCOUNT
             if sid in self.note_for and sid not in self.noted_ids and self.held.get(sid) not in final \
                     and not (self.held.get(sid) == HELD_SCREEN and login_key(r) in self.at_limit):
-                styled = tmux(r["tmux_socket"], "capture-pane", "-e", "-p", "-t", f"={r['tmux_session']}:", timeout=6)[1]
+                styled = tmux(r["tmux_socket"], "capture-pane", "-e", "-p", "-t", tgt(r["tmux_socket"], r["tmux_session"]) + ":", timeout=6)[1]
                 screen = SGR.sub("", styled)
                 # G2.48: a session whose last limit reply has reset shows that reply in its history on the screen
                 old = sid in self.stale_limit
@@ -4064,7 +4225,7 @@ class Watch:
             if wait > 0:
                 time.sleep(wait)
             del self.after_due[sid]
-            after = SGR.sub("", tmux(r["tmux_socket"], "capture-pane", "-p", "-t", f"={r['tmux_session']}:", timeout=6)[1])
+            after = SGR.sub("", tmux(r["tmux_socket"], "capture-pane", "-p", "-t", tgt(r["tmux_socket"], r["tmux_session"]) + ":", timeout=6)[1])
             new = lambda pat: bool(pat.search(near_box(after, 15))) and len(pat.findall(after)) > len(pat.findall(before))
             if new(QUEUED):
                 self.queued.append(display(r))
@@ -4660,7 +4821,7 @@ def _revive(boot):
             if r.get("fresh") or CFG.get("start_command") or (r["tmux_socket"], r["tmux_session"]) not in created:
                 continue
             if "No conversation found" not in tmux(r["tmux_socket"], "capture-pane", "-p", "-t",
-                                                   f"={r['tmux_session']}:", timeout=6)[1]:
+                                                   tgt(r["tmux_socket"], r["tmux_session"]) + ":", timeout=6)[1]:
                 continue
             log(f"  {nm}: Claude Code has no conversation for it (it said so only after it was counted up). "
                 "Starting it new, with the same name, folder and flags.")
@@ -4693,7 +4854,7 @@ def _revive(boot):
                 del inflight[sid]
                 pid = came_up(r)
                 if not pid and not r.get("fresh") and not CFG.get("start_command") and "No conversation found" in tmux(
-                        r["tmux_socket"], "capture-pane", "-p", "-t", f"={r['tmux_session']}:", timeout=6)[1]:
+                        r["tmux_socket"], "capture-pane", "-p", "-t", tgt(r["tmux_socket"], r["tmux_session"]) + ":", timeout=6)[1]:
                     # Claude Code keeps no conversation for a session nobody ever wrote in. There is nothing to
                     # resume and nothing to lose: it comes back as a new session with the same name, folder and flags.
                     log(f"  {display(r)}: Claude Code has no conversation for it (nobody ever wrote in it). "
@@ -5177,7 +5338,7 @@ def attach_tabs(rows, wait=True):
     if typed:
         time.sleep(0 if TESTING else 4)      # then look: did a window really attach to the session?
     for r, what in typed:
-        n = tmux(r["tmux_socket"], "display", "-p", "-t", f"={r['tmux_session']}:", "#{session_attached}")[1].strip()
+        n = tmux(r["tmux_socket"], "display", "-p", "-t", tgt(r["tmux_socket"], r["tmux_session"]) + ":", "#{session_attached}")[1].strip()
         if n.isdigit() and int(n) > 0:
             log(f"herdr {display(r)}: {what} re-attached")
             TAB_LOG["attached"].append(f"{display(r)}: {what}")
@@ -5691,8 +5852,8 @@ def open_windows():
         if term and desk and not DRY and term == os.environ.get("TERMINAL"):
             print(f"Opening the windows with {term} (from TERMINAL).")      # G5.15: a person's setting that chose
     for r in hidden:
-        att = [CFG["tmux"], "-S", r["tmux_socket"], "attach", "-t", "=" + r["tmux_session"]]
-        line = " ".join(shlex.quote(x) for x in att[:-1]) + " " + q_target(r["tmux_session"])   # safe to paste in zsh too
+        att = [CFG["tmux"], "-S", r["tmux_socket"], "attach", "-t", tgt(r["tmux_socket"], r["tmux_session"])]
+        line = " ".join(shlex.quote(x) for x in att[:-1]) + " " + q_tgt(r["tmux_socket"], r["tmux_session"])   # safe to paste in zsh too
         if DRY or not desk or (not MAC and not term):
             print(f"{display(r)}: {line}")
             continue
