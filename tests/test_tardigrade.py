@@ -2641,6 +2641,105 @@ class Revive(Base):
         self.assertNotIn("before it read", out)
         self.assertNotIn("~/.bashrc", out)
 
+    def test_G5_61_a_start_of_the_machine_that_could_not_be_read_is_said_so_never_a_made_up_uptime_or_lock_owner(self):
+        """T202, seen 2026-12-04 on a Mac (tmux 3.8) with sysctl not on the PATH (a PATH without /usr/sbin): the
+        census said "machine up 11574 days" (a failed read taken as 1e9 seconds), the boot id was "", and the next
+        revive refused its own lock with "holds what Tardigrade did not write ... it is yours", untrue. On Linux the
+        same reads raised. Three answers on each branch: read, or "could not be read" with why; never a made-up value.
+        (a) the Mac branch (in this process): sysctl by its full path whatever the PATH; not run, a code, or no boot
+        time in its words: unread. (b) the Linux branch, each /proc file missing, empty or not a number: unread.
+        (c) a whole run with the start unread: the census in its cannot-tell form, no uptime; record, revive and
+        let-go do nothing, exit 3, one step. (d) a lock whose owner line has no boot (as 0.1.10.4 wrote it on such a
+        Mac) and whose process runs: its owner could not be told, never "did not write"; with its process gone it is
+        taken over as any lock left behind."""
+        from unittest import mock
+        tg = self.load_tool()
+        # (a) the Mac branch
+        asked = []
+
+        def sysctl(answer):
+            def run(argv, timeout=30, env=None):
+                asked.append(list(argv))
+                return answer
+            return run
+        with mock.patch.dict(os.environ, PATH="/usr/bin:/bin"):
+            os.environ.pop("TARDIGRADE_FAKE_BOOT_ID", None)
+            os.environ.pop("TARDIGRADE_FAKE_UPTIME_S", None)
+            tg.MAC = True
+            try:
+                tg.run = sysctl((0, "{ sec = 1764800000, usec = 5 } Thu Dec  3 22:13:20 2025\n"))
+                self.assertEqual(tg.boot_id(), "1764800000")
+                self.assertAlmostEqual(tg.uptime_s(), time.time() - 1764800000, delta=5)
+                self.assertEqual({tuple(a) for a in asked}, {("/usr/sbin/sysctl", "-n", "kern.boottime")})
+                for answer in ((99, ""), (1, ""), (0, "kern.boottime: unknown oid\n")):
+                    tg.run = sysctl(answer)
+                    self.assertEqual((tg.boot_id(), tg.uptime_s()), (None, None), answer)
+            finally:
+                tg.MAC = False
+        # (b) the Linux branch, through the test plant for the two /proc files
+        proc = os.path.join(self.tmp, "proc")
+        os.makedirs(proc)
+
+        def plant(boot, up):
+            for name, text in (("boot_id", boot), ("uptime", up)):
+                path = os.path.join(proc, name)
+                if os.path.exists(path):
+                    os.remove(path)
+                if text is not None:
+                    with open(path, "w") as f:
+                        f.write(text)
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_PROC=proc):
+            os.environ.pop("TARDIGRADE_FAKE_BOOT_ID", None)
+            os.environ.pop("TARDIGRADE_FAKE_UPTIME_S", None)
+            plant("3c5e-boot\n", "4242.17 9000.00\n")
+            self.assertEqual((tg.boot_id(), tg.uptime_s()), ("3c5e-boot", 4242.17))
+            for boot, up, want in ((None, "4242.17 1\n", (None, 4242.17)), ("\n", "4242.17 1\n", (None, 4242.17)),
+                                   ("3c5e-boot\n", None, ("3c5e-boot", None)),
+                                   ("3c5e-boot\n", "soon\n", ("3c5e-boot", None))):
+                plant(boot, up)
+                self.assertEqual((tg.boot_id(), tg.uptime_s()), want, (boot, up))
+        # (c) a whole run with this machine's start unread
+        plant("3c5e-boot\n", None)
+        unread = dict(TARDIGRADE_FAKE_PROC=proc, TARDIGRADE_FAKE_BOOT_ID="", TARDIGRADE_FAKE_UPTIME_S="")
+        why = "how long this machine has been up could not be read from /proc/uptime: FileNotFoundError"
+        rc, out = self.tg("census", **unread)
+        self.assertEqual(rc, 1, out)
+        lines = out.splitlines()
+        self.assertRegex(lines[0], r"^Windstorm Tardigrade census, \d{4}-\d\d-\d\d \d\d:\d\d \S+$")
+        self.assertEqual(lines[1], f"Cannot tell which sessions run or which are down ({why}). Nothing here says a "
+                         "session is down: do not start any by hand on the strength of this. Check with your terminal "
+                         "multiplexer (tmux ls), then run census again.")
+        self.assertNotIn("machine up", out)
+        for cmd in ("record", "revive", "let-go"):
+            rc, out = self.tg(cmd, **unread)
+            self.assertEqual(rc, 3, (cmd, out))
+            self.assertIn(f"{cmd}: this machine's start could not be read ({why}), so whether a revive already ran "
+                          f"since it started, and whose its lock is, could not be told; {cmd} did nothing. Next step: "
+                          f"once `cat /proc/uptime` answers, run {cmd} again.", out)
+        self.assertFalse(os.path.exists(self.state("lock")))
+        # (d) a lock whose owner line has no boot: its process runs, then it is gone
+        holder = subprocess.Popen(["sleep", "60"])
+        self.pids.append(self.remembered(holder.pid))
+        lock = self.state("lock")
+        for line in (f" {holder.pid}\n", f" {holder.pid} -4242\n"):        # 0.1.10.4's form, then 0.1.11's
+            os.makedirs(lock, exist_ok=True)
+            with open(os.path.join(lock, "owner"), "w") as f:
+                f.write(line)
+            rc, out = self.tg("revive")
+            self.assertEqual(rc, 3, out)
+            self.assertIn(f"revive: its lock {lock} was written by a revive that could not read this machine's start, "
+                          f"and its process {holder.pid} still runs, so whose the lock is could not be told; no session "
+                          "is started. If no revive is running (the census names one that is), move "
+                          f"{lock} out of {os.path.dirname(lock)}, then run revive again.", out)
+            self.assertNotIn("did not write", out)
+            self.assertIsInstance(tg.revive_holding(), str, line)       # uninstall waits on it, never goes on
+        holder.kill()
+        holder.wait(timeout=WAIT)
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("revive: a lock was left by a revive that did not finish; taking over", out)
+        self.assertNotIn("did not write", out)
+
     def test_G5_60_asking_tmux_how_it_keeps_a_name_runs_nothing_of_the_persons_tmux_and_starts_no_server_of_theirs(self):
         """T200, seen 2026-12-04: to learn how tmux keeps a $, a backslash (T199) or a # (T119) in a name, the revive
         made a session of its own on the person's own tmux server: their session-created and session-closed hooks ran

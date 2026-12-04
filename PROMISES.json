@@ -2767,6 +2767,20 @@
    "issue": 197,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T202",
+   "seen": "2026-12-04, on a Mac (macOS 13.7.8, tmux 3.8) with 0.1.11's build, run with a PATH that did not hold /usr/sbin: the tool named sysctl by its bare name, so it could not be run. The failed read of when the machine started was taken as 1e9 seconds: the census said \"machine up 11574 days\". The boot id was read as \"\", and the next revive refused its own lock, saying it \"holds what Tardigrade did not write\" and \"it is yours\": untrue. On Linux the same two reads (/proc/sys/kernel/random/boot_id and /proc/uptime) had no other answer: a failed read raised. The released 0.1.10.4 does the same. A FALSE: an error taken as a value, and words about the person's own files that are untrue. Holds 0.1.11.",
+   "promise": "When this machine started is read with three answers on each system: read, or could not be read with why, never a made-up value. On a Mac sysctl is named by its full path (/usr/sbin/sysctl), whatever the PATH. Where the start could not be read, record, revive and let-go do nothing and say so, with exit 3 and one step (once the read answers, run it again); the census takes its cannot-tell form: it shows no uptime, says why, and calls no session down. A lock whose owner line has no boot (written where the start could not be read, as 0.1.10.4 did) is read as Tardigrade's: where its process still runs, whose it is could not be told, nothing is started, and the words never say the person wrote it; where its process is gone, it is taken over as any lock left behind, with no cause guessed. Tests: on a Mac (in the test's own process) sysctl by its full path with a PATH that has no /usr/sbin, and sysctl not run, ending with a code or giving no boot time; on Linux each /proc file missing, empty or not a number; a whole census, record, revive and let-go with the start unread, their words read exactly; a lock with no boot in its owner line, its process running and gone. It fails on the code before this row.",
+   "codon": "G5.61",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_61_a_start_of_the_machine_that_could_not_be_read_is_said_so_never_a_made_up_uptime_or_lock_owner",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
