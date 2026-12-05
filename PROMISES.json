@@ -3064,6 +3064,20 @@
    "issue": 201,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T206",
+   "seen": "2026-12-05, read in the code (0.1.10.4 and 0.1.11's head), not run there: in the account of a chat-gateway agent, whose every Claude Code run is started by the gateway's own code in print mode with no terminal (one_shot: never recorded, never started), census on an account that is not set up says \"Comes back after a reboot: NO (run setup)\" whatever runs there. Read by the agent or a session working for its person, that line points to setup in an account where no session of a person runs and nothing is ours to bring back; set up there, a boot service and a 5-minute timer would run beside a program that brings its own runs back. Census was not run in that account (read only). A FALSE, kind FALSE; ruled 2026-12-05 (the rule for a session with no person in it, split from T205), due in the next version.",
+   "promise": "Where Tardigrade is not set up and every Claude Code run of the account is one that is no session, told by Claude Code's own facts (print mode, an SDK entrypoint, no terminal), never by a program's name, census names no step to setup: it says that no session of a person runs here to bring back. Where one session a person sits in runs, it still says \"NO (run setup)\" as today. Tests, in the test world: census of an account not set up whose only runs are print-mode stand-ins with no terminal names no setup step and says why; with one interactive stand-in in tmux beside them it names setup. Each fails on the code before this row.",
+   "codon": "G5.64",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 203,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
