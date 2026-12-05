@@ -14370,6 +14370,36 @@ class Strand(unittest.TestCase):
             self.assertIn("Not seen by us: a computer where another program, such as an agent gateway, starts Claude Code "
                           "in the same account.", flat(install))
 
+    def test_G5_63_the_readme_opens_with_built_for_a_persons_own_claude_code_and_no_agent_is_led_to_setup_or_given_a_hook(self):
+        """T205 (family rule 46 (a), (e), (f)): a session installing for its owner put the released plugin into a
+        chat-gateway agent's account after reading the README's first 60 lines; nothing in its opening lines spoke to
+        that case, and the skill's description sent an agent to run setup right after installing. Now the README's
+        first 20 lines hold the family's sentence, the description leads to setup only in a person's own Claude Code
+        with step 0 named before it, and the plugin ships no hook (no session with no person in it hears from it)."""
+        import re
+        flat = lambda t: " ".join(t.replace("\n> ", "\n").split())
+        sentence = ("**Built for a person's own Claude Code.** It has not been tried inside a chat-gateway agent "
+                    "(OpenClaw, Hermes, or any agent a person reaches through a chat app), and nothing of it should be "
+                    "installed into one, by that agent or by a session installing it for someone else.")
+        with self.subTest("the README's first 20 lines"):
+            self.assertIn(sentence, flat("\n".join(fread(os.path.join(ROOT, "README.md")).splitlines()[:20])))
+        with self.subTest("the description's one lead to setup"):
+            skill = fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md"))
+            desc = re.search(r"(?m)^description: (.*)$", skill.split("\n---", 1)[0]).group(1)
+            leads = [x for x in re.split(r"(?<=\.) ", desc) if re.search(r"\bsetup\b", x) and "after installing" in x]
+            self.assertEqual(len(leads), 1, desc)
+            lead = leads[0]
+            self.assertIn("a person's own Claude Code", lead)
+            self.assertIn("step 0", lead)
+            self.assertLess(lead.index("step 0"), lead.index("run setup"))
+            self.assertNotIn("Also use right after installing this plugin for the user, to run setup", desc)
+        with self.subTest("no hook"):
+            found = [os.path.relpath(os.path.join(d, f), ROOT) for d, ds, fs in os.walk(ROOT) if ".git" not in d.split(os.sep)
+                     for f in fs + ds if f in ("hooks", "hooks.json")]
+            self.assertEqual(found, [], "the plugin ships no hooks file or folder")
+            for f in ("plugin.json", "marketplace.json"):
+                self.assertNotIn('"hooks"', fread(os.path.join(ROOT, ".claude-plugin", f)), f)
+
     def test_G5_16_no_shown_text_removes_the_plugin_catalog(self):
         """T77: Claude Code's `plugin marketplace remove` also uninstalls every plugin from that catalog and deletes
         their saved options and data; the code and every text shown to a person never run it or give it as a step"""

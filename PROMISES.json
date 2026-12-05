@@ -2795,6 +2795,20 @@
    "issue": 200,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T205",
+   "seen": "2026-12-05, read on a machine of ours, read only: a Claude Code session installing for its owner went to a chat-gateway agent's account on a Linux server over ssh and installed the released 0.1.10.4 plugin there, from the catalog, after reading the README's first 60 lines. Nothing in its opening lines is addressed to a session installing for someone else, and the skill's own description says \"Also use right after installing this plugin for the user, to run setup and show what it says.\" Setup was not run, and the plugin has no hook, so nothing of Tardigrade ran there. Read in the code (0.1.10.4 and 0.1.11's head): that gateway's Claude Code runs, as its own code starts them (print mode, with no terminal), are never recorded and never started (one_shot). Had setup been run there, a boot service and a 5-minute timer would run in an account whose sessions another program brings back: something the person did not ask for. 0.1.11's README holds the agent's step 0 from line 23 on, not in its opening lines. A MISS, kind RUNS; ruled 2026-12-05 (family rule 46 (a), (e) and (f)), due in this version.",
+   "promise": "The README's first 20 lines hold, in the family's words: \"**Built for a person's own Claude Code.** It has not been tried inside a chat-gateway agent (OpenClaw, Hermes, or any agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a session installing it for someone else.\" The skill's description leads to setup only in a person's own Claude Code, with step 0 named before it, and nowhere else. The plugin ships no hook, so in a session with no person in it nothing of Tardigrade speaks to the model: its files hold no hooks file and its manifest and catalog entry name none. Test: the sentence within the README's first 20 lines; the description's one lead to setup names a person's own Claude Code and step 0 before it; no hooks file, no hooks in the manifest. It fails on the code before this row.",
+   "codon": "G5.63",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G5_63_the_readme_opens_with_built_for_a_persons_own_claude_code_and_no_agent_is_led_to_setup_or_given_a_hook",
+   "proven": "",
+   "issue": 202,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
