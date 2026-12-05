@@ -12736,8 +12736,8 @@ class WindowsFirstAct(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
 
     def test_G2_83_on_windows_a_line_into_a_stream_that_fails_with_errno_22_ends_with_its_own_code(self):
-        """T208 (family rule 55, (d)): on Windows a write to a reader that has stopped fails with OSError [Errno 22]
-        (EINVAL), not BrokenPipeError. Read 2026-12-05 in the code of 0.1.10.4 and 0.1.11's head: the Windows
+        """T208 (family rule 55, (d), (g)), a stand-in on Linux, no Windows proof: on Windows a write to a reader
+        that has stopped fails with OSError [Errno 22] (EINVAL), not BrokenPipeError. Read 2026-12-05 in the code of 0.1.10.4 and 0.1.11's head: the Windows
         first-act branch prints its words, --version and help with no catch, and Python's own flush of stdout at
         exit raises again, so the run ends with exit 120 for its 1 (or 0).
         How it runs here: RUNNER as in G5_51, with sys.stdout first replaced by a stream whose write and flush raise
