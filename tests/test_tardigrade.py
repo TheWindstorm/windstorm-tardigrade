@@ -1885,7 +1885,7 @@ class Record(Base):
                     self.assertTrue(isinstance(up, ast.Call) and getattr(up.func, "id", "") == "own_line",
                                     ast.dump(up)[:200])
         for f in glob.glob(os.path.join(ROOT, "scripts", "*")):
-            if f != SCRIPT:
+            if f != SCRIPT and os.path.isfile(f):      # files only: a run without -B leaves scripts/__pycache__
                 self.assertNotIn("let-go", fread(f), f)
         rc, units = self.tg("setup", "--print-units")
         self.assertNotIn("let-go", units)
@@ -13440,7 +13440,7 @@ class Tests(unittest.TestCase):
                          r'    sys\.exit\(0 if ok else 1\)\n$')
         # the step that decides in CI is run_whole, and no step runs the test file by itself
         wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
-        self.assertEqual(re.findall(r"(?m)^\s+- run: (python\S* .*)$", wf), ["python tests/run_whole.py"])
+        self.assertEqual(re.findall(r"(?m)^\s+- run: (python\S* .*)$", wf), ["python -B tests/run_whole.py"])
         self.assertNotIn("tests/test_tardigrade.py", wf)
 
     def test_G7_12_a_pass_that_a_test_prints_is_not_counted(self):
