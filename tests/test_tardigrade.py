@@ -168,6 +168,35 @@ def shown_mine(pid, folder, started=None):
     return ""
 
 
+PF_EXITING = 0x4         # the kernel's flag for a process that has begun to exit (set before its memory is given back)
+
+
+def proc_facts(pid):
+    """What /proc says of a process, read for a refusal: its state, its flags (field 9 of stat), comm, PPid and
+    wchan, as one line of words; and whether the kernel marks it PF_EXITING (it has begun to exit). ("", False) when
+    nothing could be read."""
+    def text(what):
+        try:
+            with open(f"/proc/{pid}/{what}") as f:
+                return f.read()
+        except (OSError, UnicodeDecodeError):
+            return None
+    stat = text("stat") or ""
+    head, _, rest = stat.rpartition(")")
+    fields = rest.split()
+    try:
+        flags = int(fields[6])
+    except (IndexError, ValueError):
+        flags = None
+    if not fields:
+        return "", False
+    ppid = next((ln.split(":", 1)[1].strip() for ln in (text("status") or "").splitlines() if ln.startswith("PPid:")),
+                "?")
+    said = (f"state {fields[0]}, flags {'?' if flags is None else hex(flags)}, comm {head.partition('(')[2]}, "
+            f"PPid {ppid}, wchan {(text('wchan') or '?').strip() or '0'}")
+    return said, flags is not None and bool(flags & PF_EXITING)
+
+
 def signal_mine(pid, sig, folder, started=None, test=""):
     """Send sig to pid only when it is shown to be this test's still (shown_mine). True: sent. False: the process is
     gone or has ended and waits to be read (nothing to signal), or it was not shown to be ours: then nothing is sent,
@@ -185,17 +214,27 @@ def signal_mine(pid, sig, folder, started=None, test=""):
         # A process that is ending gives its memory back first: for a moment it is still listed and has no command
         # line and no environment to read, so nothing can show whose it is. It is given three seconds to finish
         # ending. One that stays like that is written down like any other that was not shown.
+        # CI run 47540531605: one stayed like that for longer than three seconds on a runner. The kernel marks a
+        # process that has begun to exit PF_EXITING before its memory goes: with no command line and that flag, it
+        # is already ending, and nothing is sent or written down, as for a zombie. Without the flag (a kernel
+        # thread's PF_KTHREAD among them) it is refused as before, named by state, flags, comm, PPid and wchan.
         end = time.time() + 3
         while cmdline_of(pid) == "" and start_time(pid) == was and running(pid) and time.time() < end:
+            if proc_facts(pid)[1]:
+                break
             time.sleep(0.05)
         # G7.14 (T113): what goes into the reason is read BEFORE the last look, and nothing is read after it. Read
         # after it, the command line of a process that ended in between came back as gone (or empty, for one that
         # had ended and was not yet read by its parent), and a process that was no longer there failed the test.
         seen = cmdline_of(pid)
+        facts, ending = proc_facts(pid)
         if start_time(pid) != was or not running(pid):
             return False                                # it ended while it was being read
+        if seen == "" and ending:
+            return False                                # already ending (PF_EXITING): nobody's to signal now
         NOT_SHOWN.append((test, pid, f"{seen!r}: neither this test's folder in its command line or "
-                                     "environment, nor the start time remembered with it, nor a child of the suite"))
+                                     "environment, nor the start time remembered with it, nor a child of the suite"
+                                     + (f"; {facts}" if facts else "")))
         return False
     _SIGNAL["shown"] = pid
     try:
@@ -13689,6 +13728,73 @@ class Signals(Base):
                 if not probe and where not in ("signal_mine", "_on_signal", me, GATE_TEST):
                     out.append(f"line {c.lineno} in {where}")
         self.assertEqual(sorted(set(out)), [], "a signal sent past signal_mine")
+
+    def test_G7_11_a_process_already_ending_is_let_go_unsignalled_and_a_refusal_names_its_state_flags_comm_ppid_wchan(self):
+        """CI run 47540531605 (G2_61 on two of three legs): the cleanup was refused a signal to a pid of its own run
+        that was alive, not a zombie, with no command line and no environment for the whole three seconds: a process
+        partway through exiting, its memory already given back. The kernel marks such a process PF_EXITING (0x4 in
+        the flags, field 9 of /proc/<pid>/stat) from the start of its exit. Now: no command line and PF_EXITING is a
+        process already ending: nothing is sent and nothing is written down, as for a zombie. No command line without
+        PF_EXITING (a kernel thread's PF_KTHREAD among them) is still refused, and the refusal names its state, flags,
+        comm, PPid and wchan, so the next one names its process. Planted: the flags of a real waiting process."""
+        import builtins
+        import io
+        from unittest import mock
+        me = self._testMethodName
+        clean = {"PATH": os.environ["PATH"], "HOME": self.home, "TMUX_TMPDIR": self.tmp}
+        hold = tempfile.mkdtemp(prefix="tgghost")
+        self.addCleanup(shutil.rmtree, hold, True)
+        fifo = os.path.join(hold, "f")
+        os.mkfifo(fifo)
+        code = ("import subprocess, sys\n"
+                "print(subprocess.Popen(sys.argv[1:], start_new_session=True, stdin=subprocess.DEVNULL,\n"
+                "                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={'PATH': '/usr/bin'}).pid)\n")
+        blank = [shutil.which("bash"), "-c", 'exec 0<>"$1"; exec -a "" cat', "x", fifo]   # cat, named "", waits
+        ghost = int(subprocess.run([sys.executable, "-c", code] + blank, env=clean, cwd="/", capture_output=True,
+                                   text=True, check=True).stdout)
+        born = start_time(ghost)
+        self.addCleanup(signal_mine, ghost, signal.SIGKILL, "", born)
+        self.until(lambda: cmdline_of(ghost) == "", "the planted process to have no command line")
+        self.assertEqual(shown_mine(ghost, self.tmp), "", "nothing shows it is this test's")
+        real_open, target = builtins.open, f"/proc/{ghost}/stat"
+
+        def plant(flags):
+            def fake(path, *a, **k):
+                if path == target:
+                    with real_open(path) as f:
+                        line = f.read()
+                    head, rest = line.rsplit(")", 1)
+                    fields = rest.split()
+                    fields[6] = str(flags)                     # field 9 of the whole line: the kernel's flags
+                    return io.StringIO(head + ") " + " ".join(fields) + "\n")
+                return real_open(path, *a, **k)
+            return mock.patch.object(builtins, "open", fake)
+
+        def forget():
+            mine = [x for x in NOT_SHOWN if x[0] == me]
+            NOT_SHOWN[:] = [x for x in NOT_SHOWN if x[0] != me]         # made on purpose: they do not fail this test
+            return mine
+        with self.subTest("no command line and PF_EXITING: already ending, nothing sent, nothing written down"):
+            t0 = time.time()
+            with plant(0x400104):
+                sent = signal_mine(ghost, signal.SIGKILL, self.tmp, test=me)
+            took = time.time() - t0
+            time.sleep(0.3)
+            self.assertEqual((sent, running(ghost), forget()), (False, True, []))
+            self.assertLess(took, 2.5, "no three-second wait for a process the kernel says is ending")
+        for name, flags in (("no command line, no PF_EXITING", 0x400100), ("a kernel thread's flags", 0x208040)):
+            with self.subTest(name + ": still refused, and named"):
+                with plant(flags):
+                    sent = signal_mine(ghost, signal.SIGKILL, self.tmp, test=me)
+                time.sleep(0.3)
+                self.assertEqual((sent, running(ghost)), (False, True))
+                mine = forget()
+                self.assertEqual([x[1] for x in mine], [ghost])
+                why = mine[0][2] if mine else ""
+                for each in ("state S", f"flags {flags:#x}", "comm cat", f"PPid {parent_of(ghost)}", "wchan "):
+                    self.assertIn(each, why)
+        self.assertTrue(signal_mine(ghost, signal.SIGKILL, "", born))
+        self.until(lambda: not running(ghost), "the planted process to end")
 
     def test_G7_14_a_process_that_ends_at_any_read_of_the_signal_guard_is_gone_and_is_not_written_down(self):
         """T113: before the guard writes down that a process was not shown to be the test's own, it reads that
