@@ -444,6 +444,7 @@ The tests run on a person's own machine, so they must leave it as they found it.
 | G7.20 | Due in 0.1.12 (T161; filed: waits for a real report). One release step makes the tag: a check of the step stops the step, the suite runs with the tag made in a fresh clone, the message is compared byte for byte; and the workflow's push trigger leaves no tag out. | Not built yet. |
 | G7.22 | The gate reads its version from the script's own VERSION line or it fails, in words: a version that is not there, cannot be read or is all zeros is refused before any row is asked. | `test_G7_22_the_gate_reads_its_version_or_it_fails_in_words` |
 | G7.21 | Due in 0.1.12 (T162; filed: waits for a real report). A test fails where a row number the tree's own texts name is no row in the tree's rows file, naming the number and the file. | Not built yet. |
+| G7.23 | Due in 0.1.12 (T204). The gate has a time limit of its own; when it passes, the suite's child and every process it started are stopped on every system the gate runs on (Linux and macOS by its process group, Windows by a Job Object, never os.killpg), and the gate says NOT GREEN with the limit; where it cannot stop them, it says so and the run is not green there. | Not built yet. |
 
 ### Planned: what the hundred-session reboot asked for
 

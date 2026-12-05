@@ -3050,6 +3050,20 @@
    "issue": 198,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T204",
+   "seen": "2026-12-05, a read of the gate at 0.1.11's push head: tests/run_whole.py starts the suite as one child process and passes a stop (terminate, interrupt, hangup) to that one process only; it has no time limit of its own (on the machine that runs the release suite, a wrapper outside this repository gives one). Today the gate runs on Linux alone. The Windows version runs it on Windows (its CI leg and a test laptop), where os.killpg does not exist and a process's children are not stopped with it, so a run that hangs there could leave processes of the suite running with nothing to end them. Not a miss yet: a row so that the first run on Windows has it. Ruled 2026-12-05, due in the version that first runs the suite on Windows (0.1.12).",
+   "promise": "The gate has a time limit of its own, and when it passes, the suite's child and every process that child started are stopped, on every system the gate runs on: on Linux and macOS by the child's own process group, on Windows by a Job Object the child is placed in before it runs a test (never os.killpg). The gate then says NOT GREEN, with the time limit and that it stopped the run. On a system where it cannot stop them, it says so in words and the run is not green there. Tests, on each system's leg: a planted test file whose test starts a child that outlives the limit; the gate ends within the limit and a stated margin, says why, and no process of that run is left. Each fails on the code before this row.",
+   "codon": "G7.23",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
