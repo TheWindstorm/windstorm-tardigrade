@@ -2,6 +2,10 @@
 
 **Your Claude Code sessions come back after a reboot, as themselves. And one command tells you what is running.**
 
+**Built for a person's own Claude Code.** It has not been tried inside a chat-gateway agent (OpenClaw, Hermes, or any
+agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
+session installing it for someone else.
+
 A tardigrade is a tiny animal that dries out, stops, and carries on when the water returns. This plugin is
 modeled on it. When your machine restarts, crashes or loses power, every Claude Code session you had running comes
 back by itself: the same conversation, the name you gave it, the same folder, the same model and permission mode. A
