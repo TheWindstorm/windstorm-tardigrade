@@ -6706,20 +6706,24 @@ class Revive(Base):
     def closed_reader(self, args, closed="out", runner=None, **over):
         """the command as a person runs it, into a reader that has already stopped: the read end of the pipe is
         closed before the run starts, so every write to that stream fails (EPIPE) from its first line. closed is
-        "out" (stdout; stderr read), "err" (stderr; stdout read) or "both". Returns the exit code and what came on
-        the stream that was read."""
+        "out" (stdout; stderr read), "err" (stderr; stdout read) or "both". Family rule 55 (g): "shut" is stdout
+        closed before the run (`cmd >&-`; Python starts with sys.stdout None; stderr read) and "shut-both" is
+        `cmd >&- 2>&-` (nothing read but the code). Returns the exit code and what came on the stream that was read."""
         env = dict(self.env, **{k: str(v) for k, v in over.items()})
         r, w = os.pipe()
         os.close(r)
         cmd = [sys.executable, "-I", SCRIPT, *args] if runner is None else \
             [sys.executable, "-I", "-c", runner, SCRIPT, *args]
+        if closed in ("shut", "shut-both"):
+            cmd = ["/bin/sh", "-c", 'exec "$@" >&-' + (" 2>&-" if closed == "shut-both" else ""), "sh", *cmd]
         kw = {"out": dict(stdout=w, stderr=subprocess.PIPE), "err": dict(stdout=subprocess.PIPE, stderr=w),
-              "both": dict(stdout=w, stderr=w)}[closed]
+              "both": dict(stdout=w, stderr=w), "shut": dict(stdout=w, stderr=subprocess.PIPE),
+              "shut-both": dict(stdout=w, stderr=w)}[closed]
         try:
             p = subprocess.run(cmd, env=env, timeout=240, cwd=self.work, **kw)
         finally:
             os.close(w)
-        seen = p.stderr if closed == "out" else p.stdout if closed == "err" else b""
+        seen = p.stderr if closed in ("out", "shut") else p.stdout if closed == "err" else b""
         return p.returncode, (seen or b"").decode("utf-8", "replace")
 
     def drop_setting(self, key):
@@ -6738,7 +6742,9 @@ class Revive(Base):
         Here: 1. a revive at boot whose reader stops after its first line still starts both sessions, counts them,
         exits 0 and has every line in the log; 2. each kind of line (success, stop, need-you, --version, help, the
         floor) into a reader that stopped ends with the code the same command gives unpiped, at most one line on
-        stderr, no traceback."""
+        stderr, no traceback. Family rule 55 (g): the same with stdout closed before the run (`>&-`) and with stdout
+        and stderr closed (`>&- 2>&-`); a first cure broke a stream closed before the run (exit 120), found
+        2026-12-05 before any push."""
         # 1. the revive cut off after its first line
         self.start_lane("alpha", "Alpha Lane")
         self.start_lane("beta", "Beta Lane")
@@ -6786,22 +6792,26 @@ class Revive(Base):
                  ("revive", "--only", "Nobody", "--dry-run")]
         for args in cases:
             want = self.tg(*args)[0]
-            for closed in ("out", "both"):
+            for closed in ("out", "both", "shut", "shut-both"):
                 rc, err = self.closed_reader(args, closed)
                 self.assertEqual(rc, want, (args, closed, err[-600:]))
                 self.assertNotIn("Traceback", err, (args, closed))
                 self.assertLessEqual(len(err.splitlines()), 1, (args, closed, err))
         self.cfg({"claude_command": 7313})
-        rc, err = self.closed_reader(("census",), "out")
-        self.assertEqual((rc, "Traceback" in err, len(err.splitlines()) <= 1), (need_rc, False, True), err)
+        for closed in ("out", "shut", "shut-both"):
+            rc, err = self.closed_reader(("census",), closed)
+            self.assertEqual((rc, "Traceback" in err, len(err.splitlines()) <= 1), (need_rc, False, True),
+                             (closed, err))
         self.drop_setting("claude_command")
         # setup, whose catch for a refused write would have said "the system refused the write of one of its files"
         # (exit 1) for a reader that stopped: it ends with the code it gives unpiped
         want = self.tg("setup")[0]
-        rc, err = self.closed_reader(("setup",), "out")
-        self.assertEqual((rc, "Traceback" in err), (want, False), err[-600:])
-        # the floor: its line goes to stderr; with stderr the reader that stopped, it still ends with its 2
-        for closed in ("err", "both"):
+        for closed in ("out", "shut", "shut-both"):
+            rc, err = self.closed_reader(("setup",), closed)
+            self.assertEqual((rc, "Traceback" in err), (want, False), (closed, err[-600:]))
+        # the floor: its line goes to stderr; with stderr the reader that stopped, or stdout and stderr closed
+        # before the run, it still ends with its 2
+        for closed in ("err", "both", "shut", "shut-both"):
             rc, out = self.closed_reader(("census",), closed, runner=self.FLOOR_RUNNER)
             self.assertEqual(rc, 2, (closed, out))
             self.assertNotIn("Traceback", out)

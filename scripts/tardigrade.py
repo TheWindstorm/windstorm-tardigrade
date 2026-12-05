@@ -60,6 +60,9 @@ def too_old(found, floor=FLOOR, windows=None):
 
 
 if too_old(sys.version_info):
+    if sys.stderr is None:  # G2.83 (T208, family rule 55 (g)): stderr closed before the run (`2>&-`): the line is
+        import os           # dropped, as for a reader already gone, and the exit is still 2
+        sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="backslashreplace")
     try:
         sys.stderr.write(too_old(sys.version_info) + "\n")
         sys.stderr.flush()
@@ -82,6 +85,17 @@ def stopped_reader(e):
     or errno EPIPE, or EINVAL (what Windows gives for the same write). Nothing else is: a full disk is not."""
     import errno
     return isinstance(e, BrokenPipeError) or getattr(e, "errno", None) in (errno.EPIPE, errno.EINVAL)
+
+
+def closed_before(stream):
+    """G2.83 (T208, family rule 55 (g)): a stream closed before the run (`cmd >&-`) is None in Python, and a write to
+    None is AttributeError. Such a stream counts as a reader already gone: it gets a writer on the null device, so its
+    lines are dropped and each keeps its own exit code. Made before anything else opens a file, so the null device
+    takes the closed descriptor itself, and a program the run starts writes there, never into a file of the run's."""
+    if stream is not None:
+        return stream
+    import os
+    return open(os.devnull, "w", encoding="utf-8", errors="backslashreplace")
 
 
 class ReaderGuard:
@@ -140,6 +154,7 @@ if __name__ == "__main__" and sys.platform.startswith("win"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
         except (AttributeError, ValueError):
             pass
+    sys.stdout, sys.stderr = closed_before(sys.stdout), closed_before(sys.stderr)   # G2.83 (T208, rule 55 (g))
     sys.stdout, sys.stderr = ReaderGuard(sys.stdout), ReaderGuard(sys.stderr)      # G2.83 (T208)
     if sys.argv[1:2] == ["--version"]:
         print(VERSION)
@@ -8483,6 +8498,9 @@ if __name__ == "__main__":
             _stream.reconfigure(errors="backslashreplace")
         except (AttributeError, ValueError, OSError):
             pass
+    # G2.83 (T208, family rule 55 (g)): a stream closed before the run (None; the loop above passes it by) is a
+    # reader already gone; nothing has printed or opened a file before this line
+    sys.stdout, sys.stderr = closed_before(sys.stdout), closed_before(sys.stderr)
     # G2.83 (T208, family rule 55): a line into a reader that has stopped ends with its own code, and the run goes on
     sys.stdout, sys.stderr = ReaderGuard(sys.stdout), ReaderGuard(sys.stderr)
     cmd = (sys.argv[1:] or ["census"])[0]
