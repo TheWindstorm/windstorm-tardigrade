@@ -315,6 +315,12 @@ JOBS = os.path.join(ROOT, "tests", "launchd-answers")
 JOB_FILES = ["macos-27.2.1.txt"]
 
 
+# The Mac stand-in's start (G5.61, T202): a test that runs the tool in this process as on a Mac gives it a boot id and an
+# uptime through the test settings, as every child run of the suite has them; on Linux the Mac read would ask the
+# system's own /usr/sbin/sysctl for kern.boottime, which it does not know, and record and setup then rightly stop.
+MAC_START = {"TARDIGRADE_FAKE_UPTIME_S": "100000", "TARDIGRADE_FAKE_BOOT_ID": "boot-a"}
+
+
 def launchd_answers():
     """[{file, label, print}] from the recorded files: between a "print" line and the next "end-print" line stands
     what "launchctl print" gave for that job, as it was"""
@@ -5174,7 +5180,9 @@ class Revive(Base):
         self.assertIn(f"tmux default:alpha   claude --dangerously-skip-permissions --model claude-opus-5-5 "
                       f"--effort high --resume {sid}", out)
         rc, out = self.tg("revive", "--dry-run", "--all", "--start-file")
-        self.assertIn(f"cd -- {self.work} 2>/dev/null\nclaude --dangerously-skip-permissions", out)
+        at_cd = out.find(f"cd -- {self.work} 2>/dev/null\n")
+        at_claude = out.find("\nclaude --dangerously-skip-permissions", at_cd)
+        self.assertTrue(0 <= at_cd < at_claude, out)    # the folder, then Claude Code on its own line (T198's pane check between)
         time.sleep(3)
         self.assertEqual(len(self.launches()), n)
         self.assertFalse(os.path.exists(self.state("launch")))       # not even a start file is written
@@ -8490,7 +8498,7 @@ end(0)
         import io
         from unittest import mock
         tg = self.load_tool(script)
-        patch = mock.patch.dict(os.environ, PATH=self.path)
+        patch = mock.patch.dict(os.environ, PATH=self.path, **MAC_START)
         patch.start()
         self.addCleanup(patch.stop)
         tg.MAC, tg.ARGS, tg.DRY = True, [], False
@@ -9154,7 +9162,7 @@ end(0)
         import io
         from unittest import mock
         tg = self.load_tool()
-        patch = mock.patch.dict(os.environ, PATH=self.path)     # the tool's children find this test's launchctl
+        patch = mock.patch.dict(os.environ, PATH=self.path, **MAC_START)     # the tool's children find this test's launchctl
         patch.start()
         self.addCleanup(patch.stop)
         tg.MAC, tg.ARGS, tg.DRY = True, [], False
@@ -10308,7 +10316,7 @@ end(0)
         from unittest import mock
         cache, script, key, ver = self.plugin_copy()
         tg = self.load_tool(script)
-        patch = mock.patch.dict(os.environ, PATH=self.path)     # the tool's children find this test's launchctl
+        patch = mock.patch.dict(os.environ, PATH=self.path, **MAC_START)     # the tool's children find this test's launchctl
         patch.start()
         self.addCleanup(patch.stop)
         tg.MAC, tg.ARGS, tg.DRY = True, [], False
@@ -10488,7 +10496,7 @@ end(0)
         import io
         from unittest import mock
         tg = self.load_tool()
-        for p in (mock.patch.dict(os.environ, PATH=self.path),):    # the tool's children find this test's stand-ins
+        for p in (mock.patch.dict(os.environ, PATH=self.path, **MAC_START),):    # the tool's children find this test's stand-ins
             p.start()
             self.addCleanup(p.stop)
         tg.MAC, tg.ARGS, tg.DRY = True, [], False
