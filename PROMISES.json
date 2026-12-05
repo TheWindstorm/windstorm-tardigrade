@@ -3078,6 +3078,20 @@
    "issue": 203,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T207",
+   "seen": "2026-12-05, seen on a fresh Linux VM of ours (Ubuntu 24.04.5, systemd 255, tmux 3.4, Python 3.12; lingering on; 0.1.11's push head, set up, three sessions): a restart with ~/.local/bin/claude moved away. For 25 minutes (16:39 to 17:04 UTC) the boot run started each session 21 times and every start ended with exit code 127 (`claude` not found on the PATH the shell's start files leave); the log said only \"not running yet (attempt N); will retry\". Census at 16:48 and at 17:00 said \"A RESTORE IS RUNNING: 0 of 3 sessions back, since 16:39 (20 min). The others are on their way: do not start them by hand.\" and \"Comes back after a reboot: yes, by itself\". Only after the last attempt did the log and census name exit 127 and a next step. The line tells the person not to do the one thing that would help, while nothing is on its way. The same line and condition stand in the released 0.1.10.4. A FALSE, kind FALSE; ruled 2026-12-05, due in the next version.",
+   "promise": "While a restore runs, a session whose starts have ended in a failure the tool can read (such as `claude` ending with exit code 127, not found) is never counted among those on their way, and census never says \"do not start them by hand\" for it: it names that session, what failed (the exit code and what it means, in the words the GAVE UP line uses), the one next step, and how many attempts are left before the restore gives up. The log's line for each such attempt names the same failure, not only \"not running yet\". Where every session still down has failed so, the restore is not called running by itself. Tests, in the test world: a restore whose stand-in claude is missing; census during the retries names exit 127 and the next step and holds no \"on their way\"; with one session still starting normally beside it, that one alone stays \"on their way\". Each fails on the code before this row.",
+   "codon": "G3.48",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 204,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
