@@ -6697,6 +6697,128 @@ class Revive(Base):
             self.assertNotIn("last seen", x)
 
 
+    FLOOR_RUNNER = ("import runpy, sys\n"
+                    "script = sys.argv[1]\n"
+                    "sys.version_info = (3, 8, 20, 'final', 0)\n"
+                    "sys.argv = [script] + sys.argv[2:]\n"
+                    "runpy.run_path(script, run_name='__main__')\n")
+
+    def closed_reader(self, args, closed="out", runner=None, **over):
+        """the command as a person runs it, into a reader that has already stopped: the read end of the pipe is
+        closed before the run starts, so every write to that stream fails (EPIPE) from its first line. closed is
+        "out" (stdout; stderr read), "err" (stderr; stdout read) or "both". Returns the exit code and what came on
+        the stream that was read."""
+        env = dict(self.env, **{k: str(v) for k, v in over.items()})
+        r, w = os.pipe()
+        os.close(r)
+        cmd = [sys.executable, "-I", SCRIPT, *args] if runner is None else \
+            [sys.executable, "-I", "-c", runner, SCRIPT, *args]
+        kw = {"out": dict(stdout=w, stderr=subprocess.PIPE), "err": dict(stdout=subprocess.PIPE, stderr=w),
+              "both": dict(stdout=w, stderr=w)}[closed]
+        try:
+            p = subprocess.run(cmd, env=env, timeout=240, cwd=self.work, **kw)
+        finally:
+            os.close(w)
+        seen = p.stderr if closed == "out" else p.stdout if closed == "err" else b""
+        return p.returncode, (seen or b"").decode("utf-8", "replace")
+
+    def drop_setting(self, key):
+        p = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        cur = jload(p)
+        cur.pop(key, None)
+        jdump(cur, p)
+
+    def test_G2_83_a_line_into_a_reader_that_stopped_ends_with_its_own_code_and_a_revive_cut_off_goes_on_to_its_end(self):
+        """T208 (family rule 55): Seen 2026-12-05 on 0.1.11's head and on the released 0.1.10.4, in a scratch home,
+        each command piped into `head -c 0` (Python 3.9 and 3.12): census, census --json, an unknown command,
+        --version, help and `revive --only Nobody --dry-run` all ended with exit 120 ("Exception ignored ...
+        BrokenPipeError"), the last with a traceback; the floor line (Python 3.8, stderr into the stopped reader)
+        ended 120 where it promises 2. Read in the code: nothing catches a failed write, log() prints before it writes
+        the log file, and revive calls log() between its starts, so a revive whose reader stops ends part way.
+        Here: 1. a revive at boot whose reader stops after its first line still starts both sessions, counts them,
+        exits 0 and has every line in the log; 2. each kind of line (success, stop, need-you, --version, help, the
+        floor) into a reader that stopped ends with the code the same command gives unpiped, at most one line on
+        stderr, no traceback."""
+        # 1. the revive cut off after its first line
+        self.start_lane("alpha", "Alpha Lane")
+        self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        n = len(self.launches())
+        env = dict(self.env, TARDIGRADE_FAKE_UPTIME_S="100")
+        r, w = os.pipe()
+        p = subprocess.Popen([sys.executable, "-I", SCRIPT, "revive", "--boot"], stdout=w, stderr=subprocess.PIPE,
+                             env=env, cwd=self.work)
+        os.close(w)
+        first = b""
+        while not first.endswith(b"\n"):
+            b = os.read(r, 1)
+            if not b:
+                break
+            first += b
+        os.close(r)                     # the reader stops: every later line of the revive goes to a closed pipe
+        try:
+            err = p.communicate(timeout=600)[1].decode("utf-8", "replace")
+        finally:
+            if p.poll() is None:
+                self.kill(p.pid)
+        self.assertTrue(first, "the revive printed a first line")
+        time.sleep(3)                   # a start the revive made is written by its stand-in within a second
+        started = len(self.launches()) - n
+        logtext = fread(self.state("tardigrade.log")) if os.path.exists(self.state("tardigrade.log")) else ""
+        run = logtext[logtext.rindex("=== revive"):] if "=== revive" in logtext else logtext
+        what = f"exit {p.returncode}, {started} session(s) started; the run's log lines:\n{run[-1500:]}\nstderr:\n{err[-800:]}"
+        for want in ("start Alpha Lane", "start Beta Lane", "revive: 2 started", "count: started=2"):
+            self.assertIn(want, run, what)
+        self.assertEqual(started, 2, what)
+        rep = jload(self.state("last-revive.json"))
+        self.assertEqual(sorted(rep["started"]), ["Alpha Lane", "Beta Lane"], rep)
+        self.assertTrue(rep.get("whole_run"), rep)
+        self.assertNotIn("Traceback", err)
+        self.assertLessEqual(len(err.splitlines()), 1, err)
+        self.assertEqual(p.returncode, 0, err)
+        # 2. each kind of line into a reader that stopped: the code the same command gives unpiped
+        self.cfg({"claude_command": 7313})          # a need-you line: the settings stop, with its one next step
+        need_rc, need_out = self.tg("census")
+        self.assertIn("Nothing will be brought back until", need_out)
+        self.drop_setting("claude_command")
+        cases = [("census",), ("census", "--json"), ("nosuchcommand",), ("--version",), ("help",),
+                 ("revive", "--only", "Nobody", "--dry-run")]
+        for args in cases:
+            want = self.tg(*args)[0]
+            for closed in ("out", "both"):
+                rc, err = self.closed_reader(args, closed)
+                self.assertEqual(rc, want, (args, closed, err[-600:]))
+                self.assertNotIn("Traceback", err, (args, closed))
+                self.assertLessEqual(len(err.splitlines()), 1, (args, closed, err))
+        self.cfg({"claude_command": 7313})
+        rc, err = self.closed_reader(("census",), "out")
+        self.assertEqual((rc, "Traceback" in err, len(err.splitlines()) <= 1), (need_rc, False, True), err)
+        self.drop_setting("claude_command")
+        # the floor: its line goes to stderr; with stderr the reader that stopped, it still ends with its 2
+        for closed in ("err", "both"):
+            rc, out = self.closed_reader(("census",), closed, runner=self.FLOOR_RUNNER)
+            self.assertEqual(rc, 2, (closed, out))
+            self.assertNotIn("Traceback", out)
+        # (family rule 55 (a), 2:17 PM ET) only a stopped reader is caught: a stream that fails with ENOSPC (stdout
+        # sent to a file on a full disk) is not swallowed; the run does not end 0 in silence
+        full = ("import errno, sys, runpy\n"
+                "class Full:\n"
+                "    encoding = 'utf-8'\n"
+                "    def write(self, s):\n"
+                "        raise OSError(errno.ENOSPC, 'No space left on device')\n"
+                "    def flush(self):\n"
+                "        raise OSError(errno.ENOSPC, 'No space left on device')\n"
+                "script = sys.argv[1]\n"
+                "sys.argv = [script] + sys.argv[2:]\n"
+                "sys.stdout = Full()\n"
+                "runpy.run_path(script, run_name='__main__')\n")
+        r = subprocess.run([sys.executable, "-I", "-c", full, SCRIPT, "census"], env=self.env, cwd=self.work,
+                           capture_output=True, text=True, timeout=240)
+        self.assertNotEqual(r.returncode, 0, r.stderr[-600:])
+        self.assertIn("No space left on device", r.stderr)
+
+
 class Census(Base):
     def test_G3_45_the_line_for_runs_that_are_no_session_says_what_was_read(self):
         """T165: a print-mode run that a script started was counted as "started by other sessions" """
@@ -12596,6 +12718,35 @@ class WindowsFirstAct(unittest.TestCase):
                     self.assertRegex(r.stdout, r"^\d+(\.\d+)+\n$")
             else:
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (1, self.WORDS + "\n", ""), form)
+            self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
+
+    def test_G2_83_on_windows_a_line_into_a_stream_that_fails_with_errno_22_ends_with_its_own_code(self):
+        """T208 (family rule 55, (d)): on Windows a write to a reader that has stopped fails with OSError [Errno 22]
+        (EINVAL), not BrokenPipeError. Read 2026-12-05 in the code of 0.1.10.4 and 0.1.11's head: the Windows
+        first-act branch prints its words, --version and help with no catch, and Python's own flush of stdout at
+        exit raises again, so the run ends with exit 120 for its 1 (or 0).
+        How it runs here: RUNNER as in G5_51, with sys.stdout first replaced by a stream whose write and flush raise
+        OSError(22, "Invalid argument"), as Windows' does when its reader is gone. A stand-in, not Windows."""
+        bad = ("import errno, sys\n"
+               "class Gone:\n"
+               "    encoding = 'utf-8'\n"
+               "    def write(self, s):\n"
+               "        raise OSError(errno.EINVAL, 'Invalid argument')\n"
+               "    def flush(self):\n"
+               "        raise OSError(errno.EINVAL, 'Invalid argument')\n"
+               "sys.stdout = Gone()\n")
+        runner = bad + self.RUNNER % (self.POSIX_ONLY,)
+        for form, want in (([], 1), (["census"], 1), (["setup"], 1), (["--version"], 0), (["help"], 0)):
+            home = tempfile.mkdtemp(dir=self.tmp)
+            with open(os.path.join(home, "tardigrade-test-home"), "w") as f:
+                f.write(MARK_TEXT + "\n")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_")}
+            env.update(HOME=home, USERPROFILE=home, TARDIGRADE_TESTING="1")
+            r = subprocess.run([sys.executable, "-I", "-B", "-c", runner, SCRIPT] + form, cwd=home, env=env,
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, want, (form, r.stderr[-600:]))
+            self.assertNotIn("Traceback", r.stderr, form)
+            self.assertLessEqual(len(r.stderr.splitlines()), 1, (form, r.stderr))
             self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
 
     def test_G5_54_on_windows_the_streams_are_utf8_from_the_first_act_and_a_line_outside_the_code_page_comes_through_whole(self):
