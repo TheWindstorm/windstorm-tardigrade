@@ -12741,7 +12741,9 @@ class WindowsFirstAct(unittest.TestCase):
         first-act branch prints its words, --version and help with no catch, and Python's own flush of stdout at
         exit raises again, so the run ends with exit 120 for its 1 (or 0).
         How it runs here: RUNNER as in G5_51, with sys.stdout first replaced by a stream whose write and flush raise
-        OSError(22, "Invalid argument"), as Windows' does when its reader is gone. A stand-in, not Windows."""
+        OSError(22, "Invalid argument"), as Windows' does when its reader is gone. A stand-in, not Windows. Family rule
+        55 (g): each form also with stdout closed before the run, and with stdout and stderr closed; a first cure
+        ended those 120, with a traceback (found 2026-12-05 before any push)."""
         bad = ("import errno, sys\n"
                "class Gone:\n"
                "    encoding = 'utf-8'\n"
@@ -12763,6 +12765,16 @@ class WindowsFirstAct(unittest.TestCase):
             self.assertNotIn("Traceback", r.stderr, form)
             self.assertLessEqual(len(r.stderr.splitlines()), 1, (form, r.stderr))
             self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
+            # family rule 55 (g): a stream closed before the run (stdout, then stdout and stderr: None in Python, as
+            # on Windows where the handle is closed) is a reader already gone; the same code, and nothing made. The
+            # Windows leg here is this stand-in on Linux, where a closed descriptor can be made with /bin/sh.
+            plain = [sys.executable, "-I", "-B", "-c", self.RUNNER % (self.POSIX_ONLY,), SCRIPT] + form
+            for shut in (">&-", ">&- 2>&-"):
+                r = subprocess.run(["/bin/sh", "-c", 'exec "$@" ' + shut, "sh"] + plain, cwd=home, env=env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=60)
+                self.assertEqual(r.returncode, want, (form, shut, r.stderr[-600:]))
+                self.assertNotIn("Traceback", r.stderr, (form, shut))
+                self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], (form, shut))
 
     def test_G5_54_on_windows_the_streams_are_utf8_from_the_first_act_and_a_line_outside_the_code_page_comes_through_whole(self):
         """T191 (family rule 52 (i)): Windows' Python writes stdout and stderr to a pipe in the code page (cp1252),
