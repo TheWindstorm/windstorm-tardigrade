@@ -6795,6 +6795,11 @@ class Revive(Base):
         rc, err = self.closed_reader(("census",), "out")
         self.assertEqual((rc, "Traceback" in err, len(err.splitlines()) <= 1), (need_rc, False, True), err)
         self.drop_setting("claude_command")
+        # setup, whose catch for a refused write would have said "the system refused the write of one of its files"
+        # (exit 1) for a reader that stopped: it ends with the code it gives unpiped
+        want = self.tg("setup")[0]
+        rc, err = self.closed_reader(("setup",), "out")
+        self.assertEqual((rc, "Traceback" in err), (want, False), err[-600:])
         # the floor: its line goes to stderr; with stderr the reader that stopped, it still ends with its 2
         for closed in ("err", "both"):
             rc, out = self.closed_reader(("census",), closed, runner=self.FLOOR_RUNNER)

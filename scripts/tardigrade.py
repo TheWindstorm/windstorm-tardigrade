@@ -60,12 +60,73 @@ def too_old(found, floor=FLOOR, windows=None):
 
 
 if too_old(sys.version_info):
-    sys.stderr.write(too_old(sys.version_info) + "\n")
+    try:
+        sys.stderr.write(too_old(sys.version_info) + "\n")
+        sys.stderr.flush()
+    except OSError as e:    # G2.83 (T208): a reader that stopped (EPIPE; EINVAL on Windows) still gets the exit 2
+        if not isinstance(e, BrokenPipeError) and e.errno not in (32, 22):
+            raise
+        import os
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stderr.fileno())
+        except (AttributeError, OSError, ValueError):
+            sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="backslashreplace")
     sys.exit(2)
 
 VERSION = "0.1.10.4"
 WINDOWS_WORDS = ("Windows is not supported yet. Windstorm Tardigrade stopped before doing anything: nothing was made or "
                  "changed. Under WSL, use it inside the Linux system.")
+
+def stopped_reader(e):
+    """G2.83 (T208, family rule 55): a write failed because the program reading it stopped reading: BrokenPipeError,
+    or errno EPIPE, or EINVAL (what Windows gives for the same write). Nothing else is: a full disk is not."""
+    import errno
+    return isinstance(e, BrokenPipeError) or getattr(e, "errno", None) in (errno.EPIPE, errno.EINVAL)
+
+
+class ReaderGuard:
+    """G2.83 (T208): stdout or stderr, with one change. A write or flush that fails because its reader stopped points
+    the stream's file at the null device (so what Python still holds for it, and its own flush at exit, go there
+    too), and the run goes on to its end and its own exit code: nothing is left part way. Any other failed write
+    is raised as before."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def _gone(self):
+        import os
+        try:
+            fd = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(fd, self._stream.fileno())
+            os.close(fd)
+        except (AttributeError, OSError, ValueError):
+            self._stream = open(os.devnull, "w", encoding="utf-8", errors="backslashreplace")
+
+    def write(self, text):
+        try:
+            return self._stream.write(text)
+        except OSError as e:
+            if not stopped_reader(e):
+                raise
+            self._gone()
+            return len(text)
+
+    def flush(self):
+        try:
+            self._stream.flush()
+        except OSError as e:
+            if not stopped_reader(e):
+                raise
+            self._gone()
+            try:
+                self._stream.flush()
+            except OSError as e2:
+                if not stopped_reader(e2):
+                    raise
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
 
 # G5.51 (T185): on Windows every command stops here, at its first act: before any module Windows lacks is imported,
 # and before any folder, lock, log line, record or setting is made. --version and help are answered here too.
@@ -79,6 +140,7 @@ if __name__ == "__main__" and sys.platform.startswith("win"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
         except (AttributeError, ValueError):
             pass
+    sys.stdout, sys.stderr = ReaderGuard(sys.stdout), ReaderGuard(sys.stderr)      # G2.83 (T208)
     if sys.argv[1:2] == ["--version"]:
         print(VERSION)
         sys.exit(0)
@@ -283,9 +345,10 @@ def log(msg, bare=False):
     """bare: a command the person is to type, printed alone on its line so its ends are the line's ends (T110); the
     log file keeps its time in front, as on every line there"""
     line = f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {msg}"
-    print(msg if bare else line, flush=True)
     if READS[0]:        # G3.30 (T81): a run that only reads says its lines on the screen and writes no log
+        print(msg if bare else line, flush=True)
         return
+    refused = None
     try:
         planted_refusal("log", LOG)
         os.makedirs(STATE, exist_ok=True)
@@ -300,8 +363,12 @@ def log(msg, bare=False):
         # boot run has no screen: they go where the service manager keeps its output), and the first refusal says so once
         if not LOG_REFUSED:
             LOG_REFUSED.append(e)
-            print(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} the log could not be written "
-                  f"({e.strerror or e}): {LOG}; this run's lines are printed and not kept in the log", flush=True)
+            refused = e
+    # G2.83 (T208): the log first, the screen after, so a reader that stopped never costs the log a line
+    print(msg if bare else line, flush=True)
+    if refused is not None:
+        print(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} the log could not be written "
+              f"({refused.strerror or refused}): {LOG}; this run's lines are printed and not kept in the log", flush=True)
 
 
 LOG_REFUSED = []
@@ -8416,6 +8483,8 @@ if __name__ == "__main__":
             _stream.reconfigure(errors="backslashreplace")
         except (AttributeError, ValueError, OSError):
             pass
+    # G2.83 (T208, family rule 55): a line into a reader that has stopped ends with its own code, and the run goes on
+    sys.stdout, sys.stderr = ReaderGuard(sys.stdout), ReaderGuard(sys.stderr)
     cmd = (sys.argv[1:] or ["census"])[0]
     if cmd in ("-h", "--help", "help"):
         print(__doc__)
