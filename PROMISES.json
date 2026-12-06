@@ -3092,6 +3092,20 @@
    "issue": 204,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T210",
+   "seen": "2026-12-06, read from the published installers and release notes of Herdr, the terminal harness Tardigrade's Herdr road talks to; then run once on a stock Linux VM (below). The install line on Herdr's own site now installs a new line of it, herdr-app 0.1.20 with herdr-core 0.1.23 (builds for Linux, macOS and Windows), which has no `herdr` command, the one that road calls (built for herdr 0.9.5, still installed by its older install script). herdr-core 0.1.23's release notes say a kept terminal whose program tells the terminal how to resume it starts that program again in its folder after a reboot, a crash or a core stop. A machine of ours runs herdr-core 0.1.22 beside herdr 0.9.5, under user units that are not enabled. Two worlds: (1) with tmux (Linux, macOS): read once on one Linux machine with tmux: the harness held only attach clients, and Claude Code ran under the tmux server; across one restart of a stock Linux VM (2026-12-06; herdr-core 0.1.23, Claude Code 2.1.337, Tardigrade set up): the harness did not start by itself (it starts on the first command given to it); its attach client had ended with the tmux server at shutdown and was not brought back; Tardigrade brought the session back, one Claude Code. Not seen: the harness started before Tardigrade's boot run. (2) Windows, with no tmux: a Herdr pane's program is Claude Code itself, so the harness bringing it back and Tardigrade starting it would be two copies of one session. On that VM a Claude Code that was a kept terminal's own program came back, when the harness next started, as a plain shell in its folder: seen with Claude Code 2.1.337, which gives hc no resume command (OSC 7577), and Tardigrade brought that session back in tmux: one copy. Not seen: a Claude Code that gives the harness a resume command, and Windows. A what-if from reading, on a road a person reaches by Herdr's own install line; ruled 2026-12-06, due in the Windows version.",
+   "promise": "Before Tardigrade says anything of the new Herdr line (herdr-core) on any system, that line is read on a test machine for each world, restarted: with tmux, whether it starts by itself and what it brings back; on Windows, with Claude Code as a pane's own program, what it brings back (which conversation, which permission mode). Until then Tardigrade builds no road for it and says of it only that it was not read. On every system a session that something other than Tardigrade brought back after a restart is running, and Tardigrade never starts a second copy of it: revive leaves it alone and says it is already running, and census counts it once. At each new Claude Code version its code is read for the resume command the harness reads (OSC 7577); the day it appears, the Windows-shaped world (Claude Code as a kept terminal's own program, across a restart) is run again before any release, since a second copy started by another program is one Tardigrade cannot stop. Tests, in the test world: after a restart a stand-in harness starts one recorded session outside tmux before the boot run (the Windows world); revive starts it no second time and census counts it once; and with tmux, a stand-in harness's attach client that comes before the boot run leaves no pane dead that revive calls up. Each fails on the code before this row where that code would start a second copy or count a dead pane as up.",
+   "codon": "G4.15",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 215,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
