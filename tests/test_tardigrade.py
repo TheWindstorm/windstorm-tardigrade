@@ -1112,13 +1112,15 @@ sys.stdout.buffer.write(out[0] + b"\\n")
         except OSError:
             return 0
 
-    def until(self, cond, what):
-        end = time.time() + WAIT
+    def until(self, cond, what, wait=None):
+        """wait: the test's patience, never a promise; a wait that ran out names the machine's load with it"""
+        wait = WAIT if wait is None else wait
+        end = time.time() + wait
         while time.time() < end:
             if cond():
                 return
             time.sleep(0.1)
-        self.fail(f"waited {WAIT:g} s for: {what}")
+        self.fail(f"waited {wait:g} s for: {what}; load average {os.getloadavg()}")
 
     def by_hand(self, sid, session):
         """a person starts this session by hand, in a tmux session of their own; returns when it runs"""
@@ -2507,8 +2509,10 @@ class Revive(Base):
                                  cfg={"claude_command": cmd})
         self.assertIn(self.QUESTION % (TMUX, self.sock), out)
         self.assertNotIn("ended by itself", out)
-        # T198: the old shell reads the start file and is not its pane's process any more: it starts nothing
-        self.until(lambda: "ended not-pane" in fread(self.state(os.path.join("launch", sid + ".mark"))), "the old shell's end")
+        # T198: the old shell reads the start file and is not its pane's process any more: it starts nothing. The
+        # wait is patience only: under load it ran past 40 s once (12-06, Python 3.13); no row names a time for it
+        self.until(lambda: "ended not-pane" in fread(self.state(os.path.join("launch", sid + ".mark"))), "the old shell's end",
+                   wait=max(WAIT, 120))
         self.assertEqual(self.start_said(sid), "", "the new pane's shell has not read its start file")
 
     def test_G5_19_a_shell_of_an_earlier_start_that_writes_after_the_new_one_cannot_take_its_words_away(self):
@@ -2524,8 +2528,15 @@ class Revive(Base):
         os.chmod(cmd, 0o755)
         rc = (f'trap "" HUP\nif [ ! -e {shlex.quote(first)} ]; then : > {shlex.quote(first)}; '
               'read -p "Pick a profile: " x; sleep 3; fi\n')
-        why, out = self.not_back("an old shell writes after the new one", rc=rc, cfg={"claude_command": cmd})
-        self.assertIn(f"its start file was read and `{cmd}` has not started Claude Code yet.", why)
+        # The revive says what it saw at its last look, when it gives up. With the test's 6 s to give up (retry_min
+        # 0.1) and 2 s from a start to its look, a loaded machine had not finished the new pane's start files by then,
+        # and the revive said so (12-06, twice): a true line about a slow machine, not this case. T88 and T198 name no
+        # time; a person's revive gives up after 25 min. Here the look waits as a person's does after a start (8 s)
+        # and the give-up after 30 s: patience only, and its line names the load when it runs out.
+        why, out = self.not_back("an old shell writes after the new one", rc=rc,
+                                 cfg={"claude_command": cmd, "settle_s": 8, "retry_min": 0.5})
+        self.assertIn(f"its start file was read and `{cmd}` has not started Claude Code yet.", why,
+                      f"the revive said: {why!r}; load average {os.getloadavg()}")
         self.assertNotIn("ended by itself", out)
         self.until(lambda: "ended not-pane" in fread(self.state(os.path.join("launch", sid + ".mark"))),
                    "the old shell to have written its end, after the new pane's line (T198: it starts nothing)")
