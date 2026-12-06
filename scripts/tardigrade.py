@@ -5079,6 +5079,7 @@ def _revive(boot):
         nm = display(r)
         if nm in report["failed"]:          # given up, then back after all: it counts as back, once
             report["failed"].remove(nm)
+            report["failed_ids"] = [x for x in report.get("failed_ids", []) if x.get("session_id") != sid]
             log(f"  {nm}: up (came up after it was given up)")
         else:
             log(f"  {nm}: up (came up late)")
@@ -5236,6 +5237,8 @@ def _revive(boot):
                     + (f"{' ' if said else '. '}Not started at the last pass: {cannot_tell}" if cannot_tell else "")
                     + (NOT_ASKED_NEXT if sid in NOT_ASKED_NOW else ""))
                 report["failed"].append(display(r))
+                # G2.84 (T209): its id, so that `report` can read later whether it came up after this run ended
+                report.setdefault("failed_ids", []).append({"name": display(r), "session_id": sid})
                 if why:
                     report.setdefault("failed_why", {})[display(r)] = why
             if pending:
@@ -6104,13 +6107,36 @@ def report_cmd():
     if tabs.get("herdr_not_running"):
         print(f"  tabs                  Herdr was not running: {tabs['herdr_not_running']} tab(s) not attached")
     d = census_data()
-    if d.get("cannot_tell"):
+    unread = d.get("cannot_tell")
+    if unread:
         print("\n" + cannot_tell_text(d["cannot_tell"]))
         d = {"same_name": {}, "by_hand": []}
+    # G2.84 (T209, rule 37): a session this run gave up can come up after the run has ended. Read live, three answers:
+    # it runs now (said so, not a need); it does not (failed to start, as before); the read failed (kept as a need,
+    # with that). A report an older version wrote keeps no ids: its names are said as they were.
+    live_now = {r["session_id"] for k in ("hidden", "with_window") for r in (d.get("sessions") or {}).get(k, [])}
+    ids = {}
+    for x in rep.get("failed_ids") or []:
+        if isinstance(x, dict) and x.get("session_id"):
+            ids.setdefault(x.get("name"), []).append(x["session_id"])
+    failed, up_now = [], []
+    for nm in rep.get("failed") or []:
+        if not ids.get(nm):
+            failed.append(nm)
+        elif unread:
+            failed.append(f"{nm} (whether it runs now could not be read)")
+        elif all(s in live_now for s in ids[nm]):
+            up_now.append(nm)
+        else:
+            failed.append(nm)
+    if up_now:
+        print("\nCame up after this restore had given it up, and runs now:")
+        for nm in up_now:
+            print(f"    {nm}")
     need = [(("count not taken: cannot tell which sessions are up" if rep.get("counted_at") else
               "nothing was started: it could not tell which sessions already run"),
              [rep["cannot_tell"]] if rep.get("cannot_tell") else []),
-            ("failed to start", rep.get("failed")), ("came back on another login (needs you)", rep.get("needs_you")),
+            ("failed to start", failed), ("came back on another login (needs you)", rep.get("needs_you")),
             ("not loaded (a question on its screen?)", rep.get("not_loaded")),
             ("loaded, note not typed", rep.get("note_not_typed")),
             ("note waiting in Claude Code's queue for the limit to reset", rep.get("note_queued")),

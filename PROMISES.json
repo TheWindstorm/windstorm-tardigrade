@@ -2582,7 +2582,7 @@
    "ship_in": "0.1.11",
    "test": "test_G2_80_no_wake_up_note_while_a_choice_list_is_open_numbered_or_not_the_box_below_or_not",
    "proven": "",
-   "issue": null,
+   "issue": 206,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2596,7 +2596,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing",
    "proven": "",
-   "issue": null,
+   "issue": 207,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2610,7 +2610,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_52_the_readme_the_plugin_and_the_skill_promise_the_name_you_gave_it_not_the_same_name",
    "proven": "",
-   "issue": null,
+   "issue": 208,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2624,7 +2624,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_53_every_text_file_keeps_lf_line_ends_by_gitattributes_and_holds_no_carriage_return",
    "proven": "",
-   "issue": null,
+   "issue": 209,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2638,7 +2638,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_54_on_windows_the_streams_are_utf8_from_the_first_act_and_a_line_outside_the_code_page_comes_through_whole",
    "proven": "",
-   "issue": null,
+   "issue": 210,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2652,7 +2652,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_55_on_windows_every_command_handed_out_names_python_not_the_stores_python3",
    "proven": "",
-   "issue": null,
+   "issue": 211,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2666,7 +2666,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_56_no_shipped_text_says_a_file_is_readable_by_the_person_alone",
    "proven": "",
-   "issue": null,
+   "issue": 212,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2680,7 +2680,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_57_the_readme_says_how_to_report_a_problem_and_what_to_leave_out",
    "proven": "",
-   "issue": null,
+   "issue": 213,
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2821,6 +2821,20 @@
    "test": "test_G2_83_a_line_into_a_reader_that_stopped_ends_with_its_own_code_and_a_revive_cut_off_goes_on_to_its_end",
    "proven": "",
    "issue": 205,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T209",
+   "seen": "2026-12-05, before any push, in a stand-in trial in the suite's test world (Python 3.14.5), read from a whole run's failure on a loaded machine (CPU pressure avg60 27-30), where a test's late start came up before its first look. One recorded session whose start was held until the revive had ended; retry_min 0.03. revive: \"Alpha Lane: GAVE UP after 1 attempt(s) ...\", \"revive: 0 started, 0 already running, 1 failed, 0 need you\", exit 10. 8 s later the census said \"Running: 1 ... hidden (no window open): 1\" with Alpha Lane idle in its tmux session, and `tardigrade report` said \"Still needs a person:\\n  failed to start:\\n    Alpha Lane\": false while it ran. After a give-up the run keeps looking only while another session is still watched; with none it ends at once, so a start that comes up after that is never seen by that run. The census's \"Last revive: ... 1 failed\" is a dated summary of that run and stays true as history.",
+   "promise": "`tardigrade report` never says \"failed to start\" of a session that runs. A session the last restore gave up is read live when the report is asked for, three answers: it runs now -> said under \"Came up after this restore had given it up, and runs now\", and not under \"Still needs a person\"; it does not run -> \"failed to start\", as before; the live read failed -> kept under \"failed to start\" with \"(whether it runs now could not be read)\", never dropped. The restore keeps each given-up session's id in last-revive.json for this; a report an older version wrote keeps no ids, and its names are said as they were.",
+   "codon": "G2.84",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.11",
+   "ship_in": "0.1.11",
+   "test": "test_G2_84_report_never_says_failed_to_start_of_a_session_that_came_up_after_it_was_given_up",
+   "proven": "",
+   "issue": 214,
    "moved_why": "",
    "moved_by_person": ""
   }

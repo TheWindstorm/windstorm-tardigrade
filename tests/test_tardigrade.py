@@ -5058,6 +5058,50 @@ class Revive(Base):
         rep = jload(self.state("last-revive.json"))
         self.assertEqual((sorted(rep["started"]), rep["failed"]), (["Alpha Lane", "Beta Lane"], []), out)
 
+    def test_G2_84_report_never_says_failed_to_start_of_a_session_that_came_up_after_it_was_given_up(self):
+        """T209 (family rule 37, FALSE). Seen 2026-12-05 in a stand-in trial, read from a whole run's failure on a
+        loaded machine: a session given up whose start came up after the run had ended (no other session was still
+        watched, so the run ended at once) stayed under "Still needs a person: failed to start" in `report` while it
+        ran. Three answers, read live: running now -> said so, and not a need; not running -> failed to start, as
+        before; the live read failed -> kept as a need, with that it could not be read whether it runs now."""
+        sid_a = self.recorded_then_rebooted()
+        # its start is held until the log has the run's own last line, never by a clock (at most 60 s): given up,
+        # it comes up after the run has ended
+        self.script("lateclaude", '#!/bin/bash\ncase " $* " in *" %s "*) for i in $(seq 600); do grep -qF -- '
+                    '"revive: exit code 10:" %s 2>/dev/null && break; sleep 0.1; done;; esac\nexec claude "$@"\n'
+                    % (sid_a, shlex.quote(self.state("tardigrade.log"))))
+        self.cfg({"settle_s": 1, "retry_min": 0.03, "retry_gap_s": 60, "claude_command": "lateclaude",
+                  "watch_min": 0.25})
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 10, out)
+        self.assertIn("Alpha Lane: GAVE UP after 1 attempt(s)", out)
+        self.assertNotIn("came up after it was given up", out)          # the run had ended before it came up
+
+        def hidden():
+            return [r["name"] for r in json.loads(self.tg("census", "--json")[1])["sessions"]["hidden"]]
+        self.until(lambda: hidden() == ["Alpha Lane"], "Alpha Lane runs, after the run that gave it up ended")
+        # (a) it runs now: said so, and nothing needs a person
+        rc, out = self.tg("report")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("failed to start", out)
+        self.assertIn("\nCame up after this restore had given it up, and runs now:\n    Alpha Lane\n", out)
+        self.assertTrue(out.endswith("\nStill needs a person: nothing.\n"), out)
+        # (b) the live read fails: kept as a need, never dropped, with why its state now is not known
+        self.ps_breaks()
+        self.ps_fail()
+        rc, out = self.tg("report")
+        self.ps_fail(False)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("\n  failed to start:\n    Alpha Lane (whether it runs now could not be read)\n", out)
+        self.assertNotIn("runs now:", out)
+        # (c) it is not running: failed to start, as before
+        self.tmux(self.sock, "kill-session", "-t", "=alpha")
+        self.until(lambda: hidden() == [], "Alpha Lane has ended")
+        rc, out = self.tg("report")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("\n  failed to start:\n    Alpha Lane\n", out)
+        self.assertNotIn("runs now", out)
+
     def test_G2_14_the_permission_mode_comes_back_word_for_word_never_looser(self):
         a = self.start_lane("alpha", "Alpha Lane", flags="--permission-mode acceptEdits")
         b = self.start_lane("beta", "Beta Lane", flags="--permission-mode bypassPermissions")
