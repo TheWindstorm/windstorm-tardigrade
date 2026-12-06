@@ -3878,9 +3878,22 @@ class Revive(Base):
             what = "cannot be opened" if damaged is None else damaged[:20]
             rc, out = self.tg("revive", **new)
             self.assertFalse(os.path.exists(self.state("revived-boot-b")), (what, out))
-            self.assertEqual(out.strip().splitlines()[-1].split(" ", 1)[1], said, (what, out))
+            lines = [x.split(" ", 1)[1] for x in out.strip().splitlines()          # each line: its time, then its words
+                     if " " in x and x.split(" ", 1)[1].startswith("revive: ")]
+            unread = bool(lines) and lines[-1].startswith(f"revive: the record {table} could not be read (")
+            if unread:
+                # G1.23 (T142) stops the run before it starts anything, and its one line says the same of the standstill
+                self.assertIn(", so no session was started and nothing was written, and this run is not counted as this "
+                              "boot's revive: the record job stays skipped and that file is left as it is. ", lines[-1])
+                self.assertNotIn(said, out)
+            else:
+                self.assertEqual(out.strip().splitlines()[-1].split(" ", 1)[1], said, (what, out))
             rc, out = self.tg("record", **new)
-            self.assertIn("record: skipped (this boot's revive has not run", out)
+            if unread:          # G1.23 (T142): record says the file could not be read, and writes nothing
+                self.assertIn(f"record: the record {table} could not be read (", out)
+                self.assertIn("so nothing was written", out)
+            else:
+                self.assertIn("record: skipped (this boot's revive has not run", out)
             if damaged is None:
                 self.assertEqual(os.stat(table).st_mode & 0o777, 0, out)
                 os.chmod(table, mode)
@@ -6975,7 +6988,7 @@ class Revive(Base):
         self.assertIn("record: skipped (the machine just started and this boot's revive has not finished)", out)
         svc("inactive")
         rc, out = self.tg("record", TARDIGRADE_FAKE_UPTIME_S="3100", TARDIGRADE_FAKE_USER_UP_S="unread:x")
-        self.assertIn("record: skipped (the machine just started and this boot's revive has not finished)", out)
+        self.assertIn("record: skipped (this boot's revive has not run; the record is kept as it was)", out)
         self.assertEqual(names(), held)
         # 2. A WHOLE REVIVE BY HAND, by the same read: where this start's boot run can still come it writes no marker
         # (the wait stands); where that run failed, its marker ends the wait, inside the window too
@@ -7637,7 +7650,9 @@ class Setup(Base):
                          f"{shlex.quote(lanes + '.prev')} {shlex.quote(lanes)}", " -I ", " revive"] if prev else
                         [f"mv -- {shlex.quote(lanes)} {shlex.quote(lanes + '.unread-')}"])
                 runs = [(("revive", "--boot"), "revive --boot", "no session was started and nothing was written", 3),
-                        (("revive",), "revive", "no session was started and nothing was written", 3),
+                        (("revive",), "revive", "no session was started and nothing was written, and this run is not "
+                                                "counted as this boot's revive: the record job stays skipped and that "
+                                                "file is left as it is", 3),           # G1.25 (T138): the standstill too
                         (("revive", "--dry-run"), "revive", "this dry run cannot say which sessions a revive would "
                                                             "start", 3),
                         (("census",), "census", "which sessions are on it, and which of them are down, cannot be told",
@@ -12099,6 +12114,9 @@ end(0)
                                                                     "run `tardigrade revive` again.")), \
                     mock.patch.object(tool, "YOURS", ["A drop-in of yours: run setup."]), \
                     mock.patch.object(tool, "stands_still", lambda d: still), \
+                    mock.patch.dict(tool.BAD_ROWS, {"lanes": [(2, {"name": "Delta", "cwd": "/d"}, "its folder is a "
+                                                               "number, not text")], "down": []}), \
+                    mock.patch.object(tool, "LEFT_OFF", [{"pid": 7, "file": "/s/7.json", "what": "no folder"}]), \
                     mock.patch.dict(os.environ, TMUX_TMPDIR="/x", TARDIGRADE_FAKE_USER_UP_S="unread:why"):    # G2.67
                 out, was = io.StringIO(), sys.gettrace()
                 sys.settrace(trace)
@@ -12117,6 +12135,9 @@ end(0)
         with mock.patch.object(tool, "STEP_LINE", [""]), mock.patch.object(tool, "comes_back", lambda: (
                 tool.STEP_LINE.__setitem__(0, "run setup: the line of a step"), "NO (run setup)")[1]):
             texts.append(census(full))
+        with mock.patch.object(tool, "record_unread", lambda: "it is not JSON"):      # G1.23 (T142): no count at all
+            texts.append(census(full))
+        self.assertIn("could not be read (it is not JSON)", texts[-1])
         tree = ast.parse(fread(SCRIPT))
         not_read = []
         for f in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in ("census", "census_lines")):

@@ -2651,7 +2651,7 @@ def bad_rows_line(who):
     if not said:
         return ""
     return (f"{who}: {len(said)} row(s) of the record {TABLE} cannot be used, and are left as they are: "
-            + "; ".join(said) + ". Every other session is read and brought back as usual; no session is started "
+            + "; ".join(said) + ". Every other session is read as usual, and a revive brings them back; no session is started "
             "from such a row.")
 
 
@@ -4813,8 +4813,11 @@ def revive():
             return 0
     # G1.23 (T142): a record that could not be read is never taken for "no sessions": nothing is started or written
     stop = record_unread_stop("revive" + (" --boot" if boot else ""),
-                              "no session was started and nothing was written" if not DRY else
-                              "this dry run cannot say which sessions a revive would start")
+                              "this dry run cannot say which sessions a revive would start" if DRY else
+                              "no session was started and nothing was written" if boot or marker_here() else
+                              # G1.25 (T138): a revive by hand over such a file still says what it says of the standstill
+                              "no session was started and nothing was written, and this run is not counted as this "
+                              "boot's revive: the record job stays skipped and that file is left as it is")
     if stop:
         return stop
     read_table()
@@ -8667,7 +8670,7 @@ def let_go():
         log("let-go: nothing was let go, because the settings file could not be read and no settings from before are "
             "kept.")
         return 1
-    stop = start_stop(who="let-go") or record_unread_stop("let-go", "nothing was let go and nothing was written")
+    stop = start_stop(who="let-go") or record_unread_stop(who="let-go", done="nothing was let go and nothing was written")
     if stop:
         return stop
     lock = os.path.join(STATE, "lock")
