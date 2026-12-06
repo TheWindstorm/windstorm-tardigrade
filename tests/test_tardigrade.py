@@ -1112,15 +1112,16 @@ sys.stdout.buffer.write(out[0] + b"\\n")
         except OSError:
             return 0
 
-    def until(self, cond, what, wait=None):
-        """wait: the test's patience, never a promise; a wait that ran out names the machine's load with it"""
+    def until(self, cond, what, wait=None, say=None):
+        """wait: the test's patience, never a promise; a wait that ran out names the machine's load with it, and what
+        say() reads at that moment"""
         wait = WAIT if wait is None else wait
         end = time.time() + wait
         while time.time() < end:
             if cond():
                 return
             time.sleep(0.1)
-        self.fail(f"waited {wait:g} s for: {what}; load average {os.getloadavg()}")
+        self.fail(f"waited {wait:g} s for: {what}; load average {os.getloadavg()}" + ("\n" + say() if say else ""))
 
     def by_hand(self, sid, session):
         """a person starts this session by hand, in a tmux session of their own; returns when it runs"""
@@ -2234,6 +2235,34 @@ class Revive(Base):
                if pid and x.endswith(" " + pid) and not x.startswith(("start ", "spawned ")) and len(x.split()) >= 2]
         return own[-1] if own else ""       # the last word the pane's own shell wrote, as the tool reads it
 
+    def retry_world(self, sid, out):
+        """G5.19 (T198): what a retry test saw when it ended: the mark whole; each shell of the pane's starts (the
+        shells' own list, which the person's start files in these tests write) and each pid in the mark, alive (with
+        its state, parent and group), or gone; the pane; the time since the start file was last written (just before
+        the last respawn-pane -k); the revive's lines for Alpha Lane; the load"""
+        markp = self.state(os.path.join("launch", sid + ".mark"))
+        mark = fread(markp) if os.path.exists(markp) else None
+        listp = os.path.join(self.home, "shells")
+        shells = fread(listp).split() if os.path.exists(listp) else []
+        lines = [f"the mark: {mark!r}" if mark is not None else "the mark: no file", f"the shells' own list: {shells}"]
+        for pid in sorted(set(shells) | {x.split()[-1] for x in (mark or "").splitlines() if x.split()[-1:] != [""]
+                                         and x.split()[-1].isdigit()}, key=int):
+            try:
+                with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as f:
+                    st = f.read()
+                state, ppid, pgrp = st[st.rindex(")") + 2:].split()[:3]
+                lines.append(f"pid {pid}: state {state}, parent {ppid}, group {pgrp}")
+            except (OSError, ValueError):
+                lines.append(f"pid {pid}: gone")
+        lines.append(f"the pane: pane_pid {self.pane('pane_pid')!r}, pane_dead {self.pane('pane_dead')!r}, "
+                     f"command {self.pane('pane_current_command')!r}")
+        startf = self.state(os.path.join("launch", sid + ".sh"))
+        if os.path.exists(startf):
+            lines.append(f"the start file was written {time.time() - os.path.getmtime(startf):.1f} s ago")
+        lines += ["the revive: " + x for x in out.splitlines() if "Alpha Lane" in x]
+        lines.append(f"load average {os.getloadavg()}")
+        return "\n".join(lines)
+
     def mark(self, session="alpha", mark="@tardigrade_session"):
         """the tmux option of that name on a tmux session: the id of the session Tardigrade made it for"""
         return self.tmux(self.sock, "show-options", "-qv", "-t", f"={session}:", mark)[1].strip()
@@ -2266,7 +2295,7 @@ class Revive(Base):
                          (0, ["Alpha Lane"] + (["Beta Lane"] if self.other else []), []), f"{case}: {out}")
         return out
 
-    def not_back(self, case, rc=None, cfg=None, conf=None):
+    def not_back(self, case, rc=None, cfg=None, conf=None, env=None):
         """One revive that the person's settings stop. It is not counted as brought back, its line names the case
         and the one next step, the report keeps it; then a plain record pass, and the census says it under the
         row, read at that moment. -> (the reason, the revive's output)"""
@@ -2274,7 +2303,7 @@ class Revive(Base):
         self.cfg(dict({"retry_min": 0.1, "claude_command": None}, **(cfg or {})))
         self.other_up()
         n = len(self.launches())
-        rcode, out = self.tg("revive")
+        rcode, out = self.tg("revive", **(env or {}))
         rep = jload(self.state("last-revive.json"))
         self.assertEqual((rep["started"], rep["failed"], rep["skipped"], len(self.launches())),
                          ([], ["Alpha Lane"], ["Beta Lane"] if self.other else [], n), f"{case}: {out}")
@@ -2494,26 +2523,96 @@ class Revive(Base):
         self.lived_in(self.LIVED_IN_TMUX, 'echo welcome\n[ -n "$TMUX" ] || read -p "Pick a profile: " x\n')
         self.back(sid, "the pane ended later", why)
 
+    def seven(self):
+        """a claude_command that ends at once with exit code 7: what a shell runs if it gets past the start file's check"""
+        cmd = os.path.join(self.tmp, "seven")
+        with open(cmd, "w") as f:
+            f.write("#!/bin/sh\nexit 7\n")
+        os.chmod(cmd, 0o755)
+        return cmd
+
     def test_G5_19_a_shell_of_an_earlier_start_that_writes_after_the_retry_does_not_speak_for_the_new_pane(self):
         """Seen 2026-12-04 under load (the whole suite on 3.14): a retry writes the start file again, which takes the
         mark away, and then replaces the pane (respawn-pane -k). The OLD shell, at a question in the person's start
         files, can see the end of its input before its hangup lands, read the start file and write into the mark
-        AFTER the new start took it away. Planted here for certain: that shell ignores the hangup. The revive must
-        still say what the NEW pane holds: a question that waits; never the old shell's end."""
+        AFTER the new start took it away. Planted here for certain: that shell ignores the hangup, and the revive
+        replaces no pane before its shell has said that its trap is set (TARDIGRADE_FAKE_HOLD_AT, a hold for the
+        tests only; 12-06, the whole suite on 3.9: a shell still on its way to that line was replaced and ended by
+        the hangup, which is the next test's world). The revive must still say what the NEW pane holds: a question
+        that waits; never the old shell's end. The old shell the last start replaced reads the start file, says that
+        it is not the pane's process, and starts nothing."""
         sid = self.one_up_one_down()
-        cmd = os.path.join(self.tmp, "seven")       # what the old shell runs once it reads the start file: an end
-        with open(cmd, "w") as f:
-            f.write("#!/bin/sh\nexit 7\n")
-        os.chmod(cmd, 0o755)
-        why, out = self.not_back("an old shell writes last", rc='trap "" HUP\necho welcome\nread -p "Pick a profile: " x\n',
-                                 cfg={"claude_command": cmd})
+        held = os.path.join(self.home, "trap-set")
+        rc = ('trap "" HUP\necho "$$" >> "$HOME/shells"\necho "trap set $$" >> "$HOME/trap-set"\n'
+              'echo welcome\nread -p "Pick a profile: " x\n')
+        why, out = self.not_back("an old shell writes last", rc=rc, cfg={"claude_command": self.seven()},
+                                 env={"TARDIGRADE_FAKE_HOLD_AT": f"retry_respawn:120:{held}"})
         self.assertIn(self.QUESTION % (TMUX, self.sock), out)
         self.assertNotIn("ended by itself", out)
-        # T198: the old shell reads the start file and is not its pane's process any more: it starts nothing. The
-        # wait is patience only: under load it ran past 40 s once (12-06, Python 3.13); no row names a time for it
-        self.until(lambda: "ended not-pane" in fread(self.state(os.path.join("launch", sid + ".mark"))), "the old shell's end",
-                   wait=max(WAIT, 120))
-        self.assertEqual(self.start_said(sid), "", "the new pane's shell has not read its start file")
+        self.assertFalse(os.path.exists(os.path.join(self.home, "held-out-retry_respawn")),
+                         "the shell never wrote trap set within 120 s\n" + self.retry_world(sid, out))
+        # the waits are patience only: under load the old shell's end ran past 40 s once (12-06, Python 3.13); no row
+        # names a time for it
+        pid = self.pane("pane_pid")
+        listp = os.path.join(self.home, "shells")
+        self.until(lambda: os.path.exists(listp) and pid in fread(listp).split(), "the new pane's shell in the shells' list",
+                   wait=max(WAIT, 120), say=lambda: self.retry_world(sid, out))
+        shells = fread(listp).split()
+        self.assertGreaterEqual(shells.index(pid), 1, "no shell before the new pane's set its trap\n" + self.retry_world(sid, out))
+        old = shells[shells.index(pid) - 1]         # the shell the last start replaced, its trap set before (the hold)
+        # T198: it reads the start file and is not its pane's process any more: it starts nothing
+        self.until(lambda: f"ended not-pane {old}" in fread(self.state(os.path.join("launch", sid + ".mark"))),
+                   f"the old shell's end ({old})", wait=max(WAIT, 120), say=lambda: self.retry_world(sid, out))
+        self.assertEqual(self.start_said(sid), "", "the new pane's shell has not read its start file\n" + self.retry_world(sid, out))
+
+    def test_G5_19_a_shell_replaced_before_its_start_files_set_its_trap_leaves_no_word_and_the_new_pane_is_read(self):
+        """Seen 2026-12-06 under load (the whole suite on 3.9, load average 74 to 98): the shell of the first start
+        was still on its way to the person's `trap "" HUP` when the retry replaced it (respawn-pane -k); the hangup
+        ended it before it wrote anything, and the new start had taken its first line away with the mark. Planted
+        here: the first shell stays in bash itself (tmux sees a shell, so the revive may replace it) until it is
+        replaced. The old shell starts nothing and leaves no line; the new pane waits at the question, and the
+        revive says so."""
+        sid = self.one_up_one_down()
+        rc = ('echo "$$" >> "$HOME/shells"\n'
+              'if [ ! -e "$HOME/first" ]; then : > "$HOME/first"; e=$((SECONDS+60)); while [ $SECONDS -lt $e ]; do :; done; fi\n'
+              'trap "" HUP\necho welcome\nread -p "Pick a profile: " x\n')
+        why, out = self.not_back("a shell replaced before its trap", rc=rc, cfg={"claude_command": self.seven()})
+        self.assertIn(self.QUESTION % (TMUX, self.sock), out)
+        self.assertNotIn("ended by itself", out)
+        listp = os.path.join(self.home, "shells")
+        first = fread(listp).split()[0]
+        pid = self.pane("pane_pid")
+        self.assertNotEqual(first, pid, "the first shell was not replaced\n" + self.retry_world(sid, out))
+        self.until(lambda: not running(int(first)), f"the first shell's end ({first})", wait=max(WAIT, 120),
+                   say=lambda: self.retry_world(sid, out))
+        mark = fread(self.state(os.path.join("launch", sid + ".mark")))
+        self.assertEqual([x for x in mark.splitlines() if x.split()[-1:] == [first]], [],
+                         "a line of the replaced shell\n" + self.retry_world(sid, out))
+        self.assertNotIn("ended not-pane", mark, self.retry_world(sid, out))
+        self.assertEqual(self.start_said(sid), "", "the new pane's shell has not read its start file\n" + self.retry_world(sid, out))
+
+    def test_G5_19_the_hold_before_a_retry_waits_for_its_file_and_says_when_its_time_ran_out(self):
+        """TARDIGRADE_FAKE_HOLD_AT, read only behind both keys (without them it holds nothing: G5_15's test): it waits
+        until the file is there and takes it away, so the next pass waits for a new one; one whose time runs out says
+        so in a file, so the test that asked fails; another point is not held."""
+        tg = self.load_tool()
+        self.assertTrue(tg.TESTING)
+        from unittest import mock
+        out = os.path.join(self.home, "held-out-retry_respawn")
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_HOLD_AT="retry_respawn:0.5:" + os.path.join(self.tmp, "never")):
+            tg.planted_hold("retry_respawn")
+            self.assertTrue(os.path.exists(out), "a hold whose time ran out wrote nothing: it went on quietly")
+            self.assertEqual(fread(out), "0.5\n")
+        come = os.path.join(self.tmp, "come")
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_HOLD_AT=f"retry_respawn:30:{come}"):
+            threading.Timer(1, lambda: open(come, "w").close()).start()
+            t0 = time.time()
+            tg.planted_hold("retry_respawn")
+            self.assertGreater(time.time() - t0, 0.5)
+            self.assertFalse(os.path.exists(come), "the file is taken away, so the next pass waits for a new one")
+            t0 = time.time()
+            tg.planted_hold("another_point")
+            self.assertLess(time.time() - t0, 1, "another point is not held")
 
     def test_G5_19_a_shell_of_an_earlier_start_that_writes_after_the_new_one_cannot_take_its_words_away(self):
         """The other order: the NEW pane's shell reads the start file and says so first; the OLD shell, which
@@ -9730,6 +9829,13 @@ end(0)
                 self.assertEqual(tg.TESTING, marked)
                 self.assertEqual("TARDIGRADE_TESTING" in tg.clean_env(), marked)
                 self.assertEqual("TARDIGRADE_TESTING" in tg.server_env(), marked)
+                if not marked:      # G5.19: the hold before a retry holds nothing, whose file never comes, and writes nothing
+                    os.environ["TARDIGRADE_FAKE_HOLD_AT"] = "retry_respawn:30:" + os.path.join(self.tmp, "never")
+                    t0 = time.time()
+                    tg.planted_hold("retry_respawn")
+                    self.assertLess(time.time() - t0, 1, "a hold without the second key waited")
+                    self.assertFalse(os.path.exists(os.path.join(self.home, "held-out-retry_respawn")))
+                    del os.environ["TARDIGRADE_FAKE_HOLD_AT"]
         finally:
             os.environ.clear()
             os.environ.update(old)

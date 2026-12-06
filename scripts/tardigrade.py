@@ -251,6 +251,27 @@ def planted_pause(point):
         time.sleep(float(secs or 0))
 
 
+def planted_hold(point):
+    """G5.19 (T198's test), tests only (both keys): TARDIGRADE_FAKE_HOLD_AT="<point>:<seconds>:<file>" holds this run
+    at that point until <file> is there, then takes it away, so the next pass waits for a new one; at most <seconds>.
+    A hold that runs out goes on and writes HOME/held-out-<point>, so the test that asked fails and says so. Outside
+    the tests this does nothing."""
+    if not TESTING:
+        return
+    at, _, rest = os.environ.get("TARDIGRADE_FAKE_HOLD_AT", "").partition(":") if TESTING else ("", "", "")
+    if at != point:
+        return
+    secs, _, path = rest.partition(":")
+    end = time.time() + float(secs or 0)
+    while not os.path.exists(path):
+        if time.time() >= end:
+            with open(os.path.join(HOME, "held-out-" + point), "w", encoding="utf-8", errors="strict") as f:
+                f.write(f"{secs}\n")
+            return
+        time.sleep(0.05)
+    os.remove(path)
+
+
 CFG = {
     "shell": None,            # "bash" or "zsh"; default: your login shell
     "tmux": None,             # path to tmux; default: found on PATH
@@ -3938,6 +3959,7 @@ def start_lane_now(r, created):
     sock, name = r["tmux_socket"], r["tmux_session"]
     cwd = r["cwd"] if os.path.isdir(r["cwd"]) else HOME
     if (sock, name) in created and has_session(sock, name) and not is_waiting(sock, name):
+        planted_hold("retry_respawn")        # G5.19 (T198's test), tests only: the pane is read after the hold
         # a retry, or (G5.19) a place an earlier run made: it is started in only where it holds a shell with nothing
         # under it (claude ended), or a pane whose program has ended and that tmux keeps (remain-on-exit). Read
         # before the start file is written again: writing it takes away the mark that a start still at work left.

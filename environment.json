@@ -126,6 +126,10 @@
    "note": "read only with both keys; holds a run at a planted point for some seconds, for the test of two writes of the record that would cross"
   },
   {
+   "name": "TARDIGRADE_FAKE_HOLD_AT",
+   "note": "read only with both keys; holds a revive before a retry replaces a pane until a file the test names is there, for the test of a shell of an earlier start that writes after the retry"
+  },
+  {
    "name": "TARDIGRADE_FAKE_LOCK_WAIT_S",
    "note": "read only with both keys; a shorter wait for the record lock, for the test of a lock held by another writer"
   },
