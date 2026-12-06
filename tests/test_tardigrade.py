@@ -1782,8 +1782,10 @@ class Record(Base):
         for args in (("let-go",), ("let-go", "--dry-run")):
             rc, out = self.tg(*args)
             self.assertEqual(rc, 3, out)
-            self.assertIn(f"let-go: the revive's lock {lock} is there and holds what Tardigrade did not write (yours); "
-                          "it is yours, so it is not taken or removed, and nothing was let go.", out)
+            # G3.40 (T147): what was read, never that the person wrote it
+            self.assertIn(f"let-go: the revive's lock {lock} is there and holds what Tardigrade does not know as its own "
+                          "(yours): a file of yours, or one of Tardigrade's that was damaged, so it is not taken or "
+                          "removed, and nothing was let go.", out)
         self.assertTrue(os.path.exists(os.path.join(lock, "yours")))
         os.remove(os.path.join(lock, "yours"))
         os.rmdir(lock)
@@ -2179,7 +2181,8 @@ class Revive(Base):
         rc, out = self.tg("uninstall")
         self.assertEqual((rc, os.path.exists(mark), fread(own)), (0, False, "mine\n"), out)
         self.assertIn("  " + mark, out.split("Removed:")[1].split("Kept")[0])
-        self.assertIn("  " + own, out.split("Kept, because Tardigrade did not write them")[1])
+        self.assertIn("  " + own, out.split("Kept, because Tardigrade does not know them as its own (each a file of "
+                                            "yours, or one of Tardigrade's that was damaged)")[1])
         # (3) the list for the lived-in round is beside the tests, and says which of its lines the suite plants
         lines = [x[2:].strip() for x in fread(os.path.join(ROOT, "tests", "lived-in-list.md")).splitlines()
                  if x.startswith("- ")]
@@ -6118,6 +6121,9 @@ class Revive(Base):
         self.assertEqual({s: (t[sid[s]]["tmux_session"], t[sid[s]]["name"], t[sid[s]]["cwd"]) for s, _, _ in plan},
                          {s: (s, n, folder[s]) for s, n, _ in plan}, "the record holds each value as it is")
         self.reboot()
+        if getattr(self, "plant_after_restart", None):     # T148: the person's tmux settings, met only by the revive
+            with open(os.path.join(self.home, ".tmux.conf"), "w") as f:
+                f.write(self.plant_after_restart)
         n0 = len(self.launches())
         # typed in this test's own folder: what a form runs lands where the tmux server was started
         r = subprocess.run([sys.executable, "-I", SCRIPT, "revive"], capture_output=True, encoding="utf-8",
@@ -6201,6 +6207,239 @@ class Revive(Base):
         self.cfg({"tmux": p})
         self.a_hash_in_each_place()
 
+
+    def test_G2_68_a_record_row_that_cannot_be_used_stops_nothing_and_every_other_session_comes_back(self):
+        """G2.68 (T140), ruled 2026-12-06 for 0.1.11. Seen at 5d2c728: one row of the record that was a string, null,
+        had no session id or held a number where text belongs ended the census, the dry run, the boot run, record and
+        record --force in a traceback, and the boot run brought back no session, the two good ones too. Now one
+        check, at the one place the record is read, sets such a row apart: every command names it by its place and
+        list, counts it, leaves it as it is (record writes it back unchanged), and brings back every other session."""
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.assertEqual(self.tg("record")[0], 0)
+        p = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        t = jload(p)
+        good = dict(t["lanes"][0])
+        bad_lanes = ["a row that is a string", None,
+                     dict(good, session_id=None, name="No Id"),
+                     dict(good, session_id="6b1e9d1c-0000-4000-8000-000000000001", tmux_socket=5, name="Socket Number"),
+                     dict(good, session_id="6b1e9d1c-0000-4000-8000-000000000002", flags="--model x", name="Flags Word")]
+        bad_down = [7, dict(good, session_id="6b1e9d1c-0000-4000-8000-000000000003", cwd=["/x"], name="Folder List")]
+        t["lanes"] += bad_lanes
+        t["down"] = t.get("down", []) + bad_down
+        jdump(t, p)
+        want = (f"row(s) of the record {p} cannot be used, and are left as they are: its list of sessions, row 3: it "
+                "is not a row of named values; its list of sessions, row 4: it is not a row of named values; its list "
+                "of sessions, row 5 (No Id, " + good["cwd"] + "): its session_id is missing; its list of sessions, "
+                "row 6 (Socket Number, " + good["cwd"] + "): its tmux_socket is not text; its list of sessions, row 7 "
+                "(Flags Word, " + good["cwd"] + "): its flags is not a list of words; its down list, row ")
+
+        def kept():
+            u = jload(p)
+            return ([r for r in u["lanes"] if r in bad_lanes], [r for r in u.get("down", []) if r in bad_down])
+        for form in (("census",), ("revive", "--dry-run"), ("record",), ("record", "--force")):
+            rc, out = self.tg(*form)
+            self.assertNotIn("Traceback", out, form)
+            self.assertEqual(rc, 0, out)
+            if form[0] != "record":
+                self.assertIn(f"{form[0]}: 7 {want}", out)
+            self.assertEqual(kept(), (bad_lanes, bad_down), form)
+        self.assertEqual(self.logged(f"record: 7 {want}"), 1, "said by the record job once in the hour")
+        self.reboot()
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100, TARDIGRADE_FAKE_BOOT_ID="boot-b")
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"revive --boot: 7 {want}", out)
+        self.wait_launches(n + 2)
+        time.sleep(2)
+        self.assertEqual(sorted(x["sid"] for x in self.launches()[n:]), sorted([a, b]), out)
+        self.assertEqual(kept(), (bad_lanes, bad_down))
+
+    def test_G2_68_a_session_whose_own_file_gives_no_id_folder_or_name_as_text_is_never_written_down_by_a_guess(self):
+        """G2.68 (T140), ruled 2026-12-06 for 0.1.11: Claude Code may change its own files in an update. Seen at
+        5d2c728 with a session's own file changed beside two good ones: a session id that was a number was written down
+        and the boot run then brought back NO session; with no folder, or a number for one, the session came back in
+        the home folder; a name that was a number ended record in a traceback; no id, or null, left it off with no
+        word. Now such a session is not written down and a line says so (the record job at most once an hour, the
+        census each time); a session the record already holds keeps its last good folder and name; every other
+        session is written down and comes back."""
+        cases = [("no id", lambda d: d.pop("sessionId"), "no session id"),
+                 ("id a number", lambda d: d.update(sessionId=12345), "a session id that is not text"),
+                 ("id null", lambda d: d.update(sessionId=None), "no session id"),
+                 ("no folder", lambda d: d.pop("cwd"), "no folder as text"),
+                 ("folder a number", lambda d: d.update(cwd=7), "no folder as text"),
+                 ("name a number", lambda d: d.update(name=7), "a name that is not text")]
+        for i, (how, change, what) in enumerate(cases):
+            with self.subTest(how=how):
+                g1 = self.start_lane(f"good{i}a", f"Good {i} A")
+                g2 = self.start_lane(f"good{i}b", f"Good {i} B")
+                c = self.start_lane(f"odd{i}", f"Odd {i}")
+                held = self.start_lane(f"held{i}", f"Held {i}")
+                self.assertEqual(self.tg("record")[0], 0)
+                for sid, mine in ((c, True), (held, how != "no id" and how != "id null" and how != "id a number")):
+                    if not mine:
+                        continue
+                    pid = [x for x in self.launches() if x["sid"] == sid][-1]["pid"]
+                    sp = os.path.join(self.home, ".claude", "sessions", f"{pid}.json")
+                    d = jload(sp)
+                    change(d)
+                    jdump(d, sp)
+                p = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+                if how in ("no folder", "folder a number", "name a number"):    # the odd one is new to the record
+                    u = jload(p)
+                    u["lanes"] = [r for r in u["lanes"] if r["session_id"] != c]
+                    jdump(u, p)
+                rc, out = self.tg("record")
+                self.assertNotIn("Traceback", out)
+                self.assertEqual(rc, 0, out)
+                rows = {r["session_id"]: r for r in jload(p)["lanes"]}
+                self.assertIn(g1, rows)
+                self.assertIn(g2, rows)
+                self.assertTrue(all(isinstance(r["session_id"], str) for r in rows.values()), rows.keys())
+                pid = [x for x in self.launches() if x["sid"] == c][-1]["pid"]
+                line = (f"a running Claude Code (process {pid}) is not written down on the record: its own file "
+                        f"{os.path.join(self.home, '.claude', 'sessions', f'{pid}.json')} gives {what}, and Tardigrade "
+                        "does not guess one.")
+                if how in ("no folder", "folder a number", "name a number"):
+                    self.assertNotIn(c, rows)
+                    self.assertEqual(rows[held]["cwd"], self.work)              # its last good folder
+                    self.assertEqual(rows[held]["name"], f"Held {i}")
+                    self.assertEqual(self.logged("record: " + line), 1)
+                    rc, out = self.tg("census")
+                    self.assertIn("Not on the record: " + line, out)
+                    self.tg("record")
+                    self.assertEqual(self.logged("record: " + line), 1, "once in the hour")
+                else:
+                    self.assertEqual(self.logged("record: " + line), 1)
+                self.assertTrue(all(r["cwd"] != self.home for r in rows.values()), "never the home folder by a guess")
+                self.reboot()
+                n = len(self.launches())
+                rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100, TARDIGRADE_FAKE_BOOT_ID=f"boot-{i}")
+                self.assertNotIn("Traceback", out)
+                self.assertEqual(rc, 0, out)
+                self.wait_launches(n + 2)
+                time.sleep(2)
+                back = {x["sid"]: x["cwd"] for x in self.launches()[n:]}
+                self.assertEqual(back.get(g1), self.work, out)
+                self.assertEqual(back.get(g2), self.work, out)
+                self.assertTrue(all(v != self.home for v in back.values()), back)
+                self.reboot()
+
+    def test_G2_66_a_value_that_ends_in_a_semicolon_comes_back_whole_and_no_target_names_its_neighbour(self):
+        """G2.66 (T131), ruled 2026-12-06 for 0.1.11. tmux reads an argument that ends in a ; as the end of a command.
+        Seen at 0.1.10.3's candidate: a session in a tmux session named "ab;" beside one named "ab" was not brought
+        back, while the run's lines described the other; a session whose folder's name ends in ; was not brought back;
+        and the line open --dry-run prints for "ab;", typed as printed, attached to "ab". Here, on real tmux, each
+        value is planted with its neighbour beside it (the same without the last character): a tmux name and a
+        folder. Each comes back once, in its own folder, under its own name; the printed line attaches the one it
+        names; the neighbour is never started twice or attached in its place."""
+        semi = lambda v: v[:-1] + "\;" if v.endswith(";") else v     # the plant hands tmux each value whole
+        plan = [("ab", "Neighbour Lane", "fa"), ("ab;", "Semicolon Lane", "fb"),
+                ("fx", "Folder Neighbour", "x"), ("fxs", "Folder Semicolon", "x;")]
+        os.makedirs(os.path.dirname(self.sock), mode=0o700, exist_ok=True)
+        sid, folder = {}, {}
+        for s, n, f in plan:
+            folder[s] = os.path.join(self.tmp, f)
+            os.makedirs(folder[s])
+            before = len(self.launches())
+            sid[s] = str(uuid.uuid4())
+            rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", semi(s), "-c", semi(folder[s]),
+                              f"FAKE_SID={sid[s]} FAKE_NAME='{n}' claude --model claude-opus-5-5")
+            self.assertEqual(rc, 0, s)
+            self.wait_launches(before + 1)
+
+        def held():
+            rc, out = self.tmux(self.sock, "list-panes", "-a", "-F", "#{session_name}\t#{pane_current_path}")
+            return dict(x.split("\t") for x in out.split("\n") if x) if rc == 0 else {}
+        self.assertEqual(held(), {s: folder[s] for s, _, _ in plan}, "the plant: tmux holds each value meant")
+        rc, out = self.tg("record", "--force")
+        self.assertEqual(rc, 0, out)
+        t = {r["session_id"]: r for r in self.table()["lanes"]}
+        self.assertEqual({s: (t[sid[s]]["tmux_session"], t[sid[s]]["cwd"]) for s, _, _ in plan},
+                         {s: (s, folder[s]) for s, _, _ in plan}, "the record holds each value as it is")
+        # the line open prints, typed as printed in a terminal (a pane of a tmux of this test's own), attaches the
+        # session it names and no other
+        rc, out = self.tg("open", "--dry-run")
+        line = [x.split(": ", 1)[1] for x in out.split("\n") if x.startswith("Semicolon Lane: ")]
+        self.assertEqual(len(line), 1, out)
+        outer = os.path.join(self.tmp, "o", "s")
+        os.makedirs(os.path.dirname(outer), mode=0o700)
+
+        def end_outer():
+            rc, pid = self.tmux(outer, "display", "-p", "#{pid}")
+            if rc == 0 and pid.strip().isdigit():
+                self.kill(int(pid.strip()))
+        self.addCleanup(end_outer)
+        rc, _ = self.tmux(outer, "-f", "/dev/null", "new-session", "-d", "-x", "100", "-y", "30",
+                          "unset TMUX; " + line[0] + "; sleep 60")
+        self.assertEqual(rc, 0)
+
+        def attached():
+            rc, out = self.tmux(self.sock, "list-sessions", "-F", "#{session_name}\t#{session_attached}")
+            return sorted(x.split("\t")[0] for x in out.split("\n") if x and x.split("\t")[1] != "0")
+        end = time.time() + WAIT
+        while time.time() < end and not attached():
+            time.sleep(0.3)
+        self.assertEqual(attached(), ["ab;"], line[0])
+        end_outer()
+        self.reboot()
+        n0 = len(self.launches())
+        rc, out = self.tg("revive")
+        end = time.time() + WAIT
+        while time.time() < end and len(self.launches()) < n0 + len(plan):
+            time.sleep(0.3)
+        time.sleep(1)
+        back = {}
+        for x in self.launches()[n0:]:
+            back.setdefault(x["sid"], []).append(x["cwd"])
+        self.assertEqual({s: back.get(sid[s], []) for s, _, _ in plan}, {s: [folder[s]] for s, _, _ in plan}, out)
+        self.assertEqual(held(), {s: folder[s] for s, _, _ in plan}, "each under its own name, in its own folder")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"revive: {len(plan)} started, 0 already running, 0 failed, 0 need you", out)
+
+    def test_G2_66_every_value_the_tool_hands_tmux_goes_over_whole_and_its_own_semicolon_stays_one(self):
+        """G2.66 (T131): in every call the tool makes, a value that ends in ; (a target, a folder, a title, a typed
+        text) goes over with a backslash before that last ;, whatever is before it; the ; the tool puts between two
+        tmux commands stays as it is; the lines for a person carry the same."""
+        tg = self.load_tool()
+        seen = []
+        tg.run = lambda argv, timeout=30, env=None: (seen.append(list(argv)), (0, ""))[1]
+        tg.CFG["tmux"] = "tmux"
+        tg.tmux("/s", "send-keys", "-t", "=ab;", "-l", "a note;")
+        tg.tmux("/s", "select-pane", "-t", "=c\;", "-T", "a title;", tg.SEP, "set-option", "x", ";")
+        self.assertEqual(seen, [["tmux", "-u", "-S", "/s", "send-keys", "-t", "=ab\;", "-l", "a note\;"],
+                                ["tmux", "-u", "-S", "/s", "select-pane", "-t", "=c\\\;", "-T", "a title\;", ";",
+                                 "set-option", "x", "\;"]])
+        self.assertEqual(tg.q_target("ab;"), "'=ab\;'")
+        self.assertEqual(tg.q_target("ab"), "'=ab'")
+
+    def test_G5_38_under_a_persons_destroy_unattached_the_asking_lives_until_its_answer_and_every_title_is_whole(self):
+        """G5.38 (T148), test coming by the ruling of 2026-12-06. Seen 2026-12-04: a person's destroy-unattached (an
+        ordinary tmux setting) ended the session the tool made on the person's server to ask tmux, before its answer,
+        and a window title came back changed. Since T200 (G5.60) the asking is done on a tmux server of the tool's own
+        that reads no settings file. T119's world with the setting planted after the restart, so that only the revive
+        meets it: every session back once under its own name, each title letter for letter, tmux asked once with an
+        answer, the person's setting still on, and no tmux server of the tool's own asking left."""
+        self.plant_after_restart = "set -g destroy-unattached on\n"
+        self.a_hash_in_each_place()
+        self.assertEqual(self.tmux(self.sock, "show-options", "-gv", "destroy-unattached")[1].strip(), "on")
+        self.assertEqual(self.logged("could not be asked"), 0)
+
+        def asking_left():
+            left = []
+            for d in os.listdir("/proc"):
+                try:
+                    with open(f"/proc/{d}/cmdline", "rb") as f:
+                        c = f.read()
+                    with open(f"/proc/{d}/environ", "rb") as f:
+                        e = f.read()
+                except OSError:
+                    continue
+                if b"tardigrade-ask." in c and ("HOME=" + self.home).encode() + b"\0" in e:
+                    left.append(d)
+            return left
+        self.until(lambda: not asking_left(), "no tmux server of the tool's own asking left")
 
     def test_G2_62_a_tmux_that_cannot_be_asked_starts_no_session_under_a_guessed_name_and_says_so(self):
         """T119: three sessions, a plain one, one whose tmux session name holds a hash and one whose own name does.
@@ -6736,7 +6975,7 @@ class Revive(Base):
         self.assertIn("record: skipped (the machine just started and this boot's revive has not finished)", out)
         svc("inactive")
         rc, out = self.tg("record", TARDIGRADE_FAKE_UPTIME_S="3100", TARDIGRADE_FAKE_USER_UP_S="unread:x")
-        self.assertIn("record: skipped (this boot's revive has not run; the record is kept as it was)", out)
+        self.assertIn("record: skipped (the machine just started and this boot's revive has not finished)", out)
         self.assertEqual(names(), held)
         # 2. A WHOLE REVIVE BY HAND, by the same read: where this start's boot run can still come it writes no marker
         # (the wait stands); where that run failed, its marker ends the wait, inside the window too
@@ -7275,6 +7514,299 @@ class Setup(Base):
         # the README says that nothing runs all the time, and when a new version runs
         self.assertIn("Nothing of Tardigrade's runs\nall the time: the timer starts a fresh run of the installed copy every "
                       "five minutes", fread(os.path.join(ROOT, "README.md")))
+
+    def test_G3_40_a_file_under_a_name_tardigrade_gives_is_said_not_known_as_its_own_never_yours(self):
+        """G3.40 (T147), ruled 2026-12-06 for 0.1.11: where a file under a name Tardigrade gives does not begin as its
+        own files do, the line says what was read: not one Tardigrade knows as its own (a file of yours, or one of
+        Tardigrade's that was damaged), never that the person wrote it; the step stays (it does not write over or
+        remove it). Uninstall says which it was for the list of folders setup made: not there, or there and not
+        readable as it writes it. The lock's owner file is written whole, and a stray owner.new (a whole write cut
+        off) is Tardigrade's own: a stale lock holding only it is taken over and leaves nothing behind. Read at
+        5d2c728: "it is yours" (the lock), "so they are yours" (setup), "they are yours" (uninstall), and one line for
+        the list's two cases."""
+        self.boot_answers("enabled", "active", copy=False)
+        self.bus_meant()
+        self.start_lane("alpha", "Alpha Lane")
+        self.assertEqual(self.tg("record")[0], 0)
+        lock = self.state("lock")
+        # the lock folder holds a file Tardigrade does not write there
+        os.makedirs(lock)
+        with open(os.path.join(lock, "stray"), "w") as f:
+            f.write("x\n")
+        for form, who in ((("revive",), "revive: "), (("let-go",), "let-go: the revive's lock ")):
+            rc, out = self.tg(*form)
+            self.assertIn(f"{who}{lock} is there and holds what Tardigrade does not know as its own (stray): a file "
+                          "of yours, or one of Tardigrade's that was damaged, so it is not taken or removed", out)
+            self.assertNotIn("yours, so", out)
+            self.assertTrue(os.path.exists(os.path.join(lock, "stray")))
+        os.remove(os.path.join(lock, "stray"))
+        # a stray owner.new alone, from before this boot: ours, taken over, nothing left behind
+        with open(os.path.join(lock, "owner.new"), "w") as f:
+            f.write("boot-a 1")
+        old = time.time() - 5000
+        for p in (os.path.join(lock, "owner.new"), lock):
+            os.utime(p, (old, old))
+        self.reboot()
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100, TARDIGRADE_FAKE_BOOT_ID="boot-b")
+        self.assertEqual(rc, 0, out)
+        self.wait_launches(n + 1)
+        self.assertFalse(os.path.lexists(lock), out)
+        # setup: a service file under Tardigrade's own name that does not begin as it writes it
+        unit = os.path.join(self.home, ".config", "systemd", "user", "windstorm-tardigrade-record.timer")
+        os.makedirs(os.path.dirname(unit), exist_ok=True)
+        with open(unit, "w") as f:
+            f.write("")
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("NOT set up: Tardigrade does not know these as its own, each a file of yours, or one of "
+                      "Tardigrade's that was damaged, and setup does not write over them:\n  " + unit, out)
+        self.assertNotIn("they are yours", out)
+        os.remove(unit)
+        self.assertEqual(self.tg("setup")[0], 0)
+        # uninstall: the list of folders setup made, there and not readable; then not there
+        lst = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "folders-made.json")
+        self.assertTrue(os.path.exists(lst))
+        with open(lst, "w") as f:
+            f.write("")
+        mine = os.path.join(os.path.dirname(lst), "mine.txt")
+        with open(mine, "w") as f:
+            f.write("a person's\n")
+        self.boot_answers("disabled", "inactive", True)     # systemd as it answers once the units are off
+        rc, out = self.tg("uninstall")
+        self.assertIn(f"the list of the folders setup made ({lst}) is there and could not be read as Tardigrade "
+                      "writes it, so Tardigrade cannot know which were made for it.", out)
+        self.assertNotIn("A copy set up by a version before 0.1.11 has no such list.", out)
+        self.assertIn("Kept, because Tardigrade does not know them as its own (each a file of yours, or one of "
+                      "Tardigrade's that was damaged), and they stay as they are:", out)
+        self.assertNotIn("they are yours", out)
+        self.assertTrue(os.path.exists(lst))     # kept: setup does not take it for its own either
+        os.remove(mine)
+        os.remove(lst)
+        self.boot_answers("enabled", "active", copy=False)
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        os.remove(lst)
+        self.boot_answers("disabled", "inactive", True)
+        rc, out = self.tg("uninstall")
+        self.assertIn(f"the list of the folders setup made ({lst}) is not there, so Tardigrade cannot know which were "
+                      "made for it. A copy set up by a version before 0.1.11 has no such list.", out)
+        # no line of the tool says of a file that it is the person's for not being its own
+        src = fread(SCRIPT)
+        for said in ("it is yours", "so they are yours", "(they are yours", "it \"\n                    \"is yours"):
+            self.assertNotIn(said, src)
+
+    # ----- G1.23 (T142), ruled 2026-12-06: a record that could not be read is never "no sessions" -----
+    UNREAD_KINDS = (("0 bytes", lambda good: b"", "it is empty (0 bytes)"),
+                    ("cut", lambda good: good[:len(good) // 2], "it is not JSON, and the read stopped at "),
+                    ("not JSON", lambda good: b"not json at all\n", "it is not JSON, and the read stopped at "))
+
+    def test_G1_23_a_record_that_could_not_be_read_is_never_taken_for_no_sessions_and_nothing_is_written_over_it(self):
+        """G1.23 (T142), ruled 2026-12-06. Seen at 5d2c728 in this world: after a restart with the record 0 bytes, cut
+        in half or not JSON, the boot run said "0 to look at" and "0 started", the census "down: 0" and "Last record:
+        never", a dry run "0 to look at"; the next record wrote "0 session(s)" over it and copied it over the good copy
+        beside it (.prev), so both held no session. Now, for each kind, with a good .prev and with none: the boot run, a
+        revive, a dry run, the census and three records each say the record could not be read, name it, give the one
+        step and start nothing; after them the record and .prev are each byte for byte what they were."""
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        self.start_lane("alpha", "Alpha Lane")
+        self.start_lane("beta", "Beta Lane")
+        self.assertEqual(self.tg("record")[0], 0)
+        time.sleep(1.1)
+        self.assertEqual(self.tg("record")[0], 0)
+        good, good_prev = open(lanes, "rb").read(), open(lanes + ".prev", "rb").read()
+        self.assertEqual(len(json.loads(good_prev)["lanes"]), 2)
+        self.reboot()
+        n = len(self.launches())
+        boot = {"TARDIGRADE_FAKE_UPTIME_S": "100", "TARDIGRADE_FAKE_BOOT_ID": "boot-b"}
+        for kind, make, why in self.UNREAD_KINDS:
+            for prev in (True, False):
+                at = (kind, "with .prev" if prev else "no .prev")
+                bad = make(good)
+                with open(lanes, "wb") as f:
+                    f.write(bad)
+                if prev:
+                    with open(lanes + ".prev", "wb") as f:
+                        f.write(good_prev)
+                elif os.path.lexists(lanes + ".prev"):
+                    os.remove(lanes + ".prev")
+                for p in (self.state("revived-boot-b"), self.state("record-unread.json")):
+                    if os.path.lexists(p):
+                        os.remove(p)
+                step = ([f"mv -- {shlex.quote(lanes)} {shlex.quote(lanes + '.unread-')}", f"cp -p -- "
+                         f"{shlex.quote(lanes + '.prev')} {shlex.quote(lanes)}", " -I ", " revive"] if prev else
+                        [f"mv -- {shlex.quote(lanes)} {shlex.quote(lanes + '.unread-')}"])
+                runs = [(("revive", "--boot"), "revive --boot", "no session was started and nothing was written", 3),
+                        (("revive",), "revive", "no session was started and nothing was written", 3),
+                        (("revive", "--dry-run"), "revive", "this dry run cannot say which sessions a revive would "
+                                                            "start", 3),
+                        (("census",), "census", "which sessions are on it, and which of them are down, cannot be told",
+                         1)] + [(("record",), "record", "nothing was written: not the record, not its copy", 3)] * 3
+                for form, who, done, code in runs:
+                    rc, out = self.tg(*form, **boot)
+                    self.assertEqual(rc, code, (at, form, out))
+                    self.assertIn(f"{who}: the record {lanes} could not be read ({why}", out, (at, form))
+                    self.assertIn(f"), so {done}. ", out, (at, form))
+                    self.assertIn("The copy made before it" if prev else "There is no copy of it", out, (at, form))
+                    for s in step:
+                        self.assertIn(s, out, (at, form, s))
+                    self.assertNotIn("0 to look at", out, (at, form))
+                    self.assertNotIn("Last record: never", out, (at, form))
+                    self.assertNotIn("Traceback", out, (at, form))
+                time.sleep(2)
+                self.assertEqual(len(self.launches()), n, (at, "nothing was started"))
+                self.assertEqual(open(lanes, "rb").read(), bad, at)
+                if prev:
+                    self.assertEqual(open(lanes + ".prev", "rb").read(), good_prev, at)
+                else:
+                    self.assertFalse(os.path.lexists(lanes + ".prev"), at)
+                self.assertEqual([x for x in os.listdir(os.path.dirname(lanes)) if x.endswith(".new")], [], at)
+        # the log has record's line once within the hour: the timer runs every 5 minutes
+        log = fread(self.state("tardigrade.log"))
+        self.assertEqual(log.count("record: the record "), len(self.UNREAD_KINDS) * 2, log[-3000:])
+        # the record reads again: record writes, and .prev is made from that readable record
+        with open(lanes, "wb") as f:
+            f.write(good)
+        rc, out = self.tg("record", **boot)
+        self.assertNotIn("could not be read", out)
+        # no revive ran in this start (each stopped), so the record is still held for it, as after any restart
+        self.assertIn("record: skipped (the machine just started and this boot's revive has not finished)", out)
+        self.assertEqual(open(lanes, "rb").read(), good)
+        self.assertFalse(os.path.lexists(self.state("record-unread.json")), "said again at the next unread record")
+
+    def test_G1_23_the_step_for_a_record_that_could_not_be_read_takes_every_folder_whole_and_runs_no_canary(self):
+        """G1.23 (T142) with family rule 58, ruled 2026-12-06: the step's commands are printed for a person to type in a
+        shell of the systems Tardigrade runs on today; a home whose path holds a space, &, an apostrophe and a letter
+        outside ASCII, with commands planted in its name, is taken whole. Each printed command but the last (revive)
+        is run here through /bin/sh as printed: the record is set aside, .prev is put in its place, and no planted
+        command ran."""
+        weird = os.path.join(self.tmp, "a b&touch C1&'x'$(touch C2)`touch C3`;touch C4;é")
+        cfgd = os.path.join(weird, ".config", "windstorm-tardigrade")
+        os.makedirs(cfgd, mode=0o700)
+        os.chmod(cfgd, 0o700)       # as the tool keeps it, so the census's first words are about the record
+        with open(os.path.join(weird, "tardigrade-test-home"), "w") as f:
+            f.write(MARK_TEXT + "\n")
+        lanes = os.path.join(cfgd, "lanes.json")
+        prev = {"version": 1, "recorded_at": int(time.time()) - 600, "lanes": [], "down": []}
+        with open(lanes + ".prev", "w") as f:
+            json.dump(prev, f)
+        with open(lanes, "wb") as f:
+            f.write(b"")
+        rc, out = self.tg("census", HOME=weird)
+        self.assertEqual(rc, 1, out)
+        cmds = [x for x in out.splitlines() if x.startswith(("mv -- ", "cp -p -- "))]
+        self.assertEqual(len(cmds), 2, out)
+        run = os.path.join(self.tmp, "run-here")
+        os.makedirs(run)
+        for c in cmds:
+            r = subprocess.run(["/bin/sh", "-c", c], cwd=run, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, (c, r.stderr))
+        self.assertEqual(json.load(open(lanes)), prev)
+        self.assertEqual(len([x for x in os.listdir(cfgd) if x.startswith("lanes.json.unread-")]), 1)
+        for canary in ("C1", "C2", "C3", "C4"):
+            for d in (run, self.tmp, weird):
+                self.assertFalse(os.path.lexists(os.path.join(d, canary)), (canary, d))
+
+    # ----- G1.24 (T140, T146, T158), ruled 2026-12-06: every whole write is flushed before its rename -----
+    def fsync_spy(self):
+        """the order of os.fsync and os.replace as the tool calls them in this process: ("fsync", what the descriptor
+        names) and ("replace", from, to); both still do what they do"""
+        from unittest import mock
+        seen, real_fsync, real_replace = [], os.fsync, os.replace
+
+        def fsync(fd):
+            seen.append(("fsync", os.readlink(f"/proc/self/fd/{fd}")))
+            return real_fsync(fd)
+
+        def replace(a, b, **kw):
+            seen.append(("replace", a, b))
+            return real_replace(a, b, **kw)
+        for p in (mock.patch("os.fsync", fsync), mock.patch("os.replace", replace)):
+            p.start()
+            self.addCleanup(p.stop)
+        return seen
+
+    def test_G1_24_a_whole_write_is_flushed_with_fsync_before_its_rename_and_its_folder_after(self):
+        """G1.24 (T140, T146, T158's service files), ruled 2026-12-06: write_whole writes a new file, flushes it with
+        fsync, renames it over the old one, then flushes the folder (POSIX). Read at 5d2c728: no fsync at all, and the
+        record's copy (.prev), the lock's owner file and each session's start file were written by other roads (the
+        first two in place). Each of them, and the record, the settings and the progress file, is written here by the
+        tool's own functions in this process, and the calls are read in their order."""
+        tg = self.load_tool()
+        seen = self.fsync_spy()
+        state = os.path.join(self.home, ".local", "state", "windstorm-tardigrade")
+
+        def wrote(path, did):
+            del seen[:]
+            did()
+            folder = os.path.dirname(path)
+            # its own three calls first (a writer may write a second file after, as the settings keep a copy)
+            self.assertEqual(seen[:3], [("fsync", path + ".new"), ("replace", path + ".new", path),
+                                        ("fsync", folder)], path)
+            self.assertFalse(os.path.lexists(path + ".new"), path)
+        probe = os.path.join(state, "probe.json")
+        wrote(probe, lambda: tg.write_whole(probe, "x" * 5000, 0o600))
+        self.assertEqual(fread(probe), "x" * 5000)
+        wrote(tg.CFG_FILE, lambda: tg.save_cfg_key("stagger_s", 7))     # a value that changes, so it is written
+        wrote(tg.progress_path(), lambda: tg.write_progress({"began": 1, "sessions": {}}))
+        tg.WRITE_LET[0] = True
+        wrote(tg.TABLE, lambda: tg.write_table({"version": 1, "lanes": [], "down": []}))
+        wrote(tg.TABLE + ".prev", tg.keep_prev)           # the record just written reads, so it is the copy
+        self.assertEqual(fread(tg.TABLE + ".prev"), fread(tg.TABLE))
+        lock = os.path.join(state, "lock")      # take_lock makes the folder itself
+        wrote(os.path.join(lock, "owner"), lambda: self.assertIs(tg.take_lock(lock, os.path.join(lock, "owner")), True))
+        self.start_lane("alpha", "Alpha Lane")      # a row as the record holds it, for the start file
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        r = tg.read_table()["lanes"][0]
+        start = os.path.join(tg.launch_dir(), r["session_id"] + ".sh")
+        wrote(start, lambda: tg.write_launch_file(r))
+        # no other road: in the script, os.replace and an open for writing of a kept file are in write_whole alone
+        src = fread(SCRIPT)
+        self.assertEqual(src.count("os.replace("), 1, "os.replace outside write_whole")
+        self.assertNotIn("shutil.copyfile(", src)
+
+    def test_G1_24_a_refused_fsync_is_a_refused_write_and_a_refused_folder_flush_is_logged_once(self):
+        """G1.24, ruled 2026-12-06: (ii) the system refusing the file's fsync is a refused write: the old file stands
+        byte for byte, no .new is left, and the OSError names the file. A refused flush of the folder after the rename
+        is neither: the new file is in place and whole, one log line names what the system said, nothing is raised."""
+        import errno
+        tg = self.load_tool()
+        state = os.path.join(self.home, ".local", "state", "windstorm-tardigrade")
+        p = os.path.join(state, "probe.json")
+        tg.write_whole(p, "before\n", 0o600)
+        os.environ["TARDIGRADE_FAKE_REFUSE"] = "fsync probe.json:EIO"
+        self.addCleanup(os.environ.pop, "TARDIGRADE_FAKE_REFUSE", None)
+        with self.assertRaises(OSError) as cm:
+            tg.write_whole(p, "after\n", 0o600)
+        self.assertEqual((cm.exception.errno, cm.exception.filename), (errno.EIO, p))
+        self.assertEqual(fread(p), "before\n")
+        self.assertFalse(os.path.lexists(p + ".new"))
+        os.environ["TARDIGRADE_FAKE_REFUSE"] = "fsync folder probe.json:EIO"
+        tg.write_whole(p, "after\n", 0o600)
+        self.assertEqual(fread(p), "after\n")
+        self.assertFalse(os.path.lexists(p + ".new"))
+        log = fread(tg.LOG)
+        self.assertEqual(log.count(f"{p} is written and in place; the system refused to flush its folder {state} "
+                                   "afterwards (EIO: Input/output error), so that rename may not be written to the "
+                                   "disk yet"), 1, log)
+
+    def test_G1_24_on_windows_a_stand_in_the_folder_flush_is_skipped_by_design_and_the_write_is_whole(self):
+        """G1.24 (iii), ruled 2026-12-06, a stand-in on Linux, no Windows proof: on Windows a folder cannot be opened to
+        be flushed, so write_whole skips that step there by design and the file is still flushed before its rename.
+        Here sys.platform is set to "win32" in this process around the write; the same test on a real Windows Python
+        leaves it as it is."""
+        from unittest import mock
+        tg = self.load_tool()
+        seen = self.fsync_spy()
+        p = os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "probe.json")
+        tg.write_whole(p, "before\n", 0o600)
+        del seen[:]
+        with mock.patch.object(sys, "platform", sys.platform if sys.platform.startswith("win") else "win32"):
+            tg.write_whole(p, "y" * 3000, 0o600)
+            self.assertEqual(tg.flush_folder(os.path.dirname(p), p), "skipped")
+        self.assertEqual(seen, [("fsync", p + ".new"), ("replace", p + ".new", p)])
+        self.assertEqual(fread(p), "y" * 3000)
+        self.assertFalse(os.path.lexists(p + ".new"))
 
     def test_G5_9_setup_keeps_sessions_that_are_down_on_the_record(self):
         # T35: on a real Linux machine whose sessions had vanished together, setup's first record was a forced
@@ -9285,6 +9817,29 @@ end(0)
         self.assertIn("You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: "
                       "sudo apt install git, typed in a terminal of your own.", need)
         self.assertIn("The one-file road below clones with it too.", need)
+
+    def test_G5_63_the_skills_frontmatter_reads_in_strict_yaml_with_its_single_quotes_whole(self):
+        """Seen 2026-12-06 in the workflow's skill-spec job on the 0.1.11 build (5d2c728): the description, in single
+        quotes, held "a person's" with its apostrophe not doubled, and a strict YAML reader stopped there. This suite
+        had no reader of it. In single quotes YAML takes an apostrophe only doubled: every one of the description is
+        read here, and where a YAML reader is on the machine it loads the frontmatter as the workflow does."""
+        t = fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md"))
+        head = t.split("---", 2)[1]
+        line = [x for x in head.split("\n") if x.startswith("description: ")]
+        self.assertEqual(len(line), 1)
+        v = line[0][len("description: "):]
+        if v.startswith("'"):
+            self.assertTrue(v.endswith("'") and len(v) > 1, v[-40:])
+            self.assertEqual(re.findall(r"(?<!')'(?!')", v[1:-1]), [], "an apostrophe in single quotes is doubled")
+        try:
+            import yaml
+        except ImportError:     # the apostrophe half above ran; the strict load is read by name in skill-spec
+            sys.stderr.write("\nG5.63: no YAML reader on this machine, so only the apostrophe half was read here; the "
+                             "strict YAML load is read by the workflow's skill-spec job\n")
+            return
+        d = yaml.safe_load(head)
+        self.assertTrue(isinstance(d, dict) and d.get("name") and d.get("description"))
+        self.assertLessEqual(len(d["description"]), 1024)
 
     def test_G5_52_the_readme_the_plugin_and_the_skill_promise_the_name_you_gave_it_not_the_same_name(self):
         """T186: seen 2026-12-03 on a stock Ubuntu 26.04.1, Claude Code 2.1.336, sessions never named: Claude Code gave
@@ -11767,13 +12322,14 @@ end(0)
                  "cannot carry the path of the Python": (olds["0.1.10.4"], "0.1.10.4", {"python": odd}),
                  "Tardigrade found no other Python": (olds["0.1.10.4"], "0.1.10.4", {}),
                  "tmux is not installed": (olds["0.1.10.4"], "0.1.10.4", {}),
-                 "they are yours, and setup does not write over them": (olds["0.1.10.4"], "0.1.10.4", {}),
+                 "each a file of yours, or one of Tardigrade's that was damaged, and setup does not write over them":
+                     (olds["0.1.10.4"], "0.1.10.4", {}),
                  "cannot reach a systemd user manager": (olds["0.1.10.4"], "0.1.10.4", {})}
 
         def stopped(stop, copy, **kw):
             place(copy, **kw)
             try:
-                if stop.startswith("they are"):
+                if stop.startswith("each a file of yours"):
                     with open(unit, "w", encoding="utf-8") as f:
                         f.write("[Unit]\nDescription=a person's own\n")
                 if stop.startswith("cannot reach"):
@@ -11802,7 +12358,7 @@ end(0)
                 self.assertEqual(out.count("copy installed on this computer"), 1, out)
                 first, rest = out.split("\n", 1)
                 self.assertTrue(first.startswith("Nothing will be brought back until "), out)
-                if stop.startswith("they are"):     # its step stands before "Nothing was installed"; with the line, after it
+                if stop.startswith("each a file of yours"):     # its step stands before "Nothing was installed"; with the line, after it
                     a, b = "Move them out of the way, then run setup again. ", "Nothing was installed, and no file or folder was made."
                     self.assertEqual(plain.count(a + b), 1, plain)
                     plain = plain.replace(a + b, b + " Move the files named above out of the way, then run setup again.")
@@ -12357,6 +12913,65 @@ class Windows(Base):
         self.assertIn("Alpha Lane:", out)
         self.assertIn("attach -t '=alpha'", out)
 
+
+    def test_G4_12_on_a_mac_the_line_for_a_window_reaches_osascript_as_an_argument_and_its_answer_is_read(self):
+        """G4.12 (T126), ruled 2026-12-06 for 0.1.11. Read at 5d2c728: open put the attach line inside the text of
+        the script it handed osascript and did not read osascript's answer; on macOS 27.2.1 a name with a double
+        quote or a backslash made that text a syntax error, so no window opened and the tool said it had. Now the
+        script's text is the same words for every name, the line arrives as its one argument, whole, and "opened a
+        window" is said only on exit code 0; otherwise one line says so and the next line is the line to type.
+        This stand-in osascript holds a belief about osascript (on run argv); open itself is seen on a real Mac in
+        the Monday Mac walk."""
+        import io
+        from contextlib import redirect_stdout
+        tg = self.load_tool()
+        script = ["-e", "on run argv", "-e", 'tell application "Terminal" to do script (item 1 of argv)',
+                  "-e", "end run"]
+        names = ['say "hi"', "back\\slash", "dollar $HOME `x` 'q'", "semi;", "plain"]
+        sock = os.path.join(self.tmp, "a b", "sock")
+        rows = [{"window": False, "host": "tmux", "tmux_socket": sock, "tmux_session": n, "name": f"Lane {i}",
+                 "session_id": f"{i}" * 8} for i, n in enumerate(names)]
+        answers = {2: (1, "", "0:4: syntax error: A identifier can't go after this \"\". (-2740)\n"), 3: (99, "", "")}
+        kept = []
+
+        def osascript(argv, timeout=30, env=None):     # keeps its arguments; answers by the turn of the session
+            kept.append(list(argv))
+            return answers.get(len(kept) - 1, (0, "", ""))
+        ids = {n: f"${i}" for i, n in enumerate(names)}
+        tg.tmux = lambda s, *a, **k: (0, "".join(f"{ids[n]}\t{n}\n" for n in names)) if "list-sessions" in a else (1, "")
+        tg.live = lambda with_launch=False: (rows, None, None)
+        tg.run_err = osascript
+        tg.run = lambda argv, timeout=30, env=None: osascript(argv)[:2] if argv[0] == "osascript" else (1, "")
+        tg.MAC, tg.DRY = True, False
+        tg.CFG["tmux"] = "/opt/homebrew/bin/tmux"
+        out = io.StringIO()
+        try:
+            with redirect_stdout(out):
+                rc = tg.open_windows()
+        finally:
+            tg.MAC = False
+        out = out.getvalue()
+        self.assertEqual(len(kept), len(names), out)
+        for r, argv in zip(rows, kept):
+            n = r["tmux_session"]
+            target = f"={n}" if tg.plain_name(n) else ids[n]
+            self.assertEqual(argv[:-1], ["osascript"] + script, "the script's text is the same for every name")
+            self.assertEqual(shlex.split(argv[-1]), [tg.CFG["tmux"], "-S", sock, "attach", "-t",
+                                                     target[:-1] + "\;" if target.endswith(";") else target], n)
+        lines = out.split("\n")
+        for i in (0, 1, 4):
+            self.assertIn(f"opened a window for Lane {i}", lines)
+        for i in (2, 3):
+            self.assertNotIn(f"opened a window for Lane {i}", out)
+        at = lines.index("open: Lane 2: NO window was opened: osascript, asked to open one in Terminal, failed with "
+                         "exit code 1, in its own words: 0:4: syntax error: A identifier can't go after this \"\". "
+                         "(-2740). To see that session, type the line on the next line in a terminal:")
+        self.assertEqual(lines[at + 1], kept[2][-1])
+        at = lines.index("open: Lane 3: osascript could not be run, or gave no answer in 15 seconds, so whether a "
+                         "window opened is not known. To see that session, type the line on the next line in a "
+                         "terminal:")
+        self.assertEqual(lines[at + 1], kept[3][-1])
+        self.assertEqual(rc, 1, out)
 
     def test_G4_3_each_tab_is_attached_at_the_start_not_after_the_last_start(self):
         herdr = self.script("herdr", fread(FAKE_HERDR))
@@ -14773,7 +15388,9 @@ class Strand(unittest.TestCase):
         with self.subTest("the description's one lead to setup"):
             skill = fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md"))
             desc = re.search(r"(?m)^description: (.*)$", skill.split("\n---", 1)[0]).group(1)
-            leads = [x for x in re.split(r"(?<=\.) ", desc) if re.search(r"\bsetup\b", x) and "after installing" in x]
+            if len(desc) > 1 and desc[0] == desc[-1] == "'":     # read as YAML reads a single-quoted value (G5.63)
+                desc = desc[1:-1].replace("''", "'")
+            leads =[x for x in re.split(r"(?<=\.) ", desc) if re.search(r"\bsetup\b", x) and "after installing" in x]
             self.assertEqual(len(leads), 1, desc)
             lead = leads[0]
             self.assertIn("a person's own Claude Code", lead)
