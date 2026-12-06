@@ -285,6 +285,43 @@ def gone_soon(find, within=5.0):
         time.sleep(0.2)
 
 
+class Said:
+    """A child's merged output, read on a thread as it comes. until() waits for a line holding a text, with a limit,
+    where a fixed sleep stood: seen 2026-12-05 on the 3.14 leg of a whole run on a loaded machine (CPU pressure
+    avg60 27-30), uninstall had not reached its read of the lock in a fixed 2 s, the test let the lock go, and
+    uninstall never waited. The lock is let go only once uninstall has said it waits."""
+
+    def __init__(self, proc):
+        self.proc, self.lines = proc, []
+        self.reader = threading.Thread(target=self._pump, daemon=True)
+        self.reader.start()
+
+    def _pump(self):
+        for line in self.proc.stdout:
+            self.lines.append(line)
+
+    def until(self, want, limit=60.0):
+        end = time.time() + limit
+        while time.time() < end:
+            if any(want in x for x in list(self.lines)):
+                return True
+            if self.proc.poll() is not None and not self.reader.is_alive():
+                return False
+            time.sleep(0.05)
+        return False
+
+    def said_until(self, test, want, limit=60.0):
+        """until(), or the test fails naming the limit and what the child said."""
+        if not self.until(want, limit):
+            test.fail(f"not said within {limit:g} s (or the child ended first): {want!r}; it said: "
+                      f"{''.join(self.lines)[-800:]!r}")
+
+    def out(self, timeout=60):
+        self.proc.wait(timeout=timeout)
+        self.reader.join(timeout)
+        return "".join(self.lines)
+
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "tardigrade.py")
 MARK_TEXT = "made by Windstorm Tardigrade's test suite for one run in this scratch home"
@@ -2532,7 +2569,9 @@ class Revive(Base):
         first = os.path.join(self.tmp, "first-start")
         self.lived_in(self.LIVED_IN_TMUX, f'trap "" HUP\nif [ ! -e {shlex.quote(first)} ]; then : > {shlex.quote(first)}; '
                                           'read -p "Pick a profile: " x; sleep 3; fi\n')
-        self.cfg({"retry_min": 0.1, "claude_command": None})
+        # retry_min 1, not 0.1: seen 2026-12-06 on the 3.14 leg of a whole run (CPU pressure avg60 89-93), a slow first
+        # start used up 6 s, so the run gave up before the retry this test is about; the run ends once it is up
+        self.cfg({"retry_min": 1, "claude_command": None})
         self.other_up()
         n = len(self.launches())
         rc, out = self.tg("revive")
@@ -2554,12 +2593,19 @@ class Revive(Base):
         pane would leave the command running beside a new copy; the retry leaves it alone, and the session's one
         copy starts when the command is done."""
         sid = self.one_up_one_down()
-        fifo = os.path.join(self.tmp, "hold")
-        os.mkfifo(fifo)
-        cmd = (f"bash -c 'read -t 8 x <> {shlex.quote(fifo)}; exec {shlex.quote(os.path.join(self.bin, 'claude'))} "
-               '"$@"\' bash')
+        # The command is held until the log says the retry left it alone, or that the run is over (as a version
+        # that replaced the pane would say it), never by a clock (at most 60 s): seen 2026-12-06 on the 3.14 leg of a
+        # whole run (CPU pressure avg60 89-93), a slow first start used up the run's 6 s, so it gave up before the
+        # retry this test is about. retry_min 1: the run ends once the session is up.
+        log = shlex.quote(self.state("tardigrade.log"))
+        left = shlex.quote("Alpha Lane: its start file was read in its pane and its command has not ended; not starting "
+                           "it again there")
+        ended = shlex.quote("revive: [0-9]+ started, ")
+        hold = (f"for i in $(seq 600); do {{ grep -qF -- {left} {log} || grep -qE -- {ended} {log}; }} 2>/dev/null "
+                "&& break; sleep 0.1; done; exec " + shlex.quote(os.path.join(self.bin, "claude")) + ' "$@"')
+        cmd = "bash -c " + shlex.quote(hold) + " bash"
         self.lived_in(self.LIVED_IN_TMUX, 'trap "" HUP\n')
-        self.cfg({"retry_min": 0.1, "claude_command": cmd})
+        self.cfg({"retry_min": 1, "claude_command": cmd})
         self.other_up()
         n = len(self.launches())
         rc, out = self.tg("revive")
@@ -4976,8 +5022,15 @@ class Revive(Base):
         self.assertEqual(self.typed(), [])
 
     def test_G2_44_a_start_that_is_up_a_little_late_is_looked_after_at_once(self):
-        # seen on a Mac: the first start after login waited on the network for its login and missed the 8 s look
-        self.cfg({"settle_s": 1, "retry_gap_s": 60, "claude_command": "sleep 3; claude"})
+        # seen on a Mac: the first start after login waited on the network for its login and missed the 8 s look.
+        # The late start is held until the log has the line it must come after, never by a clock (at most 60 s):
+        # seen 2026-12-05 on the 3.14 leg of a whole run on a loaded machine (CPU pressure avg60 27-30), a held 5 s
+        # was shorter than the stall before Alpha's first look, so Alpha was up at once and nothing was given up.
+        def held_until(line):
+            return (f"for i in $(seq 600); do grep -qF -- {shlex.quote(line)} {shlex.quote(self.state('tardigrade.log'))}"
+                    " 2>/dev/null && break; sleep 0.1; done")
+        self.cfg({"settle_s": 1, "retry_gap_s": 60,
+                  "claude_command": held_until("Alpha Lane: not running yet (attempt 1)") + "; claude"})
         sid_a = self.recorded_then_rebooted()
         n = len(self.launches())
         t0 = time.time()
@@ -4993,7 +5046,8 @@ class Revive(Base):
         b = self.start_lane("beta", "Beta Lane")
         self.tg("record", "--force")
         self.reboot()
-        self.script("lateclaude", '#!/bin/bash\ncase " $* " in *" %s "*) sleep 5;; esac\nexec claude "$@"\n' % sid_a)
+        self.script("lateclaude", '#!/bin/bash\ncase " $* " in *" %s "*) %s;; esac\nexec claude "$@"\n'
+                    % (sid_a, held_until("Alpha Lane: GAVE UP after")))
         self.cfg({"settle_s": 1, "retry_min": 0.03, "retry_gap_s": 60, "claude_command": "lateclaude",
                   "wake": "note", "watch_min": 0.25})
         with open(os.path.join(self.home, "status"), "w") as f:
@@ -9829,15 +9883,16 @@ end(0)
         with open(self.state("lock/owner"), "w") as f:
             f.write(f"boot-a {holder.pid}\n")
         un = subprocess.Popen([sys.executable, "-I", SCRIPT, "uninstall"], stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, env=self.env)
+                              stderr=subprocess.STDOUT, encoding="utf-8", env=self.env)
         self.pids.append(un.pid)
-        time.sleep(2)
+        said = Said(un)
+        said.said_until(self, f"Waiting: a revive is starting sessions right now (process {holder.pid})")
         self.assertIsNone(un.poll())
         self.assertTrue(os.path.exists(copy))
         self.assertTrue(os.path.exists(os.path.join(ud, "windstorm-tardigrade-revive.service")))
         os.remove(self.state("lock/owner"))
         os.rmdir(self.state("lock"))
-        out = un.communicate(timeout=60)[0]
+        out = said.out()
         self.assertEqual(un.returncode, 0, out)
         self.assertIn(f"Waiting: a revive is starting sessions right now (process {holder.pid})", out)
         self.assertIn("Nothing has been removed yet.", out)
@@ -9990,13 +10045,15 @@ end(0)
         with mock.patch.dict(os.environ, TARDIGRADE_FAKE_BOOT_ID="boot-a", TARDIGRADE_FAKE_UPTIME_S="100000"):
             self.assertIs(tg.take_lock(lock, os.path.join(lock, "owner")), True)
         un = subprocess.Popen([sys.executable, "-I", SCRIPT, "uninstall"], stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, env=self.env)
+                              stderr=subprocess.STDOUT, encoding="utf-8", env=self.env)
         self.pids.append(un.pid)
-        time.sleep(2)
+        said = Said(un)
+        seen = said.until(f"Waiting: a revive is starting sessions right now (process {os.getpid()})")
         still = un.poll() is None
         there = os.path.exists(copy)
         tg.free_lock(lock)
-        out = un.communicate(timeout=60)[0]
+        out = said.out()
+        self.assertTrue(seen, f"not said within 60 s (or uninstall ended first); it said: {out[-800:]!r}")
         self.assertTrue(still and there, out)
         self.assertEqual(un.returncode, 0, out)
         self.assertIn(f"Waiting: a revive is starting sessions right now (process {os.getpid()}), and uninstall takes "
@@ -10017,13 +10074,15 @@ end(0)
         with open(os.path.join(lock, "owner"), "w") as f:
             f.write("boot-a\n")          # a write cut off after the boot
         un = subprocess.Popen([sys.executable, "-I", SCRIPT, "uninstall"], stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, env=self.env)
+                              stderr=subprocess.STDOUT, encoding="utf-8", env=self.env)
         self.pids.append(un.pid)
-        time.sleep(2)
+        said = Said(un)
+        seen = said.until("Waiting: whether a revive holds its lock could not be told")
         still, there = un.poll() is None, (os.path.exists(copy), os.path.exists(unit))
         os.remove(os.path.join(lock, "owner"))
         os.rmdir(lock)
-        out = un.communicate(timeout=60)[0]
+        out = said.out()
+        self.assertTrue(seen, f"not said within 60 s (or uninstall ended first); it said: {out[-800:]!r}")
         self.assertTrue(still, out)
         self.assertEqual(there, (True, True), out)
         self.assertEqual(un.returncode, 0, out)
