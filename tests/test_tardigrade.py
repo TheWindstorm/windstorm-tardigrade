@@ -5356,21 +5356,30 @@ class Revive(Base):
     def test_G2_34_several_starts_at_once_each_decided_alone(self):
         import re
         # the starts are timed here, not the notes (which wait one at a time per login, G2.45)
-        self.cfg({"settle_s": 3, "starts_at_once": 3, "load_max": 50, "load_wait_s": 0, "wake": "idle"})
+        # 0.1.11: the overlap is read from the tool's own lines, not from the clock. A start stays "not yet seen up"
+        # for settle_s after it; with 12 s, a second start decided inside that wait shows "2 of at most 3" even on a
+        # loaded machine (decisions 5 to 10 s apart at load 99 on 12-06). Starts one after another never show more
+        # than 1. The clock limit (15 s with a 3 s wait) went red under load with the overlap there (11-22, 12-05,
+        # 12-06 twice): it was the test's patience, not a promise; T1 promises the overlap, no time.
+        self.cfg({"settle_s": 12, "starts_at_once": 3, "load_max": 50, "load_wait_s": 0, "wake": "idle"})
         ids = [self.start_lane(f"lane{i}", f"Lane {i}") for i in range(6)]
         self.tg("record", "--force")
         self.reboot()
         n = len(self.launches())
         t0 = time.time()
-        rc, out = self.tg("revive", TARDIGRADE_FAKE_LOAD=99)
+        try:
+            rc, out = self.tg("revive", TARDIGRADE_FAKE_LOAD=99)
+        except subprocess.TimeoutExpired:
+            self.fail(f"the revive had not ended after 240 s; load average {os.getloadavg()}")
         took = time.time() - t0
         self.wait_launches(n + 6)
         self.assertEqual(sorted(x["sid"] for x in self.launches()[n:]), sorted(ids))
-        # six starts with a 3-second wait each take at least 18 s one after another; the waits overlapped
-        self.assertLess(took, 15, out)
         flying = [int(m) for m in re.findall(r"started \((\d+) of at most 3 not yet seen up\)", out)]
         self.assertEqual(len(flying), 6, out)
         self.assertLessEqual(max(flying), 3)
+        self.assertGreaterEqual(max(flying), 2, "a start decided while an earlier one waited: the waits overlap\n" + out)
+        # patience only: six 12 s waits one after another are 72 s; a loaded machine may be slower still
+        self.assertLess(took, 200, f"load average {os.getloadavg()}\n" + out)
         self.assertEqual(out.count("above load_max 50"), 6, "load_max is read again before each start")
         # two rows with one session id: neither is started
         t = self.table()
