@@ -48,8 +48,10 @@ has a test, and the tests ran on Python 3.9, 3.13 and 3.14.
   (T149, #150).** The wake-up note never says "this machine restarted" when it did not.
 - **On Linux, setup typed between a restart and the sessions' return no longer keeps them from coming back, and no
   longer lets them go (T153, #163).** On a Mac, still run setup while your sessions are running.
-- **Nothing Tardigrade starts leaves your account's service manager listed as failed at a last logout (T154,
-  #164).**
+- **A session Tardigrade started whose Claude Code is still running at a last logout no longer leaves your
+  account's service manager listed as failed (T154, #164).** Its shell ends once Claude Code has returned. A session
+  whose Claude Code had already ended keeps its shell, as before, and that shell still leaves the service manager
+  listed as failed until your next login (seen with 0.1.11, stand-in sessions).
 - **A revive that finds the lock of a run that did not finish names a cause only where it can tell one (T155,
   #165).** A boot run that a logout ends says so in the log.
 - **Where the record job is skipped because this boot's revive has not run, the census header says so (T150,

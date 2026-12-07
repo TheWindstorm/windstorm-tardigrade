@@ -563,9 +563,13 @@ Setup tells you this for your machine. It never changes it for you.
   minutes, and revive then no longer brings them back (the census still lists them under DOWN with their
   folders). When sessions ended this way up to 0.1.10, the system listed your account's service manager as
   failed until your next login (seen, below). From 0.1.11 the shell of each session Tardigrade started ends when the
-  service manager stops it, once Claude Code has returned, instead of staying until the stop's time runs out
-  (tested with stand-in sessions; not yet seen at a real last logout, and a real session slower to end than that
-  time is still killed: not seen). With lingering on they stay.
+  service manager stops it, if Claude Code is still running in it then: once Claude Code has returned, instead of
+  staying until the stop's time runs out (tested with stand-in sessions; not yet seen with a real session, and a
+  real session slower to end than that time is still killed: not seen). A session whose Claude Code had already
+  ended before that last logout keeps its shell, as before, and that shell holds the stop until its time runs out
+  (5 s on a stock Ubuntu 24.04 machine, where Ubuntu's own systemd package sets it), so the system lists your
+  account's service manager as failed until your next login (seen with 0.1.11, stand-in sessions). With lingering
+  on they stay.
   What was seen of these limits with the 0.1.10.4 work, before the first two were cured in 0.1.11, on 2026-11-26 on a
   stock Ubuntu 24.04 virtual machine (systemd 255) with lingering off and stand-in sessions throughout. The
   first limit, two trials: with nothing changed, a first
