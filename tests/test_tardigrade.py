@@ -2743,8 +2743,12 @@ class Revive(Base):
         left = shlex.quote("Alpha Lane: its start file was read in its pane and its command has not ended; not starting "
                            "it again there")
         ended = shlex.quote("revive: [0-9]+ started, ")
-        hold = (f"for i in $(seq 600); do {{ grep -qF -- {left} {log} || grep -qE -- {ended} {log}; }} 2>/dev/null "
-                "&& break; sleep 0.1; done; exec " + shlex.quote(os.path.join(self.bin, "claude")) + ' "$@"')
+        # Only shells under the pane while it waits (seen 2026-12-07 on the 3.9 leg, and 1 run in 6 alone: with a
+        # sleep or a grep under it, the retry names that program and says "busy", never the line this test reads):
+        # bash's own read on a pipe it holds open is the pause, and [[ ]] on the log read by bash is the look.
+        hold = (f"e={ended}; exec {{w}}<> <(:); for ((i = 0; i < 600; i++)); do t=$(< {log}) 2>/dev/null; "
+                f"[[ $t == *{left}* || $t =~ $e ]] && break; read -t 0.1 -u $w; done; exec "
+                + shlex.quote(os.path.join(self.bin, "claude")) + ' "$@"')
         cmd = "bash -c " + shlex.quote(hold) + " bash"
         self.lived_in(self.LIVED_IN_TMUX, 'trap "" HUP\n')
         self.cfg({"retry_min": 1, "claude_command": cmd})
