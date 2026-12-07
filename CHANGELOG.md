@@ -1,5 +1,170 @@
 # Changelog
 
+## 0.1.11 (2026-12-08)
+
+This version is about two things: the way back in after a restart, and that every line the tool prints says only
+what it read. Each item names its row in [PROMISES.json](PROMISES.json) and its issue. Every row due in this version
+has a test, and the tests ran on Python 3.9, 3.13 and 3.14.
+
+### The record
+
+- **Before 0.1.11, a record that could not be read was taken for no sessions, and the next record could write over
+  the good copy beside it; 0.1.11 says it could not be read and changes nothing (T142, #156).** Reading the record
+  has three answers: read, not there, could not be read. The census, a revive (the boot run and a dry run too) and
+  `let-go` say why it could not be read, start nothing and write nothing. Where the copy beside it reads, the line
+  says how many sessions that copy holds and from when, and gives the commands that put it back. The tool never
+  runs them itself.
+- **Before 0.1.11, one session whose Claude Code file gave a value of an unexpected kind could stop a restart from
+  bringing back any session; 0.1.11 leaves that one out, says so, and brings back the rest (T140, #154).** A record
+  never writes a row the tool cannot use. A running session whose Claude Code file gives no session id as text is not
+  written down, and the tool says so in one line, at most once an hour. The census says so every time it runs.
+  The tool never guesses a folder.
+- **Every file the tool writes whole is written to a new file, flushed to disk, then put in place of the old one
+  (T146, #162; T140, T158).** This covers the record and its copy, the settings, the lock, the start files, the
+  reports, the markers, the installed copy and the service files. A write the system refuses leaves the old file
+  as it was. On Windows the folder itself cannot be flushed, so that step is skipped there by design.
+- **One lock is held from a record's read to its write (T168, #181)**, whether the write comes from the timer, a
+  `record` you type, a revive writing a row from the down list, or `let-go`.
+- **A session whose own file cannot be read keeps its row as it was**, marked with when it could not be read. The
+  rest of the record is still written (T54, #59).
+- **A row's account is never changed or emptied without a log line** saying what it was and what it is now, and the
+  census names the change (T57, #63).
+- **Every record names the version that wrote it (T72, #78).**
+- **A session a revive was starting stays on the list a revive reads** until it is seen running, ended by its owner,
+  replaced, or let go (T103, #111).
+- **Under DOWN, "last seen" counts from the last record that saw the session running (T105, #113).**
+- **No line names a step that does nothing (T112, #120).** `record --force` typed where no session runs keeps the
+  record and says so. Letting every recorded session go is its own command, `tardigrade let-go`, never a flag of
+  `record`.
+- **Sessions that ended with your account's service manager, and not by your hand, are not let go by the record
+  job (T152, #152).**
+
+### Coming back after a restart or a login
+
+- **On Linux with lingering off, sessions come back at your first login after a restart, whenever it comes (T137,
+  #147).** The boot window is counted from the start of your account's service manager wherever that start can be
+  read.
+- **A login that starts your account's service manager anew brings back what the record holds, as after a restart
+  (T149, #150).** The wake-up note never says "this machine restarted" when it did not.
+- **On Linux, setup typed between a restart and the sessions' return no longer keeps them from coming back, and no
+  longer lets them go (T153, #163).** On a Mac, still run setup while your sessions are running.
+- **Nothing Tardigrade starts leaves your account's service manager listed as failed at a last logout (T154,
+  #164).**
+- **A revive that finds the lock of a run that did not finish names a cause only where it can tell one (T155,
+  #165).** A boot run that a logout ends says so in the log.
+- **Where the record job is skipped because this boot's revive has not run, the census header says so (T150,
+  #148).** It gives since when, why, and the one step that ends it.
+- **When this machine started is read, or said to be unreadable with why, never made up (T202, #199).** On a Mac,
+  sysctl is called by its full path. Where the start cannot be read, `record`, `revive` and `let-go` do nothing,
+  say so and end with exit 3.
+- **Setup never says it is set up while the machine's start cannot be read (T203, #200).**
+
+### Revive
+
+- **A command given a word it does not read does nothing, names the word, and ends with exit code 2 (T156,
+  #166).** In 0.1.10.4 a mistyped `--dry-run` with `revive` started the sessions for real, and `revive --only` with
+  no name started every session that was down.
+- **The exit code of a revive says whether every session is back (T121, #131).** 0 means all are back, and 10
+  means not every session is known to be back. The README and the skill name each code.
+- **A revive stopped part way, then run again, starts each session at most once (T85, #92).**
+- **A revive never starts a second copy of a session from a shell that is no longer that session's pane (T198,
+  #195).**
+- **`tardigrade revive --only NAME` finds a session of the down list too (T104, #112).** It either starts the
+  session or says in one line why not, with the one next step.
+- **A revive whose lock the system refuses ends in the tool's own words, never a traceback (T160, #167).** For a
+  full disk it says there is no space left there.
+- **No wake-up note is typed while a choice list is open on the screen (T182, #206).**
+- **`tardigrade report` never says "failed to start" of a session that runs (T209, #214).**
+- **What a program the tool starts gets from your environment is named (T88, #95).** The tmux server a revive
+  starts gets a set of variables chosen by name. The sessions get your environment through your own shell's start.
+
+### Names, tmux, and what other programs write
+
+- **Every tmux call of the tool's own carries `-u` (T109, #117)**, so tmux is read whole in a shell set to
+  `LC_ALL=C` and from the timer and the boot service.
+- **The tool never ends on a character it did not write (T114, #122):** a folder's name, a session's name, a line of
+  a transcript or of another program's output.
+- **A line is cut at the line feed alone (T118, #127)**, so a line that holds U+2028 or NEL is read whole.
+- **A session whose tmux name holds a backslash or a dollar sign comes back once, under the name it had (T116, #124;
+  T199, #196).** How tmux keeps such a name is asked of a tmux server of Tardigrade's own, which runs nothing of
+  yours (T200, #197).
+- **No argument handed to tmux ends a tmux command early, and no target names another session (T131, #141).**
+- **Under a tmux setting that ends sessions with no window attached, the session the tool makes to ask tmux lives
+  until its answer is read (T148, #159).** Your setting and your sessions are not changed.
+- **On a Mac, a window's line reaches osascript as an argument, never inside the script's text (T126, #134).**
+- **A line written to a reader that has stopped reading still ends with the exit code it promises (T208, #205).**
+  You get at most one line on stderr and never a traceback.
+
+### Setup, uninstall and the installed copy
+
+- **Setup from a script older than the installed copy stops and changes nothing (T51, #55).** It moves a machine
+  down only with `setup --downgrade`, which is the person's choice. The census and the boot report name a Claude
+  Code plugin whose version differs from the installed copy's (T99, #106).
+- **The census and setup say yes for the installed copy only where it is the copy setup wrote, read whole (T158,
+  #169).**
+- **Setup decides by what is on the disk and in systemd or launchd now, and reads back what a boot revive needs
+  before it says "set up" (T91, #98).**
+- **On Linux, where the user manager cannot be reached, setup stops before its first write (T95, #102).** It says
+  what systemd answered, that nothing was installed, and the one next step. On a Mac, where this account is not
+  logged in at the screen, it does the same (T83, #90). Row T134 (#144) holds the walk of that step.
+- **On a Mac, a job is taken off and read gone before it is loaded again (T107, #115).**
+- **The service files name a Python that no update of something else takes away (T101, #109).**
+- **Setup writes your config.json only when a value changes (T96, #103).**
+- **Reading the settings has three answers, and the settings last read whole stay in use (T143, #157).** What is
+  said of an older installed copy is said only where it is known (T167, #180).
+- **Uninstall reads each step's answer (removed, not there, or could not be removed) and leaves the home as setup
+  found it (T59, #65; T73, #79; T82, #89).** It removes the empty folders setup made, deepest first. Its last lines
+  say what a later setup does with each kept thing (T92, #99).
+- **A command that only reads, and every dry run, leaves the disk as it was (T81, #88; T125, #133).**
+- **The boot service and the timer go on until this tool's own `uninstall` (T60, #66).** Nothing setup writes names a
+  path inside a plugin cache version folder (T100, #108).
+- **A file in one of the tool's folders that does not begin as the tool's own files do is named as not known to be
+  the tool's, never as yours (T147, #158).**
+- **Every marker the tool keeps is readable by your account and this computer's administrators only (T69, #75).**
+
+### The census
+
+- **A missing history file is said as not there, never as could not be read (T89, #96).**
+- **The census says Herdr is not running only from Herdr's own answer, or says what was read and when (T94,
+  #101).**
+- **A `VAR=value` word in a start line is shown as `VAR=(set)` (T106, #114).**
+- **The census reads how the boot service's last run ended (T159, #170).**
+- **The line for the claude runs not counted as sessions says what was read of them, never who started them
+  (T165, #178).**
+
+### Windows
+
+- **On Windows, every command but `--version` and help stops with "Windows is not supported yet" and makes nothing
+  (T185, #207).** Use WSL instead. Output there is set to UTF-8 first (T191, #210), and the command named for
+  Windows is `python`, or `py -3`, never `python3` (T192, #211). Every file of the repository keeps LF line ends
+  (T190, #209).
+
+### The texts
+
+- **The README's first 20 lines say Tardigrade is built for a person's own Claude Code (T205, #202).** The README,
+  the plugin and the skill say a session comes back with the name you gave it (T186, #208).
+- **The README has a "Report a problem" section (T194, #213).**
+- **Where a text of ours says who can read a file, it says "your account and this computer's administrators"
+  (T193, #212).**
+- **The install lines for tmux and git are given for each system, typed in a terminal of your own (T174, #187;
+  T177, #189).** A clone line's "is not a commit!" warning is said to be only a warning (T90, #97).
+- **The README names Python 3.9 as the lowest version (T58, #64), its status line names the script's version (T63,
+  #69), and the repository's own catalog entry stays pinned to the newest release (T64, #70).**
+
+### CI and the suite
+
+- **Every CI job names its runner image, and each head is run once (T61, #67).** The validator step fails when it
+  cannot run (T62, #68).
+- **What decides that a run is green sits outside the test process (T108, #116).** A proven line counts for the gate
+  only when nothing is owed on it (T111, #119).
+- **The suite signals a process only after showing it is the test's own (T86, #93; T113, #121)**, and the guard's
+  remaining parts are in place (T87, #94).
+
+### Not in this version
+
+Rows moved to 0.1.12 are listed there in [PROMISES.json](PROMISES.json). These include T56, T70, T135 and T136,
+which the README names as known edges.
+
 ## 0.1.10.4 (2026-11-30)
 
 - **After a boot run that came too late, your own revive lets the record go on (T138).** Where the boot service

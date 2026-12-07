@@ -76,7 +76,7 @@ if too_old(sys.version_info):
             sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="backslashreplace")
     sys.exit(2)
 
-VERSION = "0.1.10.4"
+VERSION = "0.1.11"
 WINDOWS_WORDS = ("Windows is not supported yet. Windstorm Tardigrade stopped before doing anything: nothing was made or "
                  "changed. Under WSL, use it inside the Linux system.")
 
