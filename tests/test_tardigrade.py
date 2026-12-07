@@ -2569,26 +2569,46 @@ class Revive(Base):
         """Seen 2026-12-06 under load (the whole suite on 3.9, load average 74 to 98): the shell of the first start
         was still on its way to the person's `trap "" HUP` when the retry replaced it (respawn-pane -k); the hangup
         ended it before it wrote anything, and the new start had taken its first line away with the mark. Planted
-        here: the first shell stays in bash itself (tmux sees a shell, so the revive may replace it) until it is
-        replaced. The old shell starts nothing and leaves no line; the new pane waits at the question, and the
-        revive says so."""
+        here for certain (TARDIGRADE_FAKE_HOLD_AT): the first shell stays in bash itself (tmux sees a shell, so the
+        revive may replace it) and is replaced before its trap; the second is replaced only once its trap is set
+        (12-07, CI: on a fast machine the second shell got there by itself, and its own line came). How many starts
+        fit is the revive's own clock (retry_min, 30 s here), and each start takes the mark's lines away: the
+        second shell says it is there only 35 s after its trap, so the third start comes after the revive's last
+        moment and is its last. The first shell starts nothing and leaves no line; the second says it is not the
+        pane's process, and only it; the new pane waits at the question, and the revive says so."""
         sid = self.one_up_one_down()
+        go = os.path.join(self.home, "go")
         rc = ('echo "$$" >> "$HOME/shells"\n'
-              'if [ ! -e "$HOME/first" ]; then : > "$HOME/first"; e=$((SECONDS+60)); while [ $SECONDS -lt $e ]; do :; done; fi\n'
-              'trap "" HUP\necho welcome\nread -p "Pick a profile: " x\n')
-        why, out = self.not_back("a shell replaced before its trap", rc=rc, cfg={"claude_command": self.seven()})
+              'if [ ! -e "$HOME/first" ]; then : > "$HOME/first"; echo "first $$" >> "$HOME/go"; '
+              'e=$((SECONDS+60)); while [ $SECONDS -lt $e ]; do :; done; fi\n'
+              'trap "" HUP\n'
+              'if [ ! -e "$HOME/second" ]; then : > "$HOME/second"; sleep 35; echo "trap set $$" >> "$HOME/go"; fi\n'
+              'echo welcome\nread -p "Pick a profile: " x\n')
+        why, out = self.not_back("a shell replaced before its trap", rc=rc, cfg={"claude_command": self.seven(), "retry_min": 0.5},
+                                 env={"TARDIGRADE_FAKE_HOLD_AT": f"retry_respawn:120:{go}"})
         self.assertIn(self.QUESTION % (TMUX, self.sock), out)
         self.assertNotIn("ended by itself", out)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "held-out-retry_respawn")),
+                         "a shell never said it was there within 120 s\n" + self.retry_world(sid, out))
         listp = os.path.join(self.home, "shells")
-        first = fread(listp).split()[0]
         pid = self.pane("pane_pid")
-        self.assertNotEqual(first, pid, "the first shell was not replaced\n" + self.retry_world(sid, out))
+        self.until(lambda: pid in fread(listp).split(), "the new pane's shell in the shells' list",
+                   wait=max(WAIT, 120), say=lambda: self.retry_world(sid, out))
+        shells = fread(listp).split()
+        self.assertEqual(len(shells), 3, "three starts: the first shell, the second, the pane's\n" + self.retry_world(sid, out))
+        first, second = shells[:2]
+        self.assertEqual(shells[2], pid, "the last shell is the pane's\n" + self.retry_world(sid, out))
         self.until(lambda: not running(int(first)), f"the first shell's end ({first})", wait=max(WAIT, 120),
                    say=lambda: self.retry_world(sid, out))
-        mark = fread(self.state(os.path.join("launch", sid + ".mark")))
+        markp = self.state(os.path.join("launch", sid + ".mark"))
+        # T198: the second shell, its trap set, outlives the hangup, reads the start file, and is not the pane's process
+        self.until(lambda: f"ended not-pane {second}" in fread(markp).splitlines(), f"the second shell's end ({second})",
+                   wait=max(WAIT, 120), say=lambda: self.retry_world(sid, out))
+        mark = fread(markp)
         self.assertEqual([x for x in mark.splitlines() if x.split()[-1:] == [first]], [],
-                         "a line of the replaced shell\n" + self.retry_world(sid, out))
-        self.assertNotIn("ended not-pane", mark, self.retry_world(sid, out))
+                         "a line of the shell replaced before its trap\n" + self.retry_world(sid, out))
+        self.assertEqual([x for x in mark.splitlines() if x.startswith("ended not-pane ")], [f"ended not-pane {second}"],
+                         "the not-pane line names exactly the second shell\n" + self.retry_world(sid, out))
         self.assertEqual(self.start_said(sid), "", "the new pane's shell has not read its start file\n" + self.retry_world(sid, out))
 
     def test_G5_19_the_hold_before_a_retry_waits_for_its_file_and_says_when_its_time_ran_out(self):
@@ -2613,6 +2633,15 @@ class Revive(Base):
             t0 = time.time()
             tg.planted_hold("another_point")
             self.assertLess(time.time() - t0, 1, "another point is not held")
+        os.remove(out)
+        clock = [1000.0]        # a clock of the test's own: a hold that asks for a day ends at HOLD_MOST, 300 s
+        fake = mock.Mock(time=lambda: clock[0], sleep=lambda d: clock.__setitem__(0, clock[0] + d))
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_HOLD_AT="retry_respawn:86400:" + os.path.join(self.tmp, "never")), \
+                mock.patch.object(tg, "time", fake):
+            tg.planted_hold("retry_respawn")
+        self.assertEqual(tg.HOLD_MOST, 300)
+        self.assertTrue(300 <= clock[0] - 1000.0 < 301, f"a hold asked for 86400 s waited {clock[0] - 1000.0:.2f} s")
+        self.assertEqual(fread(out), "300\n", "the file says the seconds the hold waited")
 
     def test_G5_19_a_shell_of_an_earlier_start_that_writes_after_the_new_one_cannot_take_its_words_away(self):
         """The other order: the NEW pane's shell reads the start file and says so first; the OLD shell, which

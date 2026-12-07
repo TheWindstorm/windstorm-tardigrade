@@ -251,22 +251,26 @@ def planted_pause(point):
         time.sleep(float(secs or 0))
 
 
+HOLD_MOST = 300       # G5.19: the longest any planted hold waits, whatever seconds the test asked for
+
+
 def planted_hold(point):
     """G5.19 (T198's test), tests only (both keys): TARDIGRADE_FAKE_HOLD_AT="<point>:<seconds>:<file>" holds this run
-    at that point until <file> is there, then takes it away, so the next pass waits for a new one; at most <seconds>.
-    A hold that runs out goes on and writes HOME/held-out-<point>, so the test that asked fails and says so. Outside
-    the tests this does nothing."""
+    at that point until <file> is there, then takes it away, so the next pass waits for a new one; at most <seconds>,
+    and never more than HOLD_MOST. A hold that runs out goes on and writes HOME/held-out-<point> with the seconds it
+    waited, so the test that asked fails and says so. Outside the tests this does nothing."""
     if not TESTING:
         return
     at, _, rest = os.environ.get("TARDIGRADE_FAKE_HOLD_AT", "").partition(":") if TESTING else ("", "", "")
     if at != point:
         return
     secs, _, path = rest.partition(":")
-    end = time.time() + float(secs or 0)
+    most = min(float(secs or 0), HOLD_MOST)
+    end = time.time() + most
     while not os.path.exists(path):
         if time.time() >= end:
             with open(os.path.join(HOME, "held-out-" + point), "w", encoding="utf-8", errors="strict") as f:
-                f.write(f"{secs}\n")
+                f.write(f"{most:g}\n")
             return
         time.sleep(0.05)
     os.remove(path)
