@@ -569,7 +569,10 @@ Setup tells you this for your machine. It never changes it for you.
   ended before that last logout keeps its shell, as before, and that shell holds the stop until its time runs out
   (5 s on a stock Ubuntu 24.04 machine, where Ubuntu's own systemd package sets it), so the system lists your
   account's service manager as failed until your next login (seen with 0.1.11, stand-in sessions). With lingering
-  on they stay.
+  on they stay. Sessions an earlier version started keep that version's start file, and its old behaviour at a
+  stop, until they start again (after the next restart, or when a revive starts one that had ended; a revive never
+  restarts a running session): seen with 0.1.10.4's sessions after an update to 0.1.11, stand-in sessions, at a
+  power-off with lingering on.
   What was seen of these limits with the 0.1.10.4 work, before the first two were cured in 0.1.11, on 2026-11-26 on a
   stock Ubuntu 24.04 virtual machine (systemd 255) with lingering off and stand-in sessions throughout. The
   first limit, two trials: with nothing changed, a first
