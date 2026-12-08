@@ -3120,6 +3120,21 @@
    "issue": 222,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T221",
+   "seen": "2026-12-08, a Linux laptop, an account signed in to Claude Code, plugin 0.1.11: one new interactive session started in tmux in a new folder. Claude Code 2.1.340 showed its folder question and then, after Yes, a notice of its own that a default had changed, with three choices and Esc, drawn in the input box's place; nothing was pressed. Seen once, at 23:22Z on 2.1.340, with no client attached: the notice closed by itself about 60 s after it showed, nothing pressed, and the 400k default stood. The same notice came up on 2.1.335 after a restart of Claude Code (2026-12-03), drawn the same way, and the test of T182 holds the wake-up note on it. Read in a reading of Claude Code made 2026-12-03: each of its three choices and Esc records in the account's Claude Code settings that the account was asked; after it closed by itself here the account was listed as asked. So after a restart it shows again only for an account or a computer not yet asked; there, a session a revive brings back can stand at it while the revive watches. Read in the code of 0.1.11, not run: such a session has its session file, so the count takes it as loaded; its note is held while the list is open (T182), the count's log line says the wake-up note was not typed, and `report` lists it under what still needs a person. The census of 0.1.11 named the session waiting, with a question or a dialog open in it, but not which screen or the step. Not yet seen in a revive. A MISS, ruled 2026-12-08: what the person is told is true; which screen holds the session, and its first line, are missing.",
+   "promise": "When a session a revive brought back stands at a screen of Claude Code's own that is not the trust question (a notice with a choice list that a new Claude Code version shows at a session's start), Tardigrade presses nothing on it, with `trust on` or without. The revive's count and the census say that the session waits at a Claude Code screen that is not a question about the session, quote that screen's first line, and give the one step: open its window and choose. Where several sessions stand at such a screen, one line says how many and names each. The wake-up note is typed once that screen is gone while the revive still watches; where the watch ended first, the census says the note was not typed. Tests: a stand-in claude that shows, after the trust question, a notice with a choice list and the cursor mark on its first choice; with trust on and with trust off, no key reaches the notice; the count's and the census's lines; the note typed after the test closes the notice; the census's line where the watch ended first.",
+   "codon": "G2.87",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_87_the_trust_answer_never_matches_claude_codes_own_notice_after_the_folder_question",
+   "proven": "",
+   "filed": "By the maintainer's word, 2026-12-08: waits for a real report. A MISS: nothing is lost, nothing runs without consent and nothing false is said; the guard that nothing is pressed on such a notice is built and tested.",
+   "issue": 229,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

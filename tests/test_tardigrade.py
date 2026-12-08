@@ -5810,6 +5810,29 @@ class Revive(Base):
         self.assertIn("Alpha Lane: loaded, but a choice list is open on its screen; the wake-up note was not typed", out)
         self.assertEqual(jload(self.state("last-revive.json"))["note_not_typed"], ["Alpha Lane"])
 
+    def test_G2_87_the_trust_answer_never_matches_claude_codes_own_notice_after_the_folder_question(self):
+        """T221 (filed): Claude Code 2.1.340, on a new session's start, showed its folder question and then, after
+        Yes, a notice of its own with a choice list (captured as plain text, 2026-12-08). The trust answer (G2.12,
+        `trust on`) must never take that notice for the folder question: no key is sent to it, alone on the screen
+        or with the folder question's words still above it, and the wake-up note is held while it is open (G2.80)."""
+        tg = self.load_tool()
+        R = "\u2500" * 129
+        notice = (f"{R}\n  Autocompact now defaults to 400k tokens\n\n  Auto will now compact near 400k tokens instead of "
+                  "1M. Quality should stay the same for most tasks at lower usage and cost,\n  especially on long "
+                  "sessions. You can change your model's compaction threshold at any time with /autocompact.\n\n"
+                  "  \u276f Apply (all models)\n    Apply (Sonnet 5.5 only)\n    Keep 1M\n\n"
+                  "  Enter to confirm \u00b7 Esc to close\n")
+        banner = (" \u2590\u259b\u2588\u2588\u2588\u259c\u258c   Claude Code v2.1.340\n"
+                  "\u259d\u259c\u2588\u2588\u2588\u2588\u2588\u259b\u2598  Sonnet 5.5 with high effort\n   ~/w\n\n")
+        folder = (f"{R}\n Accessing workspace:\n\n /var/tmp/w\n\n Quick safety check: Is this a project you created or "
+                  "one you trust?\n\n \u276f No, exit\n   Yes, I trust this folder\n\n Enter to confirm \u00b7 Esc to "
+                  "cancel\n")
+        self.assertTrue(tg.trust_dialog(folder))                  # the folder question itself is still matched
+        for how, screen in (("alone", banner + notice), ("the folder question's words above it", folder + banner + notice)):
+            self.assertEqual(tg.trust_dialog(screen), "", how)    # never the trust answer's: no Down, no Enter
+            self.assertEqual(tg.choice_open(screen), tg.HELD_LIST, how)
+            self.assertTrue(tg.QUESTION.search(tg.near_box(screen, 15)) or tg.choice_open(screen), how)
+
     def limit_reply(self, sid, then=(), age_s=60, text="You've hit your weekly limit \u00b7 resets 12pm (America/New_York)"):
         """a conversation whose last turn is Claude Code's limit reply (as 2.1.330 writes it), then `then`. By default
         written a minute ago, so the reset it names is still ahead (G2.48)."""
