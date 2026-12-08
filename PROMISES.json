@@ -2952,6 +2952,20 @@
    "issue": 226,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T220",
+   "seen": "2026-12-08, a Linux laptop with a Wayland desktop, sessions inside Herdr, on 0.1.10.4, after a restart: the one Claude Code session was running again within a minute of the boot (Herdr brought it back itself, the same conversation; the boot run counted it as already running), but no window opened and nothing on the screen said so. For 13 minutes, until the person opened their terminal and Herdr's client by hand, it looked to them as if their sessions had not come back. The desktop note (T4) is sent by the boot run, which ran before the desktop login; the window of T11 is not built.",
+   "promise": "At the first desktop login after a restart, the person is told on their screen, once, the whole state of their sessions: how many are running and where each one is (a Herdr tab, or tmux with no window), how many are down, each named, and the one step for each (`open`, opening Herdr, or revive). It never says the sessions are back while one is down. This holds whichever start brought a session back: this boot's revive, or another restorer such as Herdr, which the census counts as running and names as such. Where the read at login cannot tell (the process list or tmux could not be read), the line says it cannot tell and gives the step, run the census in a minute: never back, never down. Where the tool finds no way to reach the screen at login (the boot run starts before the desktop and keeps no display of its own; a desktop that runs no login autostart), setup says so in one line with the step, and the census says the same. Where T11's window opens for a session, that window is the telling. Tests: a stand-in desktop logs in after a revive and reads the line, with a session down and named; a read that cannot tell gives the cannot-tell line; a second login in the same boot gets no second line, and a login after the next restart gets one again. Its proof, in this order: a stock virtual machine with a Wayland desktop and Herdr installed, then a Mac, then a machine in daily use.",
+   "codon": "G4.16",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 227,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
