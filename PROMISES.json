@@ -3135,6 +3135,20 @@
    "issue": 229,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T222",
+   "seen": "2026-12-08, read in 0.1.11's skill and code, with a census read on a Linux laptop. The skill tells the agent that a session that comes back to a question gets no message, and that \"the log and the census name it\". The count's log line and `report` say that the wake-up note was not typed. The census names such a session only while the question or the list is on its screen (waiting, a question or a dialog is open in the session); once the screen is gone it says nothing of the note, and its \"Last revive\" line counts the sessions that failed and those that need the person, not a note that was not typed. An agent that trusts the skill's line reads the census's silence as nothing to say. A FALSE, ruled 2026-12-08.",
+   "promise": "The skill says where a wake-up note that was not typed is named, as the tool names it: the log and `tardigrade report` name it; the census names the session only while the question or the list is on its screen. A test reads the skill's sentence, and in a world where a revived session came back to a choice list that went away after the revive's count, reads what `report` and the census print: `report` lists the session as loaded with its note not typed, and the census names the session as waiting while the list is up and not after. The test fails while the skill says that the census names it.",
+   "codon": "G3.54",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 230,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

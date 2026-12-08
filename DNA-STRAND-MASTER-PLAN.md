@@ -329,6 +329,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G3.49 | Due in 0.1.12 (T212). A damaged lock left from before this boot is set aside whole, bounded, and the boot run and the census say so; the census says while a lock stands. | Not built yet. |
 | G3.52 | Due in 0.1.12 (T217). While a revive is still trying to start a recorded session, the census names that session as being tried, with the tries used and left; it is never listed as down with no word that a revive is on it. What a running revive is trying is read from the revive itself; where that cannot be read, the census says so. | Not built yet. |
 | G3.53 | Due in 0.1.12 (T219). The census reads the installed copy's kept size and sum only when the setup of the version that wrote the copy kept them (setup keeps that version beside them); figures kept by another version's setup are never read as "not the one setup wrote". | Not built yet. |
+| G3.54 | Due in 0.1.12 (T222). The skill says where a wake-up note that was not typed is named: the log and `tardigrade report`; the census only while the question or the list is on the session's screen. A test reads the skill's sentence against what `report` and the census print. | Not built yet. |
 | G3.50 | Due in 0.1.12 (T215). The census and setup read each service file as text against what the service manager holds, and say NO where they differ. | Not built yet. |
 | G3.44 | Due in 0.1.12 (T163). The field names of census --json are a promise with a format number; a test holds the names. | Not built yet. |
 
