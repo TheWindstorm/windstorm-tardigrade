@@ -851,7 +851,8 @@
    "first_ship_in": "0.1.10",
    "ship_in": "0.1.11",
    "test": "test_G3_19_a_copy_set_up_from_the_plugin_says_when_claude_code_removed_the_plugin_and_goes_on",
-   "proven": "",
+   "proven": "Seen 2026-12-08 on a stock Ubuntu 24.04.5 virtual machine (Python 3.12.3, tmux 3.4), in a new account with lingering on, with Claude Code 2.1.339 from its public installer, never signed in, and 0.1.11's script (the release branch's e55a50f, its git archive sha256 6323caa37491ecab), set up from the plugin's own folder. After Claude Code's own `claude plugin uninstall` of both of its rows for the plugin (its registry then held none; it left both version folders in its cache), the census said in one line \"Claude Code removed the Tardigrade plugin. What setup installed is still here: sessions are still brought back after a restart. To take it off: python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py uninstall\", and `census --json` answered \"removed\". After a restart with nobody logged in as the account, the boot run wrote the same line in its log and in the journal and went on: it started the recorded session, and the record timer kept writing. Run log sha256 f10496cc82bcc88d.",
+   "proof_owed": "On a Mac: the same line from the boot run that launchd starts, after Claude Code's own uninstall. On a real machine: a registry that could not be read, answered \"cannot tell\" with nothing changed.",
    "issue": 66,
    "moved_why": "0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
    "moved_by_person": ""
