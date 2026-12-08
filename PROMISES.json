@@ -2910,6 +2910,48 @@
    "issue": 220,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T217",
+   "seen": "2026-12-08, the 0.1.11 release candidate on a stock Ubuntu 24.04 virtual machine, lingering on, with stand-in sessions: one whose start exits at once, one that comes up. The census was read 17 minutes after the boot, during the boot run's sixteenth try of that session. It listed the session under \"DOWN: on the record, not running now\", the same as a session nobody is trying, while its header said \"Comes back after a reboot: yes, by itself\"; `revive --dry-run` said only \"another revive is running (lock); nothing done\". The boot run tried the session 23 times over 25 minutes and held the revive lock all that time. After it gave up, the session stayed on the list a revive reads and the census gave its next step. Nothing was lost. Not seen: a real Claude Code session, a Mac, or a census taken in the boot run's first minutes.",
+   "promise": "While a revive (the boot run or a typed one) is still trying to start a recorded session, the census names that session as being tried, with the tries used and the tries left; it is never listed as down with no word that a revive is on it. A session that no running revive is trying is listed as today. What a running revive is trying is read from the revive itself; where that cannot be read, the census says so, never that nothing is trying. A test comes first that fails on today's code: a stand-in start that never comes up, and the census taken while the revive still tries it.",
+   "codon": "G3.52",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 223,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T218",
+   "seen": "2026-12-08, the 0.1.11 release candidate and 0.1.10.4 side by side on a stock Ubuntu 24.04 virtual machine, with stand-in sessions: one whose start exits at once, one that comes up. In both versions the boot run printed \"watching 1 session(s) until loaded, for up to 15 min\" 12 s after it began, then tried that session 23 times and gave up 25 minutes after it began. All that time it held the revive lock, and the timer's record was skipped. The watch ends only once every start has used all its tries, and then either nothing is waiting or `watch_min` has passed since the last session came up. Not seen: a real Claude Code session, a Mac, or another `watch_min`.",
+   "promise": "What a revive (the boot run or a typed one) prints about how long it will look is the time it does look: either the line names the tries and the watch together, as the longest the run can take, or the watch keeps the limit it names. A test comes first that fails on today's code: a stand-in start that never comes up, and the run's real time read against the limit it printed.",
+   "codon": "G2.86",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 224,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T219",
+   "seen": "2026-12-08, read from the code of 0.1.11's release head, not walked. From 0.1.11, setup keeps the installed copy's size and sum in the settings file (`service_copy_size`, `service_copy_sha256`), and the census reads the copy whole against them. An older setup (0.1.10.4) does not know these two keys: it writes its own copy and leaves the keys as 0.1.11 left them. `copy_as_written`, called in a made home with 0.1.11's figures in the settings and 0.1.10.4's script as the copy, answers \"differs\", so 0.1.11's census would say the installed copy is not the one setup wrote and answer NO to \"Comes back after a reboot\"; with no figures kept it answers \"no kept figures\", which is not a NO. A way back with 0.1.10.4's setup over 0.1.11's copy was walked on a stock Ubuntu 24.04 virtual machine the same day: the two keys stayed in the settings, and 0.1.10.4 ran without a word about them. The forward step after that way back was not walked, and the census line itself was not seen on a machine.",
+   "promise": "Figures that a setup of this version did not write are never read as the figures of the copy in place: setup keeps beside them the version that wrote them, and the census reads them only when that version wrote the copy; otherwise it says what it says of an older copy today, with its step to run setup, and never that the copy is not the one setup wrote. A copy that is cut short or changed after this version's setup wrote it is still named as such. A test comes first that fails on today's code: settings with 0.1.11's figures, an older version's script as the copy, and the census's answer read: it does not say NO for those figures.",
+   "codon": "G3.53",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 226,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
