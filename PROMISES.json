@@ -3149,6 +3149,21 @@
    "issue": 230,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T223",
+   "seen": "2026-12-08, a Linux desktop machine, a shell started in an older desktop session that kept that session's bus address after it ended (DBUS_SESSION_BUS_ADDRESS named a socket that was gone), plugin 0.1.11, the account's systemd user manager running and answering at /run/user/<uid>/bus. `setup --dry-run` from that shell stopped before any write: \"NOT set up: this shell cannot reach a systemd user manager to hand the boot service to. `systemctl --user` answered \"Failed to connect to bus: No such file or directory\" (exit 1). Nothing was installed, and no file or folder was made. Log out and in (this shell cannot reach the systemd user manager), then run setup again.\" The census from the same shell said: \"Comes back after a reboot: could not be read: systemctl gave no answer about the boot service (exit 1); systemctl gave no answer about the record timer (exit 1). Next: log out and in (this shell cannot reach the systemd user manager), then run setup again\". The same commands with that one variable unset reached the manager: the record timer read active, and the dry run listed its writes. Read in the code of 0.1.11: each `systemctl --user` call keeps the inherited address where one is set, and names <runtime folder>/bus only where none is. The step is not true for the person: it does not cure the shell they are in, because a tmux pane keeps the old address after a new login, and on a login that several people share a logout can cost far more than the fault. Nothing was written on the strength of the old address. A FALSE, ruled 2026-12-08.",
+   "promise": "Where the inherited bus address (DBUS_SESSION_BUS_ADDRESS) does not answer, setup and the census try the standard user bus at /run/user/<uid>/bus. Where that answers, they use it and say so in one line; nothing is written on the strength of the old address. Where neither answers, the step names what was tried and the one cure that is true for this shell, never \"log out and in\" alone. Each read has three answers: answers, does not answer, could not be read. Tests: a world whose inherited address names a socket that is gone while the standard bus answers (a stand-in bus), where setup and the census reach it and say so in one line; and a world where neither answers, where the step names both and is never \"log out and in\" alone.",
+   "codon": "G5.65",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "proof_owed": "a stock virtual machine with DBUS_SESSION_BUS_ADDRESS pointed at a path that is gone, before the tag.",
+   "issue": 231,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
