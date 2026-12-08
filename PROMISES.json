@@ -3106,6 +3106,20 @@
    "issue": 215,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T216",
+   "seen": "2026-12-07, read from the code of 0.1.11's release head after a fresh test machine of ours was switched to /proc hidepid=invisible (each account then sees only its own processes; another account's are simply absent from /proc and from ps, with no error). The census lists processes with `ps -axo pid=,ppid=,uid=,stat=,comm=` and counts another account's claude processes by program name. Under hidepid that count is 0 whatever runs: `census --json` gives \"other_users\": 0, and the text census leaves out its line \"Other users on this machine: N Claude process(es)\", which prints only for a count above 0; to a person a missing line reads as none. Nothing decides on the count (it is printed and written to the json only); this account's own sessions stay visible, and revive, down and vanished read only them. The same 0 stands in every released version. A FALSE, kind FALSE; ruled 2026-12-07, due in the next version. Not seen on a machine yet; hidepid=1 (noaccess: the folders listed but not readable) is a world still to try.",
+   "promise": "Where other accounts' processes are hidden from this account (/proc mounted with hidepid=1, 2, invisible or noaccess, and this account not in its gid=), the count of other users' Claude processes is \"could not be read\", never none: `census --json` gives other_users null with the reason, never 0, and the text census says in one line that other accounts' processes are hidden on this computer and are not counted. Mount options that cannot be read count as could not be read too. Where nothing is hidden the count and its line are as before. This account's own sessions are named exactly as before in each world.",
+   "codon": "G3.51",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
