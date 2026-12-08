@@ -1,0 +1,4 @@
+# Family rule 52 (h): LF line ends in every checkout, Windows included (Git for Windows and GitHub's Windows
+# runners check text out with CRLF otherwise). No file here must be CRLF and none is binary; name any such
+# file below this line if one is ever added.
+* text=auto eol=lf
