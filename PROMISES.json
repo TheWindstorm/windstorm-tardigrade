@@ -1429,7 +1429,8 @@
    "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Built and tested; not seen by us on a real machine: a cache path in setup's list of folders, found by reading.",
    "issue": 108,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "note": "Seen 2026-12-08 on a stock Ubuntu 24.04.5 virtual machine, set up from the plugin's own folder with 0.1.11's script (the release branch's e55a50f): of every file setup wrote, none names a path below a plugin cache version folder; the one line that names /plugins/cache is the list of made folders' \"from\", which ends there. Run log sha256 f10496cc82bcc88d. The Mac half is not seen, so the row stays filed (the maintainer's word, 2026-12-08)."
   },
   {
    "id": "T101",
@@ -1468,7 +1469,8 @@
    "first_ship_in": "0.1.11",
    "ship_in": "0.1.11",
    "test": "test_G1_20_a_session_whose_start_failed_stays_on_the_list_a_revive_reads_until_it_runs_or_the_person_lets_it_go",
-   "proven": "",
+   "proven": "Seen 2026-12-08 on a stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3, tmux 3.4), in one boot, with two new accounts side by side, lingering on, each set up from its own tree's folder: one with 0.1.11's script (the release branch's 3682c21, the same script as e55a50f's, sha256 a1a5114a6ea50a59), one with 0.1.10.4's. In each, two stand-in sessions were recorded, then the machine restarted with nobody logged in. The boot run started both: one was made to end at once at every start, so that no process ever held its id, and the other came up and loaded. Each boot run tried the first one 23 times and gave up. Then a plain record pass, as the timer runs one. With 0.1.10.4 it moved that session to the down list, the census said \"ended (its pane holds the shell it left)\", and `revive --dry-run` had one session to look at. With 0.1.11 the record said \"a revive was to start it and it has not been seen running since. It stays on the list a revive reads\", the session stayed on that list (nothing moved to the down list, at a second record too), the census listed it as not running with its step (its window to read, then `tardigrade revive`; or `tardigrade record --force` to let it go), and `revive --dry-run` would start it again. Stand-in sessions, not a real Claude Code. Run logs sha256 1291a1f12a05626c and bbc50282467eee45.",
+   "proof_owed": "A progress file that is there and could not be read (every row it might name kept, and the log says so). The row's end by its owner's /exit, by another session in its place, and by `tardigrade record --force`. Such a row among sessions that vanished together.",
    "issue": 111,
    "moved_why": "",
    "moved_by_person": ""
