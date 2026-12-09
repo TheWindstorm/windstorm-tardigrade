@@ -3287,7 +3287,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G3_56_the_census_reads_a_reboot_from_the_things_also_with_setups_key_gone",
    "proven": "",
    "issue": 245,
    "moved_why": "",

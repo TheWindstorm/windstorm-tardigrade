@@ -8185,6 +8185,130 @@ class Setup(Base):
         self.assertNotIn("is set up.", out)
         self.assertIn("boot service: no answer   record timer: no answer", out)
 
+    # ----- G3.56 (T232): whether a boot run will come is read from the boot service, the timer and the copy, never from
+    # setup's own marker auto_revive alone: in the census and in the record's waits -----
+    def g3_56_world(self):
+        """A home as setup leaves it: the boot service enabled, the record timer active, the installed copy setup's
+        own, auto_revive true (setup's marker). The boot service's state as the record's wait reads it (G1.26) comes
+        from a file in this home; every other question gets boot_answers' answers. Returns (svc, key, names): svc
+        plants that state, key(True) puts the marker back and key(False) writes the settings file anew without it, as
+        a person's own file with only their key leaves it."""
+        self.cfg({"auto_revive": True})
+        self.boot_answers("enabled", "active", copy=True)
+        planted = fread(os.path.join(self.bin, "systemctl"))
+        head, rest = planted.split('case "$*" in\n', 1)
+        self.script("systemctl", head + 'case "$*" in\n'
+                    '  *"show windstorm-tardigrade-revive.service -p ActiveState -p UnitFileState"*)\n'
+                    '    [ -f "$HOME/bootsvc" ] && cat "$HOME/bootsvc" && exit 0; exit 1;;\n' + rest)
+        cfgf = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+
+        def svc(active, enabled="enabled"):
+            with open(os.path.join(self.home, "bootsvc"), "w", encoding="utf-8") as g:
+                g.write(f"ActiveState={active}\nUnitFileState={enabled}\n")
+
+        def key(there):
+            d = jload(cfgf)
+            if there:
+                d["auto_revive"] = True
+            else:
+                d.pop("auto_revive", None)
+                d["wake"] = "idle"
+            jdump(d, cfgf)
+
+        def names():
+            t = self.table()
+            return sorted(r["name"] for r in t["lanes"]), sorted(r["name"] for r in t["down"])
+        return svc, key, names
+
+    def g3_56_second_start(self, svc):
+        """two sessions on the record and this life's boot run made (its marker), then a restart, and at the next
+        login one session of the person's own runs (the world of G1.26). Returns the next start's clock."""
+        tick = os.sysconf("SC_CLK_TCK")
+        self.start_lane("alpha", "Alpha Lane")
+        self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        svc("activating")
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S="100", TARDIGRADE_FAKE_USER_UP_S="60")
+        self.assertTrue(os.path.exists(self.state(f"revived-boot-a-{60 * tick}")), out)
+        self.reboot()
+        self.start_lane("gamma", "Gamma Lane")
+        return {"TARDIGRADE_FAKE_UPTIME_S": "3100", "TARDIGRADE_FAKE_USER_UP_S": "3000"}
+
+    def test_G3_56_the_census_reads_a_reboot_from_the_things_also_with_setups_key_gone(self):
+        """T232, seen 2026-12-09 on a stock virtual machine: after setup the settings file was written anew by hand with
+        the person's own key alone, and the census said "Comes back after a reboot: NO (run setup)" while the boot
+        service was enabled, the timer active and the copy setup's own. The boot run does not read the key."""
+        svc, key, names = self.g3_56_world()
+
+        def said():
+            out = self.tg("census", TARDIGRADE_FAKE_LINGER="yes")[1]
+            line = [x for x in out.splitlines() if x.startswith("Comes back after a reboot:")]
+            self.assertEqual(len(line), 1, out)
+            return line[0]
+        there = said()
+        self.assertIn("Comes back after a reboot: yes, by itself", there)
+        key(False)
+        self.assertEqual(said(), there)
+
+    def test_G3_56_the_census_says_the_record_stands_still_also_with_setups_key_gone(self):
+        svc, key, names = self.g3_56_world()
+        second = self.g3_56_second_start(svc)
+        svc("failed")
+
+        def said():
+            out = self.tg("census", **second)[1]
+            return [x for x in out.splitlines() if "the record job is skipped" in x or "stood still" in x]
+        there = said()
+        self.assertTrue(any("because this start's boot run failed" in x for x in there), there)
+        key(False)
+        self.assertEqual(said(), there)
+
+    def test_G3_56_the_record_stands_still_for_a_failed_boot_run_also_with_setups_key_gone(self):
+        svc, key, names = self.g3_56_world()
+        self.g3_56_second_start(svc)
+        svc("failed")
+        # past this start's boot window: only the read of the failed boot run holds the record (G1.26); without it the
+        # record job would move both sessions to the down list while a session of the person's own runs
+        late = {"TARDIGRADE_FAKE_UPTIME_S": str(3100 + 41 * 60), "TARDIGRADE_FAKE_USER_UP_S": "3000"}
+        held = (["Alpha Lane", "Beta Lane"], [])
+        failed = ("record: skipped (this start's boot run failed; the record is kept as it was until tardigrade revive "
+                  "has been run)")
+        rc, out = self.tg("record", **late)
+        self.assertIn(failed, out)
+        self.assertEqual(names(), held, out)
+        key(False)
+        rc, out = self.tg("record", **late)
+        self.assertIn(failed, out)
+        self.assertEqual(names(), held, out)
+
+    def test_G3_56_the_record_waits_for_this_boots_revive_also_with_setups_key_gone(self):
+        svc, key, names = self.g3_56_world()
+        second = self.g3_56_second_start(svc)
+        svc("inactive")
+        unread = dict(second, TARDIGRADE_FAKE_USER_UP_S="unread:x")      # the life not read: the rule before 0.1.11
+        held = (["Alpha Lane", "Beta Lane"], [])
+        waits = "record: skipped (this boot's revive has not run; the record is kept as it was)"
+        rc, out = self.tg("record", **unread)
+        self.assertIn(waits, out)
+        self.assertEqual(names(), held, out)
+        key(False)
+        rc, out = self.tg("record", **unread)
+        self.assertIn(waits, out)
+        self.assertEqual(names(), held, out)
+
+    def test_G3_56_let_go_says_the_boot_run_can_still_come_also_with_setups_key_gone(self):
+        svc, key, names = self.g3_56_world()
+        self.g3_56_second_start(svc)
+        self.reboot()
+        third = {"TARDIGRADE_FAKE_UPTIME_S": "6100", "TARDIGRADE_FAKE_USER_UP_S": "6000"}
+        svc("inactive")
+        come = "This boot's revive has not run yet, and the boot run would then start none of them."
+        rc, out = self.tg("let-go", "--dry-run", **third)
+        self.assertIn(come, out)
+        key(False)
+        rc, out = self.tg("let-go", "--dry-run", **third)
+        self.assertIn(come, out)
+
     # ----- G5.32 (T133): where systemctl gives no answer, the words beside the step say only what was read -----
     def test_G5_32_where_systemctl_gives_no_answer_both_lines_say_this_shell_cannot_reach_the_user_manager(self):
         # seen 2026-11-25 on a stock virtual machine: the account's user manager ran, the shell could not reach it,
