@@ -1591,13 +1591,44 @@ def boot_run_can_come():
     return in_boot_window() if w is None else w == "come"
 
 
+BOOT_READ_NOW = {}      # G3.56 (T232): boot_read() once in a run, for the census line and the record's waits
+
+
+def boot_read_now():
+    """G3.56 (T232): boot_read() read once in this run and kept, so that the census line and the record's waits read
+    one answer (and ask systemctl or launchctl once)"""
+    if "v" not in BOOT_READ_NOW:
+        BOOT_READ_NOW["v"] = boot_read()
+    return BOOT_READ_NOW["v"]
+
+
+def boot_run_installed():
+    """G3.56 (T232): will a boot run come at all? One answer for the census line, the record's waits and let-go.
+    True where setup's own marker auto_revive says so (where the pieces were then removed by hand, that stays the
+    answer: an open world for a later row). Otherwise it is read from the things themselves (boot_read): True where
+    the copy, the boot service and the record timer are there as setup wrote them (on a Mac, both launchd jobs), False
+    where one is not, None where that could not be read (systemctl or launchctl gave no answer, or our line is held,
+    only not once and first)."""
+    if CFG["auto_revive"]:
+        return True
+    missing, unread, _ = boot_read_now()
+    if missing and not all(m.startswith(HELD_BUT) for m in missing):
+        return False
+    return None if missing or unread else True
+
+
 def record_waits():
     """T138: the record job is skipped until this boot's revive has run, and the boot run does nothing any more
-    (auto revive on, no marker of this boot, the machine up for longer than the boot window). A whole revive by
+    (a boot run installed, no marker of this boot, the machine up for longer than the boot window). A whole revive by
     hand ends it, and so does setup. G1.26 (T152): where life_wait() was read, the record stands still only where
-    this life's boot run failed (where it can still come, it waits for that run)."""
-    if not CFG["auto_revive"] or marker_here():
+    this life's boot run failed (where it can still come, it waits for that run). G3.56 (T232): whether a boot run is
+    installed is boot_run_installed(); where that could not be read, the record waits (a skipped record loses
+    nothing, and the next one reads again)."""
+    if marker_here():
         return False
+    inst = boot_run_installed()
+    if not inst:
+        return inst is None
     w = life_wait()
     return w == "failed" if w is not None else not in_boot_window()
 
@@ -1611,6 +1642,10 @@ def stands_still(d):
     since = (f"The record has stood still since {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))} "
              f"({ago(time.time() - at)} ago)" if at else "Nothing has been recorded yet")
     win = float(CFG["boot_window_min"])
+    if boot_run_installed() is None:     # G3.56 (T232): the line above it says what gave no answer, and the step
+        return {"since": at or None, "step": "",
+                "line": f"{since}: the record job is skipped, because whether the boot run is installed could not be "
+                        "read. A skipped record loses nothing; each record reads it again."}
     if life_wait() == "failed":          # G1.26 (T152)
         return {"since": at or None, "step": own_line("revive"),
                 "line": f"{since}: the record job is skipped until a revive has been run, because this start's boot "
@@ -2872,9 +2907,15 @@ def _record():
             os.remove(said_p)       # the record reads again
         except OSError:
             pass
-    if not force:
+    if not force and not marker_here():
+        # G3.56 (T232): whether a boot run is installed is read from the things themselves where setup's marker does
+        # not say so; where that could not be read, the record waits: a skipped record loses nothing
+        inst = boot_run_installed()
+        if inst is None:
+            log("record: skipped (could not read whether the boot run is installed; the record is kept as it was)")
+            return skipped()
         # G1.26 (T152), part C: by this life's boot run where it was read; else the rule before 0.1.11
-        w = life_wait() if CFG["auto_revive"] and not marker_here() else None
+        w = life_wait() if inst else None
         if w == "come":
             log("record: skipped (the boot run for this start of your background services has not run yet; the "
                 "record is kept as it was)")
@@ -2883,10 +2924,10 @@ def _record():
             log("record: skipped (this start's boot run failed; the record is kept as it was until tardigrade revive "
                 "has been run)")
             return skipped()
-        if w is None and in_boot_window() and not marker_here():
+        if w is None and in_boot_window():
             log("record: skipped (the machine just started and this boot's revive has not finished)")
             return skipped()
-        if w is None and CFG["auto_revive"] and not marker_here():
+        if w is None and inst:
             log("record: skipped (this boot's revive has not run; the record is kept as it was)")
             return skipped()
     going = False if force else run_going()
@@ -6208,7 +6249,8 @@ def census_lines():
         print(d["next_step_line"])
     if d["record_stands_still"]:    # G3.41 (T150): said whether or not a session runs that is not on the record
         print(d["record_stands_still"]["line"])
-        print(d["record_stands_still"]["step"])
+        if d["record_stands_still"]["step"]:     # G3.56 (T232): the unread case's step is the line above's
+            print(d["record_stands_still"]["step"])
     for line in d["yours_on_the_services"]:
         print(line)
     for line in folders:
@@ -7865,9 +7907,7 @@ def comes_back():
         return (f"not known: the installed copy is version {what}, not this version" + step if said == "older" else
                 "not known: the installed copy could not be read" + step if said == "unread" else
                 "NO: the settings file has to be mended first (its own line says why, and the step)")
-    if not CFG["auto_revive"]:
-        return "NO (run setup)"
-    missing, unread, _ = boot_read()
+    missing, unread, _ = boot_read_now()      # G3.56 (T232): the things decide, never setup's marker alone
     STEP_LINE[0] = step_line(missing, unread)
     if missing:
         # NO is said only on what was read. Where every reason is that our line IS held as written, only not once
@@ -8581,8 +8621,8 @@ def uninstall():
         print(f"Your settings file {cfgf} could not be read ({CFG_READ['why']}), so uninstall left it as it is, and "
               "automatic revive was not switched off in it.")
     elif os.path.isfile(cfgf) and not CFG.get("auto_revive") and (was_here or gone):
-        print(f"Automatic revive is switched off in your settings now (auto_revive false in {cfgf}). That line stays: "
-              "with it, a record made by hand does not wait for a boot revive that no longer runs.")
+        print(f"Your settings now say that the boot service is not installed (auto_revive false in {cfgf}): that "
+              "line is setup's own mark, and a setup after this sets it again.")
     print("Running sessions were not touched.")
     for said in dict.fromkeys(why for _, _, why, _ in offs if why in (NO_SCREEN, NO_MANAGER)):
         # G5.27: where nothing could be asked, how "off" is known is said, never passed over
@@ -8677,9 +8717,13 @@ def sessions_running(mine):
 
 
 def boot_run_to_come():
-    """this boot's revive can still come: revive at boot is on, no marker yet, and (G1.26, T152) this life's boot run
-    can still come (inside the boot window where that was not read)"""
-    return bool(CFG["auto_revive"]) and not marker_here() and boot_run_can_come()
+    """this boot's revive can still come: a boot run is installed (G3.56, T232: boot_run_installed()), no marker yet,
+    and (G1.26, T152) this life's boot run can still come (inside the boot window where that was not read). None
+    where whether a boot run is installed could not be read: neither that it comes nor that it does not."""
+    if marker_here():
+        return False
+    inst = boot_run_installed()
+    return None if inst is None else bool(inst) and boot_run_can_come()
 
 
 def let_go():
@@ -8779,11 +8823,15 @@ def _let_go():
                     for r in lanes]
             write_table(dict(t, lanes=[], down=[d for d in t["down"] if d["session_id"] not in ids] + gone))
         n = len(lanes)
+        comes = boot_run_to_come()
         log(f"let-go: {n} session{'' if n == 1 else 's'} "
             + ("would be let go; a dry run moves nothing" if DRY else "let go")
             + f". Each comes back by its name with revive --only and the name, for {CFG['down_keep_days']} days."
             + ((" This boot's revive has not run yet, and the boot run " + ("would then start" if DRY else "will now start")
-                + " none of them.") if boot_run_to_come() else ""))
+                + " none of them.") if comes else
+               (" Whether a boot run is still to come cannot be told (whether the boot run is installed could not be "
+                "read); if one comes, it " + ("would start" if DRY else "will start") + " none of them.")
+               if comes is None else ""))
         return 0
     finally:
         record_unlock(fd)

@@ -1,5 +1,20 @@
 # Changelog
 
+Not yet released, for 0.1.12:
+
+- **The census, the record and `let-go` read whether a boot run will come from the boot service, the record timer and
+  the installed copy (on a Mac, both launchd jobs), never from the setting `auto_revive` alone (T232, #245).** That
+  setting is setup's own mark that it installed the boot service, and the boot run never reads it. Where a settings
+  file written anew lacked it while the boot service was installed, the census said "NO (run setup)", and after a
+  boot run that failed the record moved the sessions it was holding to the down list. Where whether the boot run is
+  installed cannot be read, the record is skipped (a skipped record loses nothing; the next one reads again), and the
+  census and `let-go` say it could not be read.
+- **Changed wording (T232).** With the boot service not installed, the census's NO now names what is missing, as it
+  already did with the setting on. Uninstall's line about `auto_revive` no longer says that the line keeps a record
+  made by hand from waiting for a boot revive: from 0.1.12 the boot service, the timer and the copy decide that, so
+  that reason no longer holds. The line now says the setting is setup's own mark and that a setup after this sets it
+  again.
+
 ## 0.1.11 (2026-12-08)
 
 This version is about two things: the way back in after a restart, and that every line the tool prints says only
