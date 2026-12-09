@@ -335,6 +335,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G3.54 | Due in 0.1.12 (T222). The skill says where a wake-up note that was not typed is named: the log and `tardigrade report`; the census only while the question or the list is on the session's screen. A test reads the skill's sentence against what `report` and the census print. | Not built yet. |
 | G3.55 | Due in 0.1.12 (T229; filed: waits for a real report). Uninstall names systemd's two links and each .wants folder that is gone after it, and says systemctl removed them. | Not built yet. |
 | G3.56 | Due in 0.1.12 (T232). Whether a boot run will come is read from the boot service, the timer and the copy, never from setup's marker auto_revive alone, in the census and in the record's waits: with the settings file written anew without that key, both answer as with it. | Not built yet. |
+| G3.57 | Due in 0.1.13 (T233). A session a loose_skip pattern leaves out is named in the census with the one next step to have it come back, `tardigrade adopt NAME`, which keeps that session on the record (the setting loose_keep and the record row) and hands it to revive's own start; where nothing leaves it out, adopt writes nothing. | Not built yet. |
 | G3.50 | Due in 0.1.12 (T215). The census and setup read each service file as text against what the service manager holds, and say NO where they differ. | Not built yet. |
 | G3.44 | Due in 0.1.12 (T163). The field names of census --json are a promise with a format number; a test holds the names. | Not built yet. |
 
