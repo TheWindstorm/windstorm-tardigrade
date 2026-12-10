@@ -3306,6 +3306,34 @@
    "issue": 248,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T234",
+   "seen": "2026-12-09 22:09:14 ET, on a machine of ours with 0.1.11 (script sha256 a1a5114a6ea50a59), seen once, at that timing: that boot's revive had run and ended at 22:06:18 and written its marker, named by the boot id and the start of the account's service manager (revived-<boot id>-1218). At 22:08:46 an admin remounted /proc with hidepid mid-boot; from then the manager's start could not be read (\"/proc could not be read: No such file or directory\"), the marker's name was derived again as the boot id alone, it was not found, and the record logged \"record: skipped (the machine just started and this boot's revive has not finished)\". A reboot 18 s later ended it. Read in the code (marker(), marker_here(), life()): past the boot window the record would go on skipping, as \"this boot's revive has not run\", until the next reboot, with no line in the census. Kind FALSE: it says a finished run has not finished, and the record can stand still without a line. It needs an admin's mount change mid-boot, so it holds no tag by itself.",
+   "promise": "A failed read of the service manager's start never changes the boot marker's name: the key the revive read is kept in the marker itself and read from there, never derived again. Where the record cannot tell whether this boot's revive ran, it says so and records anyway; it never says a finished run has not finished, and it never stands still without a line.",
+   "codon": "G2.89",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 252,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T235",
+   "seen": "2026-12-10, on a machine of ours with 0.1.11 (script sha256 a1a5114a6ea50a59), in ordinary use: the census said \"2 of the sessions under DOWN are on the down list\" directly under three rows that each read \"moved to the down list\"; the third had been ended by its owner. Read in the code: the count leaves out a session that ended by /exit or was a print run, while its row says it was moved to the down list. Kind FALSE: the count line does not equal the rows it heads.",
+   "promise": "The census's count line about the down list equals the rows it heads: every row under DOWN that says it is on the down list is in the count, a session ended by its owner included, and no row outside it. One test counts both, with a session ended by its owner among them.",
+   "codon": "G3.58",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 253,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
