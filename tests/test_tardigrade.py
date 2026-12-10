@@ -7588,7 +7588,8 @@ class Census(Base):
                          [(n, "its tmux socket is on skip_tmux_sockets: another tool brings it back")
                           for n in ("Alpha Lane", "Beta Lane")])
         src = fread(SCRIPT)                                      # census and record use one rule, from one place
-        self.assertEqual(src.count("left_out_why(r)"), 4)          # its definition, record, census, sessions_running
+        # its definition, record, census, sessions_running, and adopt (G3.57), which keeps only what this rule leaves out
+        self.assertEqual(src.count("left_out_why(r)"), 5)
 
     def test_G3_18_census_on_a_failed_read_says_it_cannot_tell(self):
         """T53, seen 2026-11-23 in a probe on 0.1.8.2 and on the 0.1.9 candidate: with ps failing, census said
@@ -13328,6 +13329,201 @@ end(0)
                 self.assertEqual(rc, 0, out)
                 self.assertNotIn("/nowhere/python3", out)
                 self.assertEqual(self.tg("uninstall")[0], 0)
+
+
+class Adopt(Base):
+    """G3.57 (T233): a session a loose_skip pattern leaves out is named in the census with the one next step to have it
+    come back, `tardigrade adopt NAME`; adopt keeps it on the record (the setting loose_keep and its record row)."""
+    # a space, a quote of each kind, a $, a #, a "." and a ":": the step, the start line and the tmux name each pass
+    ODD = "Ann's \"big\" $HOME #1 v.2: go"
+
+    def cfg_path(self):
+        return os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+
+    def tool_folders(self):
+        """every file and folder of the tool's two own folders, with its size and change time"""
+        seen = []
+        for top in (os.path.join(self.home, ".config", "windstorm-tardigrade"),
+                    os.path.join(self.home, ".local", "state", "windstorm-tardigrade")):
+            seen.append((top, os.path.isdir(top)))
+            for d, dirs, files in os.walk(top):
+                for n in sorted(dirs + files):
+                    st = os.lstat(os.path.join(d, n))
+                    seen.append((os.path.join(d, n), st.st_size, st.st_mtime_ns))
+        return seen
+
+    def census_step(self, out, why):
+        """the step the census prints on the line after the one that says why, as printed"""
+        lines = out.splitlines()
+        at = [n for n, x in enumerate(lines) if why in x]
+        self.assertEqual(len(at), 1, out)
+        self.assertLess(at[0] + 1, len(lines), out)
+        return lines[at[0] + 1]
+
+    def test_G3_57_the_census_step_taken_as_printed_keeps_a_session_a_pattern_leaves_out(self):
+        self.cfg({"loose_skip": [".*"], "loose_socket": "lanes", "loose_prefix": "pane-"})
+        sid = self.start_loose(self.ODD)
+        rc, out = self.tg("census")
+        why = ('a loose_skip pattern in the settings (".*") leaves it out: it runs outside tmux. If you want it to come '
+               'back after a reboot:')
+        self.assertIn(why, out)
+        step = self.census_step(out, why)
+        self.assertEqual(shlex.split(step)[-2:], ["adopt", self.ODD], step)
+        r = subprocess.run(["/bin/sh", "-c", step], capture_output=True, text=True, env=self.env, timeout=240)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(jload(self.cfg_path())["loose_keep"], [sid])
+        self.assertEqual([x["session_id"] for x in self.table()["lanes"]], [sid], r.stdout)
+        # the next record keeps it, the census no longer lists it, and its start line is on loose_socket
+        rc, out = self.tg("record")
+        self.assertEqual(rc, 0, out)
+        rows = self.table()["lanes"]
+        self.assertEqual([x["session_id"] for x in rows], [sid], out)
+        name = rows[0]["tmux_session"]
+        self.assertRegex(name, r"\Apane-[a-z0-9-]+\Z")      # nothing tmux reads as a format (#) or a target (. :)
+        rc, out = self.tg("census")
+        self.assertNotIn("WILL NOT COME BACK", out)
+        rc, out = self.tg("revive", "--dry-run", "--all")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"tmux lanes:{name}   ", out)
+
+    def test_G3_57_adopt_then_the_session_ended_then_revive_only_starts_it_before_any_record_pass(self):
+        self.cfg({"loose_skip": [".*"], "loose_socket": "lanes", "retry_min": 0})
+        sid = self.start_loose(self.ODD)
+        rc, out = self.tg("adopt", self.ODD)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("tmux lanes:", out)       # it shows revive --dry-run's start line for it
+        n = len(self.launches())
+        # still running: no second copy
+        rc, out = self.tg("revive", "--only", self.ODD)
+        time.sleep(2)
+        self.assertEqual(len(self.launches()), n, out)
+        # ended, and the process list cannot be read: none started
+        self.ps_breaks()
+        self.end_loose()
+        self.ps_fail()
+        rc, out = self.tg("revive", "--only", self.ODD)
+        time.sleep(2)
+        self.ps_fail(False)
+        self.assertEqual(len(self.launches()), n, out)
+        # ended, read: it comes back as itself, on loose_socket, with no record pass between
+        rc, out = self.tg("revive", "--only", self.ODD)
+        new = self.wait_launches(n + 1)[-1]
+        self.assertEqual(new["argv"][-1], sid, out)
+        lanes = os.path.join(self.tmp, f"tmux-{os.getuid()}", "lanes")
+        self.assertEqual(self.tmux(lanes, "has-session", "-t", "=" + self.table()["lanes"][0]["tmux_session"])[0], 0)
+
+    def test_G3_57_an_invalid_settings_file_is_left_unchanged_byte_for_byte_and_named(self):
+        self.cfg({"loose_skip": [".*"]})
+        self.start_loose("Docs")
+        p = self.cfg_path()
+        with open(p) as f:
+            text = f.read()
+        with open(p, "w") as f:
+            f.write(text.rstrip()[:-1] + ",}\n")         # a comma before the end: not JSON
+        with open(p, "rb") as f:
+            before = f.read()
+        st = os.stat(p)
+        rc, out = self.tg("adopt", "Docs")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("could not be read", out)
+        self.assertIn(p, out)
+        with open(p, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(os.stat(p).st_mtime_ns, st.st_mtime_ns)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")))
+
+    def test_G3_57_undo_of_an_id_not_in_the_list_writes_nothing(self):
+        self.cfg({"loose_skip": [".*"], "loose_keep": ["11111111-2222-3333-4444-555555555555"]})
+        p = self.cfg_path()
+        with open(p, "rb") as f:
+            before = f.read()
+        was = self.tool_folders()
+        rc, out = self.tg("adopt", "--undo", "no-such-session")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("'no-such-session' is not in loose_keep", out)
+        self.assertIn("nothing was written", out)
+        with open(p, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(self.tool_folders(), was)
+
+    def test_G3_57_where_nothing_leaves_it_out_adopt_writes_nothing_and_says_it_already_comes_back(self):
+        said = "nothing leaves it out; it already comes back"
+        # inside tmux: a loose_skip pattern is only for sessions outside it
+        self.cfg({"loose_skip": [".*"]})
+        self.start_lane("alpha", "Alpha Lane")
+        was = self.tool_folders()
+        rc, out = self.tg("adopt", "Alpha Lane")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(said, out)
+        self.assertEqual(self.tool_folders(), was, "inside tmux")
+        # outside tmux, and no pattern matches it
+        self.cfg({"loose_skip": ["^scratch"]})
+        self.start_loose("Docs")
+        was = self.tool_folders()
+        rc, out = self.tg("adopt", "Docs")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(said, out)
+        self.assertEqual(self.tool_folders(), was, "no pattern matches")
+        # no settings file: loose_skip is its default, which leaves nothing out; no file is made. With no setting
+        # for tmux the tool finds it on PATH: the real one goes first, ahead of the loud stand-in
+        os.remove(self.cfg_path())
+        was = self.tool_folders()
+        rc, out = self.tg("adopt", "Docs", PATH=f"{os.path.dirname(TMUX)}:{self.path}")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(said, out)
+        self.assertEqual(self.tool_folders(), was, "no settings file")
+        self.assertFalse(os.path.exists(self.cfg_path()))
+
+    def test_G3_57_adopt_changes_only_loose_keep_and_uninstall_keeps_it(self):
+        self.cfg({"loose_skip": [".*"]})
+        p = self.cfg_path()
+        os.chmod(p, 0o640)
+        with open(p) as f:
+            before = f.read()
+        sid = self.start_loose("Docs")
+        rc, out = self.tg("adopt", "Docs")
+        self.assertEqual(rc, 0, out)
+        with open(p) as f:
+            after = f.read()
+        # every other key byte for byte: the file before, with one piece put in
+        k = len(os.path.commonprefix([before, after]))
+        self.assertTrue(after.endswith(before[k:]), after)
+        put = after[k:len(after) - len(before[k:])]
+        self.assertIn('"loose_keep": ["' + sid + '"]', put)
+        self.assertEqual(os.stat(p).st_mode & 0o7777, 0o640)
+        rc, out = self.tg("uninstall")
+        self.assertEqual(jload(p)["loose_keep"], [sid], out)
+        # --undo takes it back out, by the name of the running session
+        rc, out = self.tg("adopt", "--undo", "Docs")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(jload(p)["loose_keep"], [])
+
+    def test_G3_57_none_two_or_an_unread_process_list_write_nothing_and_name_the_step(self):
+        self.cfg({"loose_skip": [".*"]})
+        a = self.start_loose("Twin")
+        b = self.start_loose("Twin")
+        p = self.cfg_path()
+        with open(p, "rb") as f:
+            before = f.read()
+        rc, out = self.tg("adopt", "Nobody")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no running session of yours is named 'Nobody'", out)
+        self.assertIn(" census", out.splitlines()[-1])
+        rc, out = self.tg("adopt", "Twin")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("2 running sessions are named 'Twin'", out)
+        steps = [x for x in out.splitlines() if " adopt " in x]
+        self.assertEqual(sorted(shlex.split(x)[-1] for x in steps), sorted([a, b]), out)
+        self.ps_breaks()
+        self.ps_fail()
+        rc, out = self.tg("adopt", "Twin")
+        self.ps_fail(False)
+        self.assertEqual(rc, 3, out)
+        self.assertIn("the running sessions could not be read", out)
+        self.assertTrue(out.splitlines()[-1].endswith(" census"), out)
+        with open(p, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")))
 
 
 class Windows(Base):

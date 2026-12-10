@@ -188,6 +188,7 @@ working with Claude Code 2.1.330; that is what was seen, not a lowest version.
 | `tardigrade revive --only "Name"` | Brings back just that one. |
 | `tardigrade let-go` | Where no session runs: moves every recorded session to the down list and names each; `revive --only "Name"` brings one back from there. While a session runs it lets nothing go and names `record --force`, which does. `--dry-run` moves nothing. For when you ended them all yourself and want none of them back. |
 | `tardigrade record --accept "Name"` | For one running session: its row takes the login it runs on now. For when census says `Login differs` and the login it shows is the right one. |
+| `tardigrade adopt "Name"` | For one running session outside tmux that a `loose_skip` pattern leaves out: keeps it on the record (its session id goes into the setting `loose_keep`, and its row is written at once), so it comes back after a reboot on `loose_socket`, as any session that ran outside tmux does. The census prints this line, whole, under the session it is for. Where nothing leaves the session out it writes nothing and says so. `adopt --undo "Name"` takes it back out. |
 | `tardigrade revive --dry-run --all` | Before a planned reboot: shows the line that would start each recorded session, and starts nothing. A `VAR=value` word of your own start command is shown as `VAR=(set)`. |
 | `tardigrade trust on` | Opt-in: after a restart, answer Claude Code's "trust this folder?" for a session's own folder. `trust off` undoes it. Off unless you switch it on. |
 | `tardigrade uninstall` | Switches it off: removes the boot service, the record timer and the installed copy. Running sessions are not touched. Your settings, your record and the log stay, and it says where they are. A file in one of Tardigrade's folders that Tardigrade did not write stays as it is, and it is named, with why its folder stayed. What stayed is yours, to keep or delete after you look inside. It reads back what went: something of its own that could not be removed, or a timer that still runs, is named with the one command to use, and then it does not say off (exit 1; exit 3 when systemd or launchd gave no answer). While a restore is starting sessions it waits for it. When all is off, the last line says Tardigrade is off this computer; run again, it says it is already off. |
@@ -249,7 +250,8 @@ usually one you forgot.
 
 A session that is running but will not come back after a reboot is listed under RUNNING, BUT WILL NOT COME BACK,
 with the reason: it was started after the last record (the next record takes it), a setting leaves it out, or it is
-some program's own session. Where the record is waiting for this boot's revive (the boot service came too late
+some program's own session. Where a `loose_skip` pattern leaves it out, the line names the pattern, and the next line
+is the step that keeps that one session if you want it back after a reboot: `tardigrade adopt` with its name. Where the record is waiting for this boot's revive (the boot service came too late
 to act, see "Who has to log in after a restart"), the next record takes nothing: the census says that the record
 waits, and the step, `tardigrade revive`.
 
@@ -777,6 +779,7 @@ line says that it cannot tell. Not seen by us: a read of a session's environment
 | `loose_socket` | `"tardigrade"` | The tmux socket name where sessions that were not in tmux come back. |
 | `loose_prefix` | | Put before the tmux name of such a session. |
 | `loose_skip` | `[]` | Patterns. A session outside tmux whose name matches is not recorded. `"^$"` means: no name. |
+| `loose_keep` | `[]` | Session ids that are recorded although a `loose_skip` pattern matches them. `tardigrade adopt` writes it, changing nothing else in the file; uninstall keeps it. |
 | `herdr_default_workspace` | | With Herdr: the workspace for a session that has a tab label and no workspace. |
 | `tsv_path` | | Also write the record as a tab-separated table with eight columns at this path, for tools that read one. `tsv_socket` limits it to one tmux socket name. |
 | `lost_keep_h` | `12` | How long sessions that vanished together stay on the record as sessions to bring back. |
@@ -841,7 +844,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 343 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 350 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

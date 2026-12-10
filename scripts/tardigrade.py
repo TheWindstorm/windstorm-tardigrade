@@ -12,6 +12,8 @@
                       for a session's own folder. Off unless you switch it on.
   census [--json]     what is running, what runs with no window open, what is down
   report              the last restore's timeline, and what still needs a person
+  adopt NAME          keep one running session on the record that a loose_skip pattern leaves out
+                      (adopt --undo NAME takes it back out)
   open                open a terminal window for each hidden session
   setup / uninstall   install or remove the boot service and the record timer
   --dry-run           with record, revive, let-go, open or setup: say what would happen, change nothing
@@ -319,6 +321,7 @@ CFG = {
     "loose_socket": "tardigrade",   # tmux socket name where sessions that were not in tmux come back
     "loose_prefix": "",       # put before the tmux name of such a session
     "loose_skip": [],         # patterns: a session outside tmux whose name matches is not recorded ("^$" = no name)
+    "loose_keep": [],         # session ids recorded although a loose_skip pattern matches them (tardigrade adopt)
     "herdr_default_workspace": "",  # Herdr workspace for a session that has a tab label and no workspace
     "tsv_path": "",           # also write the record as a tab-separated table (eight columns) at this path
     "tsv_socket": "",         # only sessions on this tmux socket name go in that table; "" = all of them
@@ -2496,10 +2499,21 @@ def left_out_why(r):
         return "no terminal, and not started from the command line: some program's own session"
     if r["host"] == "tmux" and os.path.basename(r["tmux_socket"]) in set(CFG.get("skip_tmux_sockets") or []):
         return "its tmux socket is on skip_tmux_sockets: another tool brings it back"   # one restorer per session
-    if r["host"] != "tmux" and any(re.search(p, r["name"]) for p in (CFG.get("loose_skip") or [])
-                                   if isinstance(p, str)):
-        return "a loose_skip pattern in the settings leaves it out"
+    if r["host"] != "tmux" and r["session_id"] not in kept_loose():
+        hit = next((p for p in (CFG.get("loose_skip") or []) if isinstance(p, str) and re.search(p, r["name"])), None)
+        if hit is not None:
+            # G3.57 (T233): the pattern, why, and (in the census, on the next line) the step to have it come back
+            return (f"{LOOSE_SKIPPED} ({json.dumps(hit)}) leaves it out: it runs outside tmux. If you want it to come "
+                    "back after a reboot:")
     return ""
+
+
+LOOSE_SKIPPED = "a loose_skip pattern in the settings"
+
+
+def kept_loose():
+    """G3.57 (T233): the session ids in loose_keep, read before loose_skip: each is recorded although a pattern matches"""
+    return {x for x in (CFG.get("loose_keep") or []) if isinstance(x, str)}
 
 
 def running_sids(P=None):
@@ -6055,6 +6069,8 @@ def census_data():
                    else "not on the record: run `tardigrade record`")
         if why:
             not_kept.append({"name": display(r), "session_id": r["session_id"], "why": why})
+            if why.startswith(LOOSE_SKIPPED):       # G3.57 (T233): the one step, on a line of its own
+                not_kept[-1]["step"] = own_line("adopt " + shlex.quote(adopt_word(r, mine)))
     hidden = [r for r in mine if not r["window"]]
     shown = [r for r in mine if r["window"]]
     return {
@@ -6410,6 +6426,8 @@ def census_lines():
         print(f"\nRUNNING, BUT WILL NOT COME BACK after a reboot ({len(d['not_kept'])}):")
         for x in sorted(d["not_kept"], key=lambda x: x["name"].lower()):
             print(f"  {x['name']:<34} {x['why']}")
+            if x.get("step"):
+                print(x["step"])
     if d["trust"]:
         print(f"\ntrust? = Claude Code asks whether to trust that session's folder, and the session has not loaded yet "
               f"({d['trust']}). A session in your home folder is asked on every start. Open its window and answer, "
@@ -8687,6 +8705,199 @@ def settings_stop(did, until=""):
                " and ".join(f"so that {k} holds {kind_said(k)}" for k in CFG_READ["held"])) + ", then run this again.")
 
 
+# ---------- adopt (G3.57, T233) ----------
+def adopt_word(r, mine):
+    """the word that names this running session to adopt: its name where no other running session has it, else its id"""
+    n = r.get("name") or ""
+    return n if n and sum(1 for x in mine if x.get("name") == n) == 1 else r["session_id"]
+
+
+def top_spans(text):
+    """the keys of a JSON object's text, in order, each with where its key starts and where its value starts and ends.
+    Raises ValueError (or IndexError) where the text is not one object."""
+    dec, ws = json.JSONDecoder(), re.compile(r"[ \t\n\r]*")
+    i = ws.match(text).end()
+    if text[i] != "{":
+        raise ValueError("not an object")
+    i = ws.match(text, i + 1).end()
+    spans = []
+    if text[i] == "}":
+        return spans
+    while True:
+        k = i
+        key, i = dec.raw_decode(text, i)
+        if not isinstance(key, str):
+            raise ValueError("a key that is not a text")
+        i = ws.match(text, i).end()
+        if text[i] != ":":
+            raise ValueError("no colon after a key")
+        a = ws.match(text, i + 1).end()
+        b = dec.raw_decode(text, a)[1]
+        spans.append((key, k, a, b))
+        i = ws.match(text, b).end()
+        if text[i] == ",":
+            i = ws.match(text, i + 1).end()
+        elif text[i] == "}":
+            return spans
+        else:
+            raise ValueError("no comma or end after a value")
+
+
+def set_list_key(key, value):
+    """write one key into the settings file as text: every other byte of the file stays as it was (its other keys and
+    its layout), the write is whole or not at all, and the file keeps its mode. "" where it was written; else why not,
+    and nothing was written."""
+    try:
+        with open(CFG_FILE, encoding="utf-8") as f:
+            text = f.read()
+        mode = os.stat(CFG_FILE).st_mode & 0o7777
+    except (OSError, UnicodeDecodeError) as e:
+        return f"it could not be read again ({getattr(e, 'strerror', None) or type(e).__name__})"
+    try:
+        spans, d = top_spans(text), json.loads(text)
+    except (ValueError, IndexError, RecursionError):
+        return "it is not a table of keys in JSON"
+    new = json.dumps(value)
+    at = [x for x in spans if x[0] == key]
+    if at:                      # the last of a key given twice is the one JSON reads
+        out = text[:at[-1][2]] + new + text[at[-1][3]:]
+    elif spans:                 # after the last value, laid out as the file lays out its first key
+        lay = text[text.index("{") + 1:spans[0][1]]
+        end = spans[-1][3]
+        out = text[:end] + "," + (lay or " ") + json.dumps(key) + ": " + new + text[end:]
+    else:
+        i = text.index("{") + 1
+        out = text[:i] + json.dumps(key) + ": " + new + text[i:]
+    try:
+        same = json.loads(out) == dict(d, **{key: value})
+    except ValueError:
+        same = False
+    if not same:
+        return "the change could not be made in its text alone"
+    try:
+        write_whole(CFG_FILE, out, mode)
+    except OSError as e:
+        return f"it could not be written ({e.strerror or e})"
+    CFG[key] = value
+    CFG_READ["raw"] = dict(d, **{key: value})
+    keep_settings(CFG_READ["raw"])
+    return ""
+
+
+def loose_keep_now():
+    """the list in the settings file, with three answers: (list, "") read, ([], "") not set, (None, the words) where
+    it holds something other than a list of texts"""
+    d = CFG_READ["raw"] if CFG_READ["state"] == "read" and isinstance(CFG_READ["raw"], dict) else {}
+    cur = d.get("loose_keep")
+    if cur is None:
+        return [], ""
+    if isinstance(cur, list) and all(isinstance(x, str) for x in cur):
+        return list(cur), ""
+    return None, (f"the setting loose_keep in {CFG_FILE} does not hold a list of texts, so nothing was written. "
+                  f"Mend it so that loose_keep holds a list of session ids (or take the key out), then run this again.")
+
+
+def adopt_cmd():
+    """G3.57 (T233): `adopt NAME` (or the session id) keeps one running session on the record although a loose_skip
+    pattern matches it: its id goes into loose_keep, which the record reads before loose_skip, and a record pass writes
+    its row at once, under the record's lock, so that `revive --only` finds it before the timer's next pass. It reads
+    until it writes (G3.30): where it writes nothing it makes no folder and no file."""
+    undo = "--undo" in ARGS
+    want = next((w for w in ARGS if w != "--undo"), "")
+    if not want:
+        print("adopt: give the name or the session id of one running session, so nothing was done. adopt reads: "
+              f"{WORDS['adopt'][0]}.")
+        return 2
+    if CFG_READ["state"] == "unread" or CFG_READ["held"]:
+        print(settings_stop("Nothing was written."))
+        return 4
+    if undo:
+        return adopt_undo(want)
+    mine, _, _ = live(with_launch=False)
+    bad = [x.why for x in PROCS_NOW + PANES_NOW if not x.ok]
+    if bad:
+        print(f"adopt: nothing was written: the running sessions could not be read ({'; '.join(bad)}), so which one "
+              f"is {want!r} cannot be told. Run the census again in a minute:")
+        print(own_line("census"))
+        return 3
+    hit = [r for r in mine if not r.get("unread") and want in (r.get("name"), r["session_id"])]
+    if not hit:
+        print(f"adopt: no running session of yours is named {want!r} (as a name or a session id), so nothing was "
+              "written. The census lists each running session that will not come back, with its own step:")
+        print(own_line("census"))
+        return 1
+    if len(hit) > 1:
+        print(f"adopt: {len(hit)} running sessions are named {want!r}, so nothing was written. Run the line for the "
+              "one you mean:")
+        for r in hit:
+            print(own_line(f"adopt {r['session_id']}"))
+        return 1
+    r = hit[0]
+    why = left_out_why(r)
+    if not why:
+        how = ("it runs inside tmux" if r["host"] == "tmux" else
+               "it is in loose_keep" if r["session_id"] in kept_loose() else "no loose_skip pattern matches it")
+        print(f"adopt: {display(r)}: nothing leaves it out; it already comes back ({how}). Nothing was written.")
+        return 0
+    if not why.startswith(LOOSE_SKIPPED):
+        print(f"adopt: {display(r)} is left out for another reason ({why}); adopt keeps only a session a loose_skip "
+              "pattern leaves out, so nothing was written.")
+        return 1
+    cur, wrong = loose_keep_now()
+    if cur is None:
+        print("adopt: " + wrong)
+        return 4
+    READS[0] = False        # from here it writes: its own two folders first, closed to others (G3.30)
+    private_dirs()
+    no = set_list_key("loose_keep", cur + [r["session_id"]])
+    if no:
+        log(f"adopt: nothing was written: {CFG_FILE} {no}. The file is as you left it. Run this again once it can be "
+            "written.")
+        return 3
+    log(f"adopt: {display(r)} ({r['session_id']}) is kept: its id is now in loose_keep in {CFG_FILE}, which the "
+        "record reads before loose_skip. Writing its row now:")
+    record()
+    row = next((x for x in read_table()["lanes"] if x["session_id"] == r["session_id"]), None)
+    if not row:
+        log("adopt: its row is not on the record yet: the record pass was skipped (the line above says why). The "
+            "timer's next record pass writes it; to write it yourself once that has passed:")
+        log(own_line("record"), bare=True)
+        return 1
+    log(f"adopt: its row is on the record. After a reboot, or with revive --only, it comes back with this start line:")
+    log(f"      tmux {os.path.basename(row['tmux_socket'])}:{row['tmux_session']}   {shown_line(row)[0]}")
+    return 0
+
+
+def adopt_undo(want):
+    """`adopt --undo NAME` (or the session id): takes that id back out of loose_keep; an id not in it is said so, and
+    nothing is written"""
+    cur, wrong = loose_keep_now()
+    if cur is None:
+        print("adopt --undo: " + wrong)
+        return 4
+    hits = [want] if want in cur else []
+    if not hits:
+        named = {x["session_id"] for x in read_table()["lanes"] if x.get("name") == want}
+        named |= {x["session_id"] for x in live(with_launch=False)[0] if x.get("name") == want}
+        hits = [x for x in cur if x in named]
+    if len(hits) != 1:
+        print(f"adopt --undo: {want!r} is " + ("not in loose_keep (as a session id, or as the name of a session whose "
+              "id is in it)" if not hits else f"the name of {len(hits)} sessions in loose_keep ({', '.join(hits)}): "
+              "give the session id of the one you mean") + ", so nothing was written. loose_keep holds: "
+              + (", ".join(cur) if cur else "nothing") + ".")
+        return 1
+    READS[0] = False
+    private_dirs()
+    no = set_list_key("loose_keep", [x for x in cur if x != hits[0]])
+    if no:
+        log(f"adopt --undo: nothing was written: {CFG_FILE} {no}. The file is as you left it. Run this again once it "
+            "can be written.")
+        return 3
+    log(f"adopt --undo: {hits[0]} is out of loose_keep. While a loose_skip pattern matches that session, the next record "
+        "pass leaves it out again, and it does not come back after a reboot.")
+    return 0
+
+
 def trust_cmd():
     arg = (ARGS or [""])[0]
     if arg in ("on", "off") and CFG_READ["state"] == "unread":
@@ -8857,6 +9068,7 @@ WORDS = {
     "let-go": ("let-go [--dry-run]", {"--dry-run"}, (), ()),       # G1.21 (T112): no name, no other word
     "trust": ("trust, trust on, or trust off", set(), (), ("on", "off")),
     "wait": ("wait SESSION", set(), (), None),        # None: one word of any kind (the session's id)
+    "adopt": ("adopt NAME, or adopt --undo NAME", {"--undo"}, (), None),     # G3.57 (T233): NAME, or the session id
 }
 
 
@@ -8907,7 +9119,7 @@ def words_refused(cmd, args):
 
 
 COMMANDS = {"wait": wait_screen, "report": report_cmd, "trust": trust_cmd, "record": record, "revive": revive, "census": census, "status": census, "open": open_windows,
-            "setup": setup, "uninstall": uninstall, "let-go": let_go}
+            "setup": setup, "uninstall": uninstall, "let-go": let_go, "adopt": adopt_cmd}
 
 if __name__ == "__main__":
     # G2.57 (T114): THE TOOL NEVER ENDS ON A CHARACTER. A value it did not write (a folder's name, a session's name,
@@ -8941,7 +9153,7 @@ if __name__ == "__main__":
     os.umask(os.umask(0o022) | 0o022)
     # G3.30 (T81): a census, a report, a dry run and a bare `trust` only read; setup reads until its first write;
     # uninstall takes away and makes no folder
-    READS[0] = DRY or cmd in ("census", "status", "report", "setup", "uninstall") or (cmd == "trust" and not ARGS)
+    READS[0] = DRY or cmd in ("census", "status", "report", "setup", "uninstall", "adopt") or (cmd == "trust" and not ARGS)
     if cmd == "open" and not os.path.lexists(STATE) and not os.path.lexists(CFG_DIR):
         READS[0] = True     # G5.29 (T125): open is not a read, but where nothing is set up it makes nothing
         print("Nothing of Tardigrade's is set up in this home, so open makes no folder or file of its own.")
