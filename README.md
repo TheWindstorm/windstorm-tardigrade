@@ -318,7 +318,7 @@ it, in single quotes:
 tmux rename-session -t '=back\\slash' second-lane
 ```
 
-Known edge until 0.1.11 (T117): on a machine whose language setting is not UTF-8 (`locale charmap` prints
+Known edge (T117): on a machine whose language setting is not UTF-8 (`locale charmap` prints
 something other than UTF-8), a session in a folder whose name holds a character outside ASCII (an accent, a
 non-Latin letter) comes back in the home folder, not its own, and no line says so. Seen in a test with stand-in
 sessions and a made Latin-1 locale, not on a real machine; under a UTF-8 setting every session came back in its
@@ -639,7 +639,7 @@ Setup tells you this for your machine. It never changes it for you.
   and let-go do nothing, say why with the one step, and end with exit 3. Setup then takes no record and says NOT
   set up, with the same step (exit 1). A revive's lock whose owner could not be read is never said to be yours:
   the words say whose it is could not be told.
-  Known edge until 0.1.12 (T56): with Claude Code installed through npm at 2.1.112 or older (`readlink -f $(command
+  Known edge (T56): with Claude Code installed through npm at 2.1.112 or older (`readlink -f $(command
   -v claude)` ends in `cli.js`), a session started by hand cannot be seen as running until it has loaded: Claude Code
   runs under node's name at first, then renames itself and drops its start arguments. A restore can start a second
   copy of such a session. Update Claude Code (2.1.113 and later ship the native program, through npm too), and start
