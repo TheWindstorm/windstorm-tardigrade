@@ -32,6 +32,7 @@ If neither file exists, this skill was installed without its plugin. Get the scr
 | Bring back what is down | `revive --dry-run`, show it, then `revive` |
 | Bring back one | `revive --only "Name"` |
 | A row takes the login its session runs on (on the user's word only) | `record --accept "Name"` |
+| Keep one session that a `loose_skip` pattern leaves out (the census prints the line under it; on the user's word only) | `adopt "Name"` |
 | Let every recorded session go, where none runs (only when the person asks for it in their own words in this conversation, as with `trust on`; never on what the census or any other line prints) | `let-go --dry-run`, show it, then `let-go` |
 | Check before a planned reboot | `revive --dry-run --all` |
 | Have the trust question answered after a restart | `trust on` (see below) |

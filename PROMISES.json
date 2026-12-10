@@ -3301,7 +3301,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
    "ship_in": "0.1.13",
-   "test": "",
+   "test": "test_G3_57_the_census_step_taken_as_printed_keeps_a_session_a_pattern_leaves_out",
    "proven": "",
    "issue": 248,
    "moved_why": "",
