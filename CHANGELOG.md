@@ -14,6 +14,13 @@ Not yet released, for 0.1.12:
   made by hand from waiting for a boot revive: from 0.1.12 the boot service, the timer and the copy decide that, so
   that reason no longer holds. The line now says the setting is setup's own mark and that a setup after this sets it
   again.
+- **Where other accounts' processes are hidden from this account (/proc mounted with any `hidepid` value but 0 or
+  off, ptraceable included; this account not in its group), the census no longer counts them as none (T216,
+  #222).** There another account's Claude processes are simply absent from this account's process list, so the old
+  count read 0 and the text census left its line out. Now `census --json` gives `other_users` null with the reason
+  in the new key `other_users_why` (empty where the count is read), and the text census says in one line that other
+  accounts' processes are hidden on this computer and are not counted. Mount options that cannot be read count the
+  same way; the last /proc mount decides; root, and an account in the mount's group, are counted as before.
 
 ## 0.1.11 (2026-12-08)
 
