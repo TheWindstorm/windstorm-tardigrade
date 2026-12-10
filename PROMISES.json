@@ -3334,6 +3334,21 @@
    "issue": 253,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T236",
+   "seen": "2026-12-10, steered on a machine of ours, read in the code of 0.1.11 (script sha256 a1a5114a6ea50a59): a process we started named itself \"claude\" followed by a no-break space (U+00A0). procps-ng 4.0.4's ps -axo pid=,ppid=,uid=,stat=,comm= printed that character as it was (it printed U+000B, U+001F and U+0085 as \"?\"). procs() cuts each line with split(None, 4) and strips the program name; strip() takes off the no-break space too, so that process reads as \"claude\" and is counted as a Claude Code process, in other_users and in claude_under. Kind FALSE. A process must name itself so; filed.",
+   "promise": "A process is counted as Claude Code only by its program name exactly as the process list gives it: the only characters taken off are the column's own spaces, and a name that ends in another blank character, such as a no-break space, is not Claude Code's.",
+   "codon": "G3.59",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only steered: a process must name itself \"claude\" followed by a no-break space.",
+   "issue": 256,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
