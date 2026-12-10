@@ -12479,7 +12479,10 @@ end(0)
                 "recorded_at": now, "on_record": 1, "last_revive": {"at": now, "failed_why": {"Alpha": "why"}},
                 "not_kept": [{"name": "Alpha", "why": "not on the record: run `tardigrade record`"},
                              {"name": "Beta", "why": "started after the last record: the next record takes it"},
-                             {"name": "Gamma", "why": "not on the record" + tool.RECORD_WAITS}],
+                             {"name": "Gamma", "why": "not on the record" + tool.RECORD_WAITS},
+                             # G3.57 (T233): the step under it is read too
+                             {"name": "Delta", "why": 'a loose_skip pattern in the settings (".*") leaves it out: it runs '
+                              'outside tmux. If you want it to come back after a reboot:', "step": tool.own_line("adopt Delta")}],
                 "replaced": [{"name": "Alpha", "was": "w" * 8, "now": "n" * 8}], "coming_back": 1, "waiting_stopped": 1,
                 "restore": {"back": 1, "total": 2, "began": now, "starts_done": now, "boot_run": True,
                             "uptime_at_start": 60, "user_up_s": 9, "boot_wait_s": 45},

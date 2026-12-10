@@ -743,7 +743,8 @@ def of_the_copy():
 
 # in a line of the census: a step or a promise that is not true while nothing is started
 HINTS = re.compile(r"tardigrade revive|`revive`|revive (?:starts|brings|attaches|tries|ends)|brings? (?:it|them|one|back)\b|run setup"
-                   r"|setup again|trust on\b|tardigrade record|record --|next record|restart now")
+                   r"|setup again|trust on\b|tardigrade record|record --|next record|restart now"
+                   r"|come back after a reboot:")      # G3.57 (T233): adopt writes nothing while the file is unread
 ONCE_MENDED = " (That holds only once the settings file is mended.)"
 
 
@@ -8794,7 +8795,7 @@ def loose_keep_now():
     if isinstance(cur, list) and all(isinstance(x, str) for x in cur):
         return list(cur), ""
     return None, (f"the setting loose_keep in {CFG_FILE} does not hold a list of texts, so nothing was written. "
-                  f"Mend it so that loose_keep holds a list of session ids (or take the key out), then run this again.")
+                  "Mend it so that loose_keep holds a list of session ids, then run this again.")
 
 
 def adopt_cmd():
