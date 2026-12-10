@@ -164,7 +164,8 @@
    "proven": "",
    "issue": 12,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: Not built; it stands alone and touches the desktop or other users, so it gets its own review after 0.1.10's reboot rows instead of holding back 0.1.9's built and proven fixes.",
-   "moved_by_person": "the skills' department head"
+   "moved_by_person": "the skills' department head",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A new feature, not a fault."
   },
   {
    "id": "T12",
@@ -178,7 +179,8 @@
    "proven": "",
    "issue": 13,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: Not built; moved beside T47 with the other before-a-planned-reboot rows, which share one read of each session's processes and environment, so it does not hold back 0.1.9's built and proven fixes. Then: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": "the skills' department head"
+   "moved_by_person": "the skills' department head",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A new feature, not a fault."
   },
   {
    "id": "T13",
@@ -206,7 +208,8 @@
    "proven": "",
    "issue": 15,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: Not built; moved beside T47 with the other before-a-planned-reboot rows, which share one read of each session's processes and environment, so it does not hold back 0.1.9's built and proven fixes. Then: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": "the skills' department head"
+   "moved_by_person": "the skills' department head",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A new feature, not a fault."
   },
   {
    "id": "T15",
@@ -234,7 +237,8 @@
    "proven": "",
    "issue": 17,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: Not built; it stands alone and touches the desktop or other users, so it gets its own review after 0.1.10's reboot rows instead of holding back 0.1.9's built and proven fixes.",
-   "moved_by_person": "the skills' department head"
+   "moved_by_person": "the skills' department head",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A new feature, not a fault."
   },
   {
    "id": "T17",
@@ -277,7 +281,8 @@
    "proven": "",
    "issue": 20,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: Not built; moved beside T47 with the other before-a-planned-reboot rows, which share one read of each session's processes and environment, so it does not hold back 0.1.9's built and proven fixes. Then: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": "the skills' department head"
+   "moved_by_person": "the skills' department head",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A new feature, not a fault."
   },
   {
    "id": "T20",
@@ -319,7 +324,8 @@
    "proven": "",
    "issue": 23,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: Not built; it stands alone and touches the desktop or other users, so it gets its own review after 0.1.10's reboot rows instead of holding back 0.1.9's built and proven fixes.",
-   "moved_by_person": "the skills' department head"
+   "moved_by_person": "the skills' department head",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A new feature, not a fault."
   },
   {
    "id": "T23",
@@ -389,7 +395,8 @@
    "proven": "",
    "issue": 28,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: Not built; moved beside T47 with the other before-a-planned-reboot rows, which share one read of each session's processes and environment, so it does not hold back 0.1.9's built and proven fixes. Then: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": "the skills' department head"
+   "moved_by_person": "the skills' department head",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. The guard that leaves such a session idle already holds; this asks that it be said earlier."
   },
   {
    "id": "T28",
@@ -431,7 +438,8 @@
    "proven": "",
    "issue": 31,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: Not built; moved beside T47 with the other before-a-planned-reboot rows, which share one read of each session's processes and environment, so it does not hold back 0.1.9's built and proven fixes. Then: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": "the skills' department head"
+   "moved_by_person": "the skills' department head",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A variable set by hand is the person's to carry by a setting; nothing said is false."
   },
   {
    "id": "T31",
@@ -459,7 +467,8 @@
    "proven": "",
    "issue": 33,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: Not built; moved beside T47 with the other before-a-planned-reboot rows, which share one read of each session's processes and environment, so it does not hold back 0.1.9's built and proven fixes. Then: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": "the skills' department head"
+   "moved_by_person": "the skills' department head",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. It needs a restart within the seconds a session is moved between logins; no machine has shown it."
   },
   {
    "id": "T33",
@@ -669,7 +678,8 @@
    "proven": "",
    "issue": 50,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. The system's own process tool reads more than the tool asks of it, and the README says so."
   },
   {
    "id": "T48",
@@ -797,7 +807,8 @@
    "proven": "",
    "issue": 62,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. It needs Claude Code 2.1.112 or older installed through npm and a session started by hand while a restore runs."
   },
   {
    "id": "T57",
@@ -930,7 +941,8 @@
    "proven": "",
    "issue": 71,
    "moved_why": "moved from 0.1.11 to 0.1.12 on the maintainer's ruling of 2026-11-25, in one visit with T102: it rewords every stop line, and the test over every such line (T102) is written on the lines as they then stand.",
-   "moved_by_person": "the maintainer"
+   "moved_by_person": "the maintainer",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Wording that is not false."
   },
   {
    "id": "T66",
@@ -944,7 +956,8 @@
    "proven": "",
    "issue": 72,
    "moved_why": "moved 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Wording that is not false."
   },
   {
    "id": "T67",
@@ -958,7 +971,8 @@
    "proven": "",
    "issue": 74,
    "moved_why": "moved 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A way of testing the skill, not a fault."
   },
   {
    "id": "T68",
@@ -972,7 +986,8 @@
    "proven": "",
    "issue": 73,
    "moved_why": "moved 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. New names for commands, not a fault."
   },
   {
    "id": "T69",
@@ -1015,7 +1030,8 @@
    "proven": "",
    "issue": 77,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. An aid for checking an upgrade, not a fault."
   },
   {
    "id": "T72",
@@ -1057,7 +1073,8 @@
    "proven": "",
    "issue": 80,
    "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims; its kept script and test only: the whole-home listing before setup and after the leave is still made at 0.1.11's stock-VM sitting (family rule 8's measure). Before that: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A proof made at each stock sitting already, not a fault of the tool."
   },
   {
    "id": "T75",
@@ -1386,7 +1403,8 @@
    "proven": "",
    "issue": 104,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. The page as a whole is true; only its top line can be read as covering every session."
   },
   {
    "id": "T98",
@@ -1400,7 +1418,8 @@
    "proven": "",
    "issue": 105,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A new count, and one log line written by a dry run with a lock in its way; nothing else is written."
   },
   {
    "id": "T99",
@@ -1459,7 +1478,8 @@
    "proven": "",
    "issue": 110,
    "moved_why": "moved from 0.1.11 to 0.1.12 on the maintainer's ruling of 2026-11-25: six rows of 0.1.11 add or reword stop, needs-you and next-step lines, so the test over every such line is written once, on the lines as 0.1.11 leaves them; each of those rows still carries its own test of its own line, the step taken as printed, so 0.1.11 ships no new line untried.",
-   "moved_by_person": "the maintainer"
+   "moved_by_person": "the maintainer",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. The faults it was seen with are cured, and each such line has a test of its own step; this asks one test over all of them."
   },
   {
    "id": "T103",
@@ -1870,7 +1890,8 @@
    "proven": "",
    "issue": 140,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. About the suite's own test paths; the tool's values were seen to arrive whole."
   },
   {
    "id": "T131",
@@ -2356,7 +2377,8 @@
    "moved_why": "",
    "moved_by_person": "",
    "seen": "2026-12-01, read in the tool (0.1.10.4 and the 0.1.11 work): `census --json` prints a set of fields whose names no document of ours lists whole and no test holds as a list (single names are read by single tests), and the output carries no format number. A program that reads them (a chart or a count over several machines) takes a field that was renamed or left out for zero or for nothing, and says so to a person. Asked by the maintainer, whose own reads lean on these names. Not seen: a field that was renamed in a release; a program of another maker that reads them. Counted with 0.1.10.2 on one machine: 30 names at the top, and the rows of a session in two shapes (a running one and a down one).",
-   "promise": "The field names of `census --json` are a promise. The output carries \"format\": N, a whole number, first in the list of its names. A name is renamed, moved or taken away only together with N raised by one, with the change and the old number said in the CHANGELOG; a name may be added without raising it, and a program that reads the output must pass by names it does not know. The names the promise covers are the top-level ones and those of a row of each kind (a running session, a down one, one that comes back, a waiting one that stopped), listed in the README and in the tool's own list. A test prints the output of a census run on the stand-ins with every kind of row present and holds each name against the list, both ways (a name the list does not have fails it, and a name the output does not have fails it), and fails where a name changed and the number did not. Values and their meaning are not part of this promise."
+   "promise": "The field names of `census --json` are a promise. The output carries \"format\": N, a whole number, first in the list of its names. A name is renamed, moved or taken away only together with N raised by one, with the change and the old number said in the CHANGELOG; a name may be added without raising it, and a program that reads the output must pass by names it does not know. The names the promise covers are the top-level ones and those of a row of each kind (a running session, a down one, one that comes back, a waiting one that stopped), listed in the README and in the tool's own list. A test prints the output of a census run on the stand-ins with every kind of row present and holds each name against the list, both ways (a name the list does not have fails it, and a name the output does not have fails it), and fails where a name changed and the number did not. Values and their meaning are not part of this promise.",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A format number for a program of another maker that reads the output; none is known."
   },
   {
    "id": "T164",
@@ -2370,7 +2392,8 @@
    "moved_why": "",
    "moved_by_person": "",
    "seen": "Seen once, 2026-12-01, on a stock Ubuntu 24.04.5 virtual machine (systemd 255; the home on ext4 as its image mounts it: rw,relatime,discard,errors=remount-ro,commit=30) with 0.1.10.4. Setup ended with exit 0 and its last lines, and the boot service read enabled and the timer active; about 14 s later the machine was ended at once from outside (its qemu by SIGKILL). It was started again, this start's marker was not there, and it was shut down in order; its disk was then read from a copy, with nothing running: of what setup had written nothing was there (the folder of the installed copy, the two folders of the settings and the state, and the folder of the user's service files with the units in it), and files a script had laid beside them a moment earlier were there with 0 bytes. The tool calls nothing that waits for the disk (read in the code of 0.1.10.4 and of the 0.1.11 work). In a second machine of the same kind, where one `sync` was run after setup, the sessions came back by themselves after thirteen such ends. Not seen: a real machine's power cut; a drive's own lost cache; another file system or mount options; a Mac; setup's files there in part (a unit cut short, or a link with no unit behind it).",
-   "promise": "Setup does not say it is set up before it has asked the system to put on the disk everything it wrote. After its last write and before its last read, setup forces to the disk each file it wrote (the installed copy, the unit files or the launchd files, the settings and state files it wrote) and then each folder that holds one of them or one of the links `systemctl --user enable` made, and the parent of each folder it made itself, up to the first folder that was there before; where the machine is a Mac, by the stronger call the system offers (F_FULLFSYNC), and by the plain one where that is refused. A force that is not carried out is never silent, and there are two kinds. NOT OFFERED: the file system does not offer the call for that file or folder. Setup says so in one line that names the file or folder and the system's answer, and goes on. The answers that count as not offered are these, from the system's own pages: EINVAL (Linux fsync(2): the descriptor is of something \"which does not support synchronization\"; POSIX fsync: the descriptor \"does not refer to a file on which this operation is possible\") and EROFS (Linux fsync(2), named with it), and by their own meaning in the system's errno page (\"Function not implemented\", \"Operation not supported\") ENOSYS and ENOTSUP (with EOPNOTSUPP where the system keeps it apart); these two come from the answer's own meaning and were not seen from any file system by us. No other answer counts. FAILED: every other answer of the call (an input or output error, no space, any answer not in that list): setup names the file or folder and the answer, does not say it is set up, and ends with exit 3; nothing it wrote is taken back for it. On a Mac: where the stronger call answers with an error other than an input or output error or no space, the plain call is made on the same file, and its answer decides, by the same two kinds; the system's page for that stronger call names no answers of its own, so the first run in a Mac test account reads which it gives, and the row names them then. A folder that cannot be opened for the force because of its mode is neither kind: one line names it, and setup goes on (the folder was written to a moment before); for uninstall the same. Uninstall does the same with what it removed: each folder a file or a link was taken from is forced to the disk before it says Tardigrade is off this computer (a unit that a power cut brings back would start what the person had switched off), with the same two kinds: a folder for which the call is not offered is said in one line, and uninstall goes on; a force that failed is said in a line of its own, with the folder's name, and \"is off this computer\" is then not said. A dry run forces nothing. No other command is in this promise (the record's write order is T142's). A test holds the list of what is forced and its order (files, then folders, then the parents; before the read back) with a stand-in for the call, makes one call fail with EIO and one answer with EINVAL, for setup and for uninstall, reads the words and the exit of each, and checks that a setup with that call left out is red."
+   "promise": "Setup does not say it is set up before it has asked the system to put on the disk everything it wrote. After its last write and before its last read, setup forces to the disk each file it wrote (the installed copy, the unit files or the launchd files, the settings and state files it wrote) and then each folder that holds one of them or one of the links `systemctl --user enable` made, and the parent of each folder it made itself, up to the first folder that was there before; where the machine is a Mac, by the stronger call the system offers (F_FULLFSYNC), and by the plain one where that is refused. A force that is not carried out is never silent, and there are two kinds. NOT OFFERED: the file system does not offer the call for that file or folder. Setup says so in one line that names the file or folder and the system's answer, and goes on. The answers that count as not offered are these, from the system's own pages: EINVAL (Linux fsync(2): the descriptor is of something \"which does not support synchronization\"; POSIX fsync: the descriptor \"does not refer to a file on which this operation is possible\") and EROFS (Linux fsync(2), named with it), and by their own meaning in the system's errno page (\"Function not implemented\", \"Operation not supported\") ENOSYS and ENOTSUP (with EOPNOTSUPP where the system keeps it apart); these two come from the answer's own meaning and were not seen from any file system by us. No other answer counts. FAILED: every other answer of the call (an input or output error, no space, any answer not in that list): setup names the file or folder and the answer, does not say it is set up, and ends with exit 3; nothing it wrote is taken back for it. On a Mac: where the stronger call answers with an error other than an input or output error or no space, the plain call is made on the same file, and its answer decides, by the same two kinds; the system's page for that stronger call names no answers of its own, so the first run in a Mac test account reads which it gives, and the row names them then. A folder that cannot be opened for the force because of its mode is neither kind: one line names it, and setup goes on (the folder was written to a moment before); for uninstall the same. Uninstall does the same with what it removed: each folder a file or a link was taken from is forced to the disk before it says Tardigrade is off this computer (a unit that a power cut brings back would start what the person had switched off), with the same two kinds: a folder for which the call is not offered is said in one line, and uninstall goes on; a force that failed is said in a line of its own, with the folder's name, and \"is off this computer\" is then not said. A dry run forces nothing. No other command is in this promise (the record's write order is T142's). A test holds the list of what is forced and its order (files, then folders, then the parents; before the read back) with a stand-in for the call, makes one call fail with EIO and one answer with EINVAL, for setup and for uninstall, reads the words and the exit of each, and checks that a setup with that call left out is red.",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. It needs the machine to lose power within seconds of setup; seen only with the machine ended from outside."
   },
   {
    "id": "T165",
@@ -2398,7 +2421,8 @@
    "moved_why": "",
    "moved_by_person": "",
    "seen": "2026-12-01, tried in a made home with the suite's stand-ins, not on a machine: 0.1.10.4 set up, a start program of the person's own in the settings, the file then broken by one comma. The new setup ended with exit code 4 and made nothing; the installed copy stayed 0.1.10.4; the boot run of that copy started the session with the claude it ships with and typed the wake note. Not seen: this on a machine; any version before 0.1.10.4 as the installed copy; a Mac.",
-   "promise": "at an upgrade with a settings file that cannot be read, the copy that a restart runs has the cure before setup stops, so that a restart starts nothing there: setup puts this version's copy in place and changes nothing else (no settings file, no unit, no job, no record), says that it did and that it is not set up, and stops with the same exit code and the same one step. Only where an installed copy of ours is there already, is older and reads as ours; a copy that could not be read, a person's file in its place, or a newer copy is left as it is. Seen red first."
+   "promise": "at an upgrade with a settings file that cannot be read, the copy that a restart runs has the cure before setup stops, so that a restart starts nothing there: setup puts this version's copy in place and changes nothing else (no settings file, no unit, no job, no record), says that it did and that it is not set up, and stops with the same exit code and the same one step. Only where an installed copy of ours is there already, is older and reads as ours; a copy that could not be read, a person's file in its place, or a newer copy is left as it is. Seen red first.",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. It needs a settings file broken at the moment of an upgrade; seen only in a made home."
   },
   {
    "id": "T167",
@@ -2498,7 +2522,8 @@
    "proven": "",
    "issue": 186,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. The census already names a revive that was cut; what is left is the log's own count."
   },
   {
    "id": "T174",
@@ -2527,7 +2552,8 @@
    "proven": "",
    "issue": 188,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen to work, steered; a test is missing, not a cure."
   },
   {
    "id": "T177",
@@ -2555,7 +2581,8 @@
    "proven": "",
    "issue": null,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. One log line, seen once; the answer itself was right."
   },
   {
    "id": "T179",
@@ -2569,7 +2596,8 @@
    "proven": "",
    "issue": null,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Wording that is not false."
   },
   {
    "id": "T180",
@@ -2709,7 +2737,8 @@
    "proven": "",
    "issue": null,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A name that moves with Claude Code's own naming; nothing is lost."
   },
   {
    "id": "T188",
@@ -2723,7 +2752,8 @@
    "proven": "",
    "issue": null,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Wording that is not false."
   },
   {
    "id": "T189",
@@ -2737,7 +2767,8 @@
    "proven": "",
    "issue": null,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Wording that is not false."
   },
   {
    "id": "T198",
@@ -2866,7 +2897,8 @@
    "proven": "",
    "issue": 216,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Its road is a hand edit or a power cut in the middle of a write; no machine has shown it."
   },
   {
    "id": "T212",
@@ -2880,7 +2912,8 @@
    "proven": "",
    "issue": 217,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Its road is a hand edit or a power cut in the middle of a write; no machine has shown it."
   },
   {
    "id": "T213",
@@ -2894,7 +2927,8 @@
    "proven": "",
    "issue": 218,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Its road is a hand edit or a power cut in the middle of a write; no machine has shown it."
   },
   {
    "id": "T214",
@@ -2908,7 +2942,8 @@
    "proven": "",
    "issue": 219,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Its road is a hand edit or a power cut in the middle of a write; no machine has shown it."
   },
   {
    "id": "T215",
@@ -2922,7 +2957,8 @@
    "proven": "",
    "issue": 220,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Its road is a hand edit or a power cut in the middle of a write; no machine has shown it."
   },
   {
    "id": "T217",
@@ -2936,7 +2972,8 @@
    "proven": "",
    "issue": 223,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Nothing false is said: the session is down; the false line in that world is another row's."
   },
   {
    "id": "T218",
@@ -2992,7 +3029,8 @@
    "proven": "",
    "issue": 190,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Nothing false is said; the README's words wait for a sitting on a Mac."
   },
   {
    "id": "T196",
@@ -3006,7 +3044,8 @@
    "proven": "",
    "issue": 191,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Nothing false is said and nothing is deleted: the conversation stays on the computer."
   },
   {
    "id": "T197",
@@ -3020,7 +3059,8 @@
    "proven": "",
    "issue": 192,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Nothing false is said: the dry run names the command, not a file."
   },
   {
    "id": "T183",
@@ -3034,7 +3074,8 @@
    "proven": "",
    "issue": 193,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. A new feature, not a fault."
   },
   {
    "id": "T184",
@@ -3048,7 +3089,8 @@
    "proven": "",
    "issue": 194,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Nothing false is said: the record's age is given."
   },
   {
    "id": "T201",
@@ -3062,7 +3104,8 @@
    "proven": "",
    "issue": 198,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Only a waiting screen an older version left under an escaped name; this version cures that road."
   },
   {
    "id": "T204",
@@ -3080,7 +3123,7 @@
   },
   {
    "id": "T206",
-   "seen": "2026-12-05, read in the code (0.1.10.4 and 0.1.11's head), not run there: in the account of a chat-gateway agent, whose every Claude Code run is started by the gateway's own code in print mode with no terminal (one_shot: never recorded, never started), census on an account that is not set up says \"Comes back after a reboot: NO (run setup)\" whatever runs there. Read by the agent or a session working for its person, that line points to setup in an account where no session of a person runs and nothing is ours to bring back; set up there, a boot service and a 5-minute timer would run beside a program that brings its own runs back. Census was not run in that account (read only). A FALSE, kind FALSE; ruled 2026-12-05 (the rule for a session with no person in it, split from T205), due in the next version.",
+   "seen": "2026-12-05, read in the code (0.1.10.4 and 0.1.11's head), not run there: in the account of a chat-gateway agent, whose every Claude Code run is started by the gateway's own code in print mode with no terminal (one_shot: never recorded, never started), census on an account that is not set up says \"Comes back after a reboot: NO (run setup)\" whatever runs there. Read by the agent or a session working for its person, that line points to setup in an account where no session of a person runs and nothing is ours to bring back; set up there, a boot service and a 5-minute timer would run beside a program that brings its own runs back. Census was not run in that account (read only). A FALSE, kind FALSE; ruled 2026-12-05 (the rule for a session with no person in it, split from T205), due in the next version. Ruled a FALSE 2026-12-05; filed 2026-12-10 by the maintainer's word: nothing false said, the step is advice.",
    "promise": "Where Tardigrade is not set up and every Claude Code run of the account is one that is no session, told by Claude Code's own facts (print mode, an SDK entrypoint, no terminal), never by a program's name, census names no step to setup: it says that no session of a person runs here to bring back. Where one session a person sits in runs, it still says \"NO (run setup)\" as today. Tests, in the test world: census of an account not set up whose only runs are print-mode stand-ins with no terminal names no setup step and says why; with one interactive stand-in in tmux beside them it names setup. Each fails on the code before this row.",
    "codon": "G5.64",
    "owner": "maintainer",
@@ -3090,7 +3133,8 @@
    "proven": "",
    "issue": 203,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Nothing false is said: the step is advice, in an account where no session of a person runs."
   },
   {
    "id": "T207",
@@ -3190,7 +3234,8 @@
    "proven": "",
    "issue": 221,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Without lingering every process ends at logout anyway, and the failed state clears at the next login."
   },
   {
    "id": "T225",
@@ -3204,7 +3249,8 @@
    "proven": "",
    "issue": 235,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. It needs a disk that refuses a flush; seen only when planted, and nothing was lost."
   },
   {
    "id": "T226",
@@ -3232,7 +3278,8 @@
    "proven": "",
    "issue": 238,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. It needs an installed copy cut short; seen only when planted; setup writes it anew and the census says it differs."
   },
   {
    "id": "T229",
