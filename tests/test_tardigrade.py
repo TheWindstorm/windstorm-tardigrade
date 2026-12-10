@@ -7384,6 +7384,104 @@ class Census(Base):
         self.assertNotIn("Nightly", out)
         self.assertEqual(json.loads(self.tg("census", "--json")[1])["helpers"], 1, "the key keeps its name")
 
+    def mountinfo(self, *proc_opts):
+        """a stand-in /proc/self/mountinfo with one /proc line for each set of proc options, in mount order (the last
+        is the one on top), and the folder that holds it, for TARDIGRADE_FAKE_PROC"""
+        d = tempfile.mkdtemp(dir=self.tmp)
+        lines = ["22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw,errors=remount-ro"]
+        for n, o in enumerate(proc_opts):
+            lines.append(f"{26 + n} 22 0:{24 + n} / /proc rw,nosuid,nodev,noexec,relatime shared:{13 + n} - proc proc {o}")
+        lines.append("27 22 0:6 / /dev rw,nosuid,relatime shared:2 - devtmpfs udev rw,size=4096k,mode=755")
+        with open(os.path.join(d, "mountinfo"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+        return d
+
+    def ps_of(self, others):
+        """a ps whose full list is this account's own processes only (what this account's ps shows under hidepid,
+        whatever else runs) plus, for each uid in others, one claude of that account"""
+        add = "".join(f'echo "{4194000 + n}       1 {u} Sl   claude"; ' for n, u in enumerate(others))
+        with open(os.path.join(self.bin, "ps"), "w") as f:
+            f.write('#!/bin/sh\nif [ "$1" != -axo ]; then exec /usr/bin/ps "$@"; fi\n'
+                    f'/usr/bin/ps "$@" | awk -v me={os.getuid()} \'$3 == me\' || exit 1\n{add}exit 0\n')
+        os.chmod(os.path.join(self.bin, "ps"), 0o755)
+
+    def test_G3_51_where_other_accounts_processes_are_hidden_their_count_is_could_not_be_read_never_none(self):
+        """T216, seen 2026-12-10 03:38:50Z on a fleet box with /proc mounted hidepid=invisible,gid=972 and the account
+        not in that group: 0.1.11's census --json gave other_users 0 and the text census left its line out, though
+        another account's Claude processes are simply absent from this account's ps there. Now the count is "could not
+        be read" there: null with the reason in --json, and one line in the text census. Where this account is in the
+        mount's group, runs as root, or nothing is hidden, the count is as before; the last /proc mount decides; mount
+        options that cannot be read count as could not be read. This account's own sessions are named as before."""
+        other = os.getuid() + 1
+        groups = set(os.getgroups()) | {os.getegid()}
+        not_mine = next(g for g in range(60000, 65000) if g not in groups)
+        mine = sorted(groups)[0]
+        hidden_line = ("Other accounts' processes are hidden on this computer (/proc is mounted with hidepid=invisible "
+                       f"and this account is not in its group, gid={not_mine}): their Claude processes are not counted.")
+        self.start_lane("alpha", "Alpha Lane")
+        self.tg("record", "--force")
+        # 1. THE WORLD AS SEEN: hidepid=invisible, not in its group, and ps lists no other account's process at all
+        self.ps_of([])
+        hid = {"TARDIGRADE_FAKE_PROC": self.mountinfo(f"rw,hidepid=invisible,gid={not_mine}")}
+        rc, out = self.tg("census", "--json", **hid)
+        self.assertEqual(rc, 0, out)
+        d = json.loads(out)
+        self.assertIsNone(d["other_users"], "a count that could not be read is never 0")
+        self.assertEqual(d["other_users_why"], hidden_line.split(" (", 1)[1].split("):", 1)[0], out)
+        self.assertEqual([r["name"] for r in d["sessions"]["hidden"]], ["Alpha Lane"], "own sessions as before")
+        rc, text = self.tg("census", **hid)
+        self.assertEqual(rc, 0, text)
+        self.assertIn(hidden_line, text.splitlines(), text)
+        self.assertNotIn("Other users on this machine", text)
+        self.assertIn("Alpha Lane", text)
+        # 2. THE CONTROL: the same ps with nothing hidden, then another account's claude listed: counted as before
+        plain = {"TARDIGRADE_FAKE_PROC": self.mountinfo("rw")}
+        d = json.loads(self.tg("census", "--json", **plain)[1])
+        self.assertEqual((d["other_users"], d["other_users_why"]), (0, ""))
+        self.ps_of([other])
+        d = json.loads(self.tg("census", "--json", **plain)[1])
+        self.assertEqual((d["other_users"], d["other_users_why"]), (1, ""))
+        text = self.tg("census", **plain)[1]
+        self.assertIn("Other users on this machine: 1 Claude process(es). Not yours; counted by program name only.", text)
+        self.assertNotIn("hidden on this computer", text)
+        for off in ("hidepid=0", "hidepid=off"):        # hidepid named but off: nothing hidden
+            d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=self.mountinfo(f"rw,{off}"))[1])
+            self.assertEqual((d["other_users"], d["other_users_why"]), (1, ""), off)
+        # 3. IN THE MOUNT'S GROUP: this account sees every process, so it counts as before
+        d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=self.mountinfo(f"rw,hidepid=invisible,gid={mine}"))[1])
+        self.assertEqual((d["other_users"], d["other_users_why"]), (1, ""))
+        # 4. EACH HIDING VALUE, the old numbers and the names, with no gid= at all
+        for hp in ("1", "2", "noaccess", "invisible", "ptraceable"):
+            d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=self.mountinfo(f"rw,hidepid={hp}"))[1])
+            self.assertIsNone(d["other_users"], hp)
+            self.assertEqual(d["other_users_why"], f"/proc is mounted with hidepid={hp}", hp)
+        # 5. MOUNTED TWICE: the last (on top) decides, each way
+        d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=self.mountinfo(
+            "rw", f"rw,hidepid=invisible,gid={not_mine}"))[1])
+        self.assertIsNone(d["other_users"])
+        d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=self.mountinfo(
+            f"rw,hidepid=invisible,gid={not_mine}", "rw"))[1])
+        self.assertEqual(d["other_users"], 1)
+        # 6. MOUNT OPTIONS THAT CANNOT BE READ: no file, and a file with no /proc line
+        gone = tempfile.mkdtemp(dir=self.tmp)
+        d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=gone)[1])
+        self.assertIsNone(d["other_users"])
+        self.assertEqual(d["other_users_why"], "the mount options of /proc could not be read (/proc/self/mountinfo: "
+                                               "FileNotFoundError)")
+        d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=self.mountinfo())[1])
+        self.assertIsNone(d["other_users"])
+        self.assertEqual(d["other_users_why"], "the mount options of /proc could not be read (no /proc mount in "
+                                               "/proc/self/mountinfo)")
+        # 7. AS ROOT the count is read as before, whatever is hidden (root sees every process)
+        tool = self.load_tool()
+        from unittest import mock
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_PROC=hid["TARDIGRADE_FAKE_PROC"]):
+            self.assertTrue(tool.others_hidden().startswith("/proc is mounted with hidepid=invisible"))
+            with mock.patch.object(tool.os, "geteuid", lambda: 0):
+                self.assertEqual(tool.others_hidden(), "")
+            with mock.patch.object(tool, "MAC", True):      # a Mac has no hidepid: its ps lists every process
+                self.assertEqual(tool.others_hidden(), "")
+
     def test_G3_1_census_names_hidden_and_down_sessions(self):
         self.start_lane("alpha", "Alpha Lane")
         b = self.start_lane("beta", "Beta Lane")
@@ -12538,7 +12636,8 @@ end(0)
         from unittest import mock
         texts = [census(full), census(full, "--save"),
                  census(dict(full, restore={}, herdr_not_running={"asked": False, "tabs": 1, "running": False, "since": now})),
-                 census({"cannot_tell": "why", "record_not_written": full["record_not_written"]})]
+                 census({"cannot_tell": "why", "record_not_written": full["record_not_written"]}),
+                 census(dict(full, other_users=None, other_users_why="why"))]       # G3.51 (T216)
         with mock.patch.object(tool, "STEP_LINE", [""]), mock.patch.object(tool, "comes_back", lambda: (
                 tool.STEP_LINE.__setitem__(0, "run setup: the line of a step"), "NO (run setup)")[1]):
             texts.append(census(full))
@@ -13268,7 +13367,9 @@ end(0)
                   ("the tool", "or take it out, then run setup again."): 1,     # the same, its second piece
                   ("the tool", "null"): 1, ("the tool", "unset {}"): 1,         # JSON's word; the shell line that clears names
                   ("the tool", " Esc in that session to drop it)"): 2,          # Claude Code's own queued prompt, and its piece
-                  ("the tool", "/dev/null"): 1}     # T200: tmux's -f /dev/null for the asking's own server, no step
+                  ("the tool", "/dev/null"): 1,     # T200: tmux's -f /dev/null for the asking's own server, no step
+                  # G3.51 (T216): what census --json gives where other accounts' processes are hidden; no step
+                  ("README.md", "on` gives `other_users` null with the reason in `oth"): 1}
 
     def test_G5_36_every_step_that_takes_a_key_back_is_true(self):
         """every step the tool prints, and every line of the README and the skill text, that tells a person to set a key
