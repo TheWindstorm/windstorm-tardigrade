@@ -6124,7 +6124,11 @@ def census_data():
         "not_started": len([r for r in down if r.get("not_started_since") and not r.get("ended")]),
         "record_not_written": record_not_written(),
         "ended": len([r for r in down if r.get("ended")]),
-        "down_list": len([r for r in down if r.get("down_since") and r.get("ended") not in ("exit", "print-run")]),
+        # G3.58 (T235): the count is every row under DOWN that says it was moved to the down list (its down_since),
+        # one its owner ended and a print-mode run included; the step under it names what each kind takes
+        "down_list": len([r for r in down if r.get("down_since")]),
+        "down_list_exit": len([r for r in down if r.get("down_since") and r.get("ended") == "exit"]),
+        "down_list_print": len([r for r in down if r.get("down_since") and r.get("ended") == "print-run"]),
         "auto_revive": bool(CFG["auto_revive"]), "recorded_at": table.get("recorded_at", 0),
         "on_record": len(table["lanes"]), "last_revive": read_json(os.path.join(STATE, "last-revive.json"), {}),
         "not_kept": not_kept, "replaced": replaced, "coming_back": len(coming), "waiting_stopped": len(stopped), "restore": going, "same_name": same_name,
@@ -6437,9 +6441,15 @@ def census_lines():
                           "no session runs now, so it is the let-go command that lets them go")
               + " (the command is on the next line):")
         print(own_line("record --force" if runs else "let-go"))
-    if d.get("down_list"):      # G2.55 (T104)
+    if d.get("down_list"):      # G2.55 (T104), G3.58 (T235): the count equals the rows that say it
+        pr, ex = d.get("down_list_print", 0), d.get("down_list_exit", 0)
+        back = "" if d["down_list"] == pr else (
+            " To bring one back: `tardigrade revive --only NAME` (its id where two carry one name"
+            + (", and for one its owner ended: its id" if ex else "") + ").")
         print(f"\n{d['down_list']} of the sessions under DOWN are on the down list: a plain `tardigrade revive` does not "
-              "start them. To bring one back: `tardigrade revive --only NAME` (its id where two carry one name).")
+              "start them." + back
+              + (f" {pr} of them {'is a print-mode run' if pr == 1 else 'are print-mode runs'} (claude -p): "
+                 f"{'it is' if pr == 1 else 'they are'} never brought back." if pr else ""))
     if d.get("not_started"):
         print(f"\n{d['not_started']} of the sessions under DOWN: a revive was to start them and they were not seen "
               "running since. They stay on the list a revive reads: `tardigrade revive` tries them again. To let "

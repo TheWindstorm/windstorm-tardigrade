@@ -3376,7 +3376,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
    "ship_in": "0.1.13",
-   "test": "",
+   "test": "test_G3_58_the_down_list_count_equals_the_rows_that_say_they_are_on_it",
    "proven": "",
    "issue": 253,
    "moved_why": "",
