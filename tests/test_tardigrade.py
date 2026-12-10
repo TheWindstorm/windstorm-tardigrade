@@ -7472,6 +7472,47 @@ class Census(Base):
         self.assertIsNone(d["other_users"])
         self.assertEqual(d["other_users_why"], "the mount options of /proc could not be read (no /proc mount in "
                                                "/proc/self/mountinfo)")
+        # 8. A MOUNT PATH THAT HOLDS A CARRIAGE RETURN (G2.61, T118): mountinfo escapes only space, tab, line feed and
+        # backslash, so a path may hold a carriage return and \x1f. splitlines() cuts the line at the carriage return,
+        # and the piece after it, its fields parted by \x1f, reads as a later /proc mount with options of its own. Cut
+        # at the line feed alone, that line's mount path is not /proc, and the real /proc line decides, each way.
+        def planted(real, piece):
+            d = tempfile.mkdtemp(dir=self.tmp)
+            fake = "\x1f".join(["41", "22", "0:30", "/", "/proc", piece])
+            with open(os.path.join(d, "mountinfo"), "w", newline="") as f:
+                f.write("22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw\n"
+                        f"26 22 0:24 / /proc rw,nosuid,nodev,noexec,relatime shared:13 - proc proc {real}\n"
+                        f"40 22 0:29 / /mnt/a\r{fake} rw,relatime shared:20 - proc proc rw\n")
+            return d
+        d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=planted(
+            f"rw,hidepid=invisible,gid={not_mine}", "rw"))[1])
+        self.assertEqual((d["other_users"], d["other_users_why"]), (None, hidden_line.split(" (", 1)[1].split("):", 1)[0]),
+                         "a carriage return in a mount path never makes a hidden count read as 0")
+        d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=planted(
+            "rw", f"rw,hidepid=invisible,gid={not_mine}"))[1])
+        self.assertEqual((d["other_users"], d["other_users_why"]), (1, ""),
+                         "a carriage return in a mount path never hides a count that can be read")
+        # 9. FIELDS ARE PARTED BY ONE SPACE: str.split() with no argument also parts them at \x1f (and \x0b, \x0c,
+        # \x1c-\x1e, \x85, \xa0), which a root path or a mount's source may hold; then the fields shift. A proc mount
+        # whose root holds "\x1f/proc" is not a mount on /proc, and a /proc mount whose source holds \x1f keeps its own
+        # options. A line with no optional fields has " - " right after the mount options.
+        def lines(*rows):
+            d = tempfile.mkdtemp(dir=self.tmp)
+            with open(os.path.join(d, "mountinfo"), "w", newline="") as f:
+                f.write("".join(r + "\n" for r in rows))
+            return d
+        hide = f"rw,hidepid=invisible,gid={not_mine}"
+        why = hidden_line.split(" (", 1)[1].split("):", 1)[0]
+        for name, rows in (
+                ("a root that holds \\x1f/proc", (
+                    f"26 22 0:24 / /proc rw,nosuid,nodev,noexec,relatime shared:13 - proc proc {hide}",
+                    "40 22 0:29 /x\x1f/proc /mnt/b rw,relatime shared:20 - proc proc rw")),
+                ("a source that holds \\x1f", (
+                    f"26 22 0:24 / /proc rw,nosuid,nodev,noexec,relatime shared:13 - proc my\x1fproc {hide}",)),
+                ("no optional fields", (
+                    f"26 22 0:24 / /proc rw,nosuid,nodev,noexec,relatime - proc proc {hide}",))):
+            d = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_PROC=lines(*rows))[1])
+            self.assertEqual((d["other_users"], d["other_users_why"]), (None, why), name)
         # 7. AS ROOT the count is read as before, whatever is hidden (root sees every process)
         tool = self.load_tool()
         from unittest import mock

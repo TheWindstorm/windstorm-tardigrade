@@ -1305,6 +1305,42 @@ def uptime_read():
         return None, f"how long this machine has been up could not be read from {UPTIME_FILE}: not a number of seconds"
 
 
+MOUNTINFO_FILE = "/proc/self/mountinfo"
+
+
+def others_hidden():
+    """G3.51 (T216): why other accounts' processes cannot be counted from here, or "" where they can. With /proc mounted
+    hidepid=1, 2 (or by name noaccess, invisible, ptraceable) another account's processes are absent from this account's
+    ps, with no error, so a count of 0 there says nothing. An account in the mount's gid= group, and root, see every
+    process. The last /proc mount (the one on top, which a path lookup sees) decides. Mount options that cannot be read
+    count as hidden. A Mac has no such mount option: its ps lists every process."""
+    if MAC or os.geteuid() == 0:
+        return ""
+    try:
+        with open(proc_file(MOUNTINFO_FILE), encoding="utf-8", errors="replace", newline="") as f:
+            text = f.read()
+    except OSError as e:
+        return f"the mount options of /proc could not be read ({MOUNTINFO_FILE}: {type(e).__name__})"
+    opts = None
+    # G2.61 (T118): the kernel escapes only space, tab, line feed and backslash in a path here, so a path may hold a
+    # carriage return or \x1f: the file is read as written (newline=""), cut at the line feed alone, and each line
+    # parted at one space, as the kernel writes it, never where str.split() or splitlines() would cut
+    for line in cut_lines(text):
+        head, sep, tail = line.partition(" - ")
+        a, b = head.split(" "), tail.split(" ")
+        if sep and len(a) >= 6 and len(b) >= 3 and a[4] == "/proc" and b[0] == "proc":
+            opts = a[5].split(",") + b[2].split(",")        # the mount's own options, then the file system's
+    if opts is None:
+        return f"the mount options of /proc could not be read (no /proc mount in {MOUNTINFO_FILE})"
+    kv = dict(o.split("=", 1) for o in opts if "=" in o)
+    hp, gid = kv.get("hidepid"), kv.get("gid", "")
+    if hp is None or hp in ("0", "off"):
+        return ""
+    if gid.isdigit() and (int(gid) == os.getegid() or int(gid) in os.getgroups()):
+        return ""
+    return f"/proc is mounted with hidepid={hp}" + (f" and this account is not in its group, gid={gid}" if gid else "")
+
+
 def boot_id():
     """this boot's id, or None where it could not be read (boot_id_read says why)"""
     return boot_id_read()[0]
@@ -6074,10 +6110,13 @@ def census_data():
                 not_kept[-1]["step"] = own_line("adopt " + shlex.quote(adopt_word(r, mine)))
     hidden = [r for r in mine if not r["window"]]
     shown = [r for r in mine if r["window"]]
+    hid = others_hidden()
     return {
         "at": int(time.time()), "uptime_s": int(uptime_s()), "running": len(mine), "with_window": len(shown),
         "running_recorded": len(sessions_running(mine)),
-        "hidden": len(hidden), "down": len(down), "other_users": others, "helpers": helpers,
+        "hidden": len(hidden), "down": len(down), "helpers": helpers,
+        # G3.51 (T216): where other accounts' processes are hidden from this one, their count is not read (null), never 0
+        "other_users": None if hid else others, "other_users_why": hid,
         "left_alone": LEFT_ALONE[0],
         "waiting": len([r for r in mine if r["status"] in ("waiting", "trust?")]),
         "trust": len([r for r in mine if r["status"] == "trust?"]),
@@ -6416,7 +6455,10 @@ def census_lines():
     for b in d["by_hand"]:
         print(f"\n{b['name']} ({b['session_id'][:8]}) was started by hand while the restore was bringing back "
               f"{b['in_place_of'][:8]} under that name. Two sessions may now do one job: end the one you do not want.")
-    if d["other_users"]:
+    if d.get("other_users_why"):     # G3.51 (T216): not counted, and said so; a missing line would read as none
+        print(f"\nOther accounts' processes are hidden on this computer ({d['other_users_why']}): their Claude processes "
+              "are not counted.")
+    elif d["other_users"]:
         print(f"\nOther users on this machine: {d['other_users']} Claude process(es). Not yours; counted by program name only.")
     if d["helpers"]:
         print(f"Claude runs not counted as sessions: {d['helpers']} (in print mode, by an SDK, with no terminal, inside "

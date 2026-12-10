@@ -670,7 +670,9 @@ Setup tells you this for your machine. It never changes it for you.
   wrong account. A variable whose name looks like a secret's is never recorded or copied, whatever the settings say.
 - On a shared machine it counts other users' Claude processes by program name; its own code reads nothing else of
   theirs. (On Linux the system's `ps`, which it runs for the process list, opens more of every process: see
-  `skip_cwd_prefix`.)
+  `skip_cwd_prefix`.) Where /proc is mounted with `hidepid` and this account is not in its group, other accounts'
+  processes are hidden from it: the census then says they are not counted, and `census --json` gives `other_users`
+  null with the reason in `other_users_why`, never 0.
 - Python standard library only. No network. It prints names, folders and counts, never message text.
 - The record is never overwritten by a machine that is still starting, and never by an empty list.
 
@@ -844,7 +846,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 350 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 351 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
