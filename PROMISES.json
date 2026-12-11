@@ -2490,7 +2490,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G2_75_a_session_whose_folder_cannot_be_reached_is_never_started_in_another_folder",
    "proven": "",
    "issue": 184,
    "moved_why": "",
