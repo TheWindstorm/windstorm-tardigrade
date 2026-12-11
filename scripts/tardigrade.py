@@ -1072,19 +1072,29 @@ def env_facts(pid):
     """Facts from a process's environment. The values kept are one folder path, an account label, and the
     settings variables named in carry_env; a name that looks like a secret's is never among them. A login
     token is reduced, in memory, to 8 hex digits of its SHA-256: enough to tell "same login or not",
-    useless for getting the token back. "read" says whether the environment could be read at all."""
+    useless for getting the token back. "read" says whether the environment could be read at all. G1.39 (T244):
+    "other_home" says whether the process keeps its Claude Code files under a HOME that is not this one (its HOME
+    elsewhere and no CLAUDE_CONFIG_DIR); its HOME is compared and not kept."""
     facts = {"child": False, "token_keys": [], "config_dir": "", "token_print": "", "account": "", "carry": {},
-             "read": False}
+             "read": False, "other_home": False}
     tok = []
     carry = plain_names(CFG.get("carry_env"))
     acct = (plain_names([CFG.get("account_env")]) or [""])[0]
     if MAC:
         rc, out = run(["ps", "eww", "-o", "command=", "-p", str(pid)])
         pairs = out.split() if rc == 0 else []
+        # G1.39: that line is the arguments, then the environment. The arguments are read alone too and taken off
+        # its front, so a HOME= in an argument (a prompt of claude -p) is never read as the environment's HOME;
+        # where the two reads do not agree, no HOME is read at all.
+        rc2, argv_line = run(["ps", "ww", "-o", "command=", "-p", str(pid)])
+        argv_line = argv_line.rstrip()
+        env_pairs = (out[len(argv_line):].split() if rc == 0 and rc2 == 0 and argv_line
+                     and out.startswith(argv_line) else [])
     else:
         try:
             with open(f"/proc/{pid}/environ", "rb") as f:
                 pairs = [x.decode(errors="replace") for x in f.read().split(b"\0") if x]
+            env_pairs = pairs
         except OSError:
             return facts
     if TESTING and os.environ.get("TARDIGRADE_FAKE_ENV_UNREAD"):
@@ -1103,11 +1113,20 @@ def env_facts(pid):
             tok.append(kv)
         elif k == "CLAUDE_CONFIG_DIR" and v:
             facts["config_dir"] = v
+        elif k == "HOME":
+            pass            # read below, from the environment alone
         elif k == acct and SAFE_VALUE.fullmatch(v):
             facts["account"] = v
         elif k in carry and SAFE_VALUE.fullmatch(v):
             facts["carry"][k] = v
     facts["token_keys"].sort()
+    # on a Mac the environment is split on blanks: a HOME of ours that holds a blank cannot be read whole there, and
+    # a value holding " HOME=..." reads as a second HOME. So "another HOME" is said only from exactly one HOME read,
+    # and never where ours holds a blank; anything else holds as ours, the safe side.
+    homes = [kv[5:] for kv in env_pairs if kv.startswith("HOME=")]
+    its_home = homes[0] if len(homes) == 1 else ""
+    if its_home and not facts["config_dir"] and not (MAC and re.search(r"\s", HOME)):
+        facts["other_home"] = os.path.realpath(its_home) != os.path.realpath(HOME)
     if tok:
         facts["token_print"] = hashlib.sha256(
             ("tardigrade:" + "\n".join(sorted(tok))).encode("utf-8", "surrogateescape")).hexdigest()[:8]
@@ -1249,7 +1268,10 @@ def unread_claudes(P, PN=None):
     for pid, (_, uid, comm) in sorted(P.items()):
         if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
             continue
-        _, state, why = session_file(pid, env_facts(pid)["config_dir"])
+        ef = env_facts(pid)
+        if ef["other_home"]:
+            continue        # G1.39 (T244): its files, and the conversations it can take, are under another HOME
+        _, state, why = session_file(pid, ef["config_dir"])
         flag = chooser_flag(pid) if state == "absent" else ""
         if state == "unread" or flag:
             PN = panes() if PN is None else PN
@@ -2553,6 +2575,8 @@ def live(with_launch=True):
             LEFT_ALONE[0] += 1     # in a folder to leave alone: counted; only its folder was read
             continue
         ef = env_facts(pid)
+        if ef["other_home"]:
+            continue        # G1.39 (T244): a Claude under another HOME is no session of this one: it holds no row here
         sj, state, why = session_file(pid, ef["config_dir"])
         sid = sj.get("sessionId")
         starting, unread = False, ""

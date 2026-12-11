@@ -1589,6 +1589,150 @@ class Record(Base):
                     if os.path.exists(lp):
                         os.remove(lp)
 
+    def test_G1_39_a_claude_under_another_home_never_holds_this_homes_rows(self):
+        """G1.39 (T244), ruled 2026-12-11 for 0.1.12. Seen 2026-12-11 in a whole-suite run on a maintainer's machine:
+        the suite reads the machine's real process list, and a real Claude Code of the same account, started with -c
+        outside the test world, has no session file under the test world's HOME. Since G1.37 such a Claude is one that
+        chooses its conversation itself, so the test world's revive started nothing ("cannot tell") and its record
+        held every row: four tests red that pass alone. The same shape outside the tests: a Claude of this account
+        run with another HOME keeps its files, and the conversations it can take, under that HOME. A Claude holds
+        this HOME's rows only if it uses this HOME's files, read from its own environment (HOME, and
+        CLAUDE_CONFIG_DIR as before); nothing else of that environment is kept. Three worlds: another HOME (the rows
+        go on), this HOME with no file yet (the hold stands), and another HOME whose environment cannot be read
+        (the third answer, cannot tell). On a Mac the environment comes from ps, split on blanks: a HOME of this
+        account that holds a blank cannot be read whole there, so it never makes a Claude "under another HOME"; ps
+        puts the arguments first, so they are read alone and taken off (a HOME= in a prompt is not the
+        environment's), and two HOMEs read, or two reads that do not agree, make no "another HOME" either."""
+        tg = self.load_tool()           # the Mac road, read in process with ps's line given (no Mac ran this)
+        tg.MAC = True
+        for our, args, env, want in (
+                ("/Users/you", "claude --continue", "HOME=/Users/me USER=you", True),
+                ("/Users/you", "claude --continue", "HOME=/Users/you USER=you", False),
+                ("/Users/you", "claude --continue", "USER=you", False),
+                ("/Users/you", "claude --continue", "CLAUDE_CONFIG_DIR=/x HOME=/Users/me", False),
+                ("/Users/you two", "claude --continue", "HOME=/Users/you two USER=you", False),
+                ("/Users/you two", "claude --continue", "HOME=/Users/me USER=me", False),
+                # a HOME= in an argument (a prompt of claude -p) is not the environment's
+                ("/Users/you", "claude -p run with HOME=/Users/me", "USER=you", False),
+                ("/Users/you", "claude -p run with HOME=/Users/you", "HOME=/Users/me USER=you", True),
+                # a value holding " HOME=..." after the real one: two HOMEs read, so none is taken
+                ("/Users/you", "claude --continue", "HOME=/Users/you NOTE=see HOME=/Users/me", False),
+                # the two reads do not agree (the process changed between them): no HOME is read
+                ("/Users/you", "claude --continue", "HOME=/Users/me", None)):
+            tg.HOME = our
+            whole = f"{args} {env}\n"
+            tg.run = lambda cmd, *x, a=args, w=whole, **k: (0, w if cmd[1] == "eww" else a + "\n")
+            if want is None:
+                tg.run = lambda cmd, *x, w=whole, **k: (0, w if cmd[1] == "eww" else "claude --resume\n")
+            self.assertEqual(tg.env_facts(4242)["other_home"], bool(want), (our, args, env))
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        oh = os.path.join(self.tmp, "otherhome")
+        os.makedirs(oh, mode=0o700)
+        other = os.path.join(os.path.dirname(self.sock), "oh")
+        own = []
+
+        def plant(home, world):
+            before = len(self.launches()) if home == self.home else 0
+            log = os.path.join(home, "launches.jsonl")
+            if home != self.home and os.path.exists(log):
+                os.remove(log)
+            self.assertEqual(self.tmux(other, "new-session", "-d", "-s", world, "-c", self.work,
+                                       f"HOME={shlex.quote(home)} FAKE_NAME='Theirs' claude --continue")[0], 0)
+            end = time.time() + WAIT
+            rows = []
+            while time.time() < end:
+                try:
+                    rows = [json.loads(x) for x in fread(log).splitlines() if x.strip()]
+                except OSError:
+                    rows = []
+                if len(rows) > before:
+                    break
+                time.sleep(0.3)
+            self.assertGreater(len(rows), before, f"{world}: the planted Claude did not start")
+            pid = rows[-1]["pid"]
+            own.append(pid)
+            sp = os.path.join(home, ".claude", "sessions", f"{pid}.json")
+            self.until(lambda: os.path.exists(sp), f"{world}: the planted Claude's own file")
+            if home == self.home:
+                os.remove(sp)                 # still loading: no file yet, its conversation not yet chosen
+            return pid
+
+        def still_there(pid, sent):
+            # one red in a whole suite (2026-12-11, load near 20) waited 40 s here with nothing to show why: an
+            # end that ran late, or an ended process its parent had not read yet (pid_there reads that as there).
+            # What /proc says of it and of its parent at that moment, and whether the signal was sent.
+            mask = {}
+            try:
+                with open(f"/proc/{pid}/status") as f:
+                    mask = dict(ln.split(":", 1) for ln in f.read().splitlines()
+                                if ln.split(":", 1)[0] in ("SigPnd", "ShdPnd", "SigBlk", "SigIgn", "SigCgt"))
+            except (OSError, UnicodeDecodeError):
+                pass
+            it = proc_facts(pid)[0]
+            parent = re.search(r"PPid (\d+)", it)
+            return (f"signal sent: {sent}; pid {pid}: {it or 'nothing to read'}; "
+                    + " ".join(f"{k} {v.strip()}" for k, v in mask.items())
+                    + (f"; its parent {parent.group(1)}: {proc_facts(int(parent.group(1)))[0] or 'nothing to read'}"
+                       if parent else ""))
+
+        def beta_down():
+            first = [x for x in self.launches() if x["sid"] == b][-1]["pid"]
+            sent = self.kill(first)
+            self.until(lambda: not self.pid_there(first), "beta's Claude to end", say=lambda: still_there(first, sent))
+
+        held = lambda: [x for x in self.launches() if x["sid"] == b]
+        try:
+            # 1. another HOME: its files and its conversations are under that HOME, never this one's
+            theirs = plant(oh, "another")
+            beta_down()
+            n = len(held())
+            rc, out = self.tg("revive")
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("cannot tell", out)
+            self.assertIn("revive: 1 started, 1 already running, 0 failed, 0 need you", out)
+            self.until(lambda: len(held()) == n + 1, "beta to start again")
+            dj = json.loads(subprocess.run([sys.executable, "-I", SCRIPT, "census", "--json"], capture_output=True,
+                                           text=True, env=self.env, timeout=240, encoding="utf-8").stdout)
+            self.assertEqual(dj["cannot_tell_running"], [], "a Claude under another HOME is in doubt")
+            self.assertNotIn(theirs, [u.get("pid") for u in dj.get("unread") or []])
+            self.assertNotIn("CANNOT TELL", self.tg("census")[1])
+            alpha = [x for x in self.launches() if x["sid"] == a][-1]["pid"]
+            self.kill(alpha)                                     # the rows go on: one that ended leaves the record
+            self.until(lambda: not self.pid_there(alpha), "alpha's Claude to end")
+            rc, out = self.tg("record")
+            self.assertEqual([r["session_id"] for r in self.table()["lanes"]], [b], out)
+            # 3. the same Claude under another HOME, its environment unread: cannot tell, never "not ours"
+            beta_down()
+            n = len(held())
+            rc, out = self.tg("revive", TARDIGRADE_FAKE_ENV_UNREAD=1)
+            self.assertNotIn("Traceback", out)
+            time.sleep(2)
+            self.assertEqual(len(held()), n, f"started beside a Claude whose environment could not be read:\n{out}")
+            self.assertIn("skip  Beta Lane: cannot tell whether it is running.", out)
+            self.assertNotIn(oh, out, "the other HOME is never printed")
+            # 2. this HOME, started with --continue and no file yet: the hold of G1.37 stands
+            self.kill(theirs)
+            self.until(lambda: not self.pid_there(theirs), "the Claude under another HOME to end")
+            mine = plant(self.home, "this")
+            n = len(held())
+            rc, out = self.tg("revive")
+            time.sleep(2)
+            self.assertEqual(len(held()), n, out)
+            self.assertIn(f"skip  Beta Lane: cannot tell whether it is running. A running Claude Code holds a "
+                          f"conversation that could not be read (process {mine}, started with --continue and no "
+                          "session file yet: Claude Code picks the conversation itself)", out)
+            for f in ("lanes.json", "config.json"):
+                p = os.path.join(self.home, ".config", "windstorm-tardigrade", f)
+                if os.path.exists(p):
+                    self.assertNotIn(oh, fread(p), f"{f} keeps nothing of another HOME")
+        finally:
+            for p in own:
+                if self.pid_there(p):
+                    self.kill(p)
+            self.reboot()
+
     def test_G1_18_a_failed_pane_or_process_read_leaves_the_record_as_it_was(self):
         """T55, seen 2026-11-23 in a probe on 0.1.8.2 and on the 0.1.9 candidate: with tmux list-panes failing, record
         rewrote both sessions from their tmux places to "no terminal" under new names, so the next restore would put
