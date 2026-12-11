@@ -102,6 +102,12 @@ plugin more than once (installed from two catalogs that both list it, or for two
 its id and version, says "the same" only when all of them are, and for two catalogs gives the line that takes one off;
 which one is yours to say.
 
+From 0.1.12 a copy older than the version that last wrote the record changes nothing: revive, record, setup, `trust
+on` or `off`, let-go and adopt stop before their first act, say in one line which version wrote the record and the
+step (update the plugin, then run setup from it), and end with exit code 1. Census and a dry run say the same line
+first and go on. `setup --downgrade` is still the word that moves this computer back on purpose. A copy older than
+0.1.12 cannot be changed to do this, so after an update run setup, and keep one copy of the tool.
+
 What setup puts where: the copy, and its own list `folders-made.json`, in `~/.local/share/windstorm-tardigrade/`. On
 Linux three unit files in `~/.config/systemd/user/`, and `systemctl --user enable` makes two links for them in that
 folder, `default.target.wants/windstorm-tardigrade-revive.service` and
@@ -851,7 +857,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 354 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 355 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

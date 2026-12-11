@@ -8300,6 +8300,24 @@ def vkey(v):
     return tuple(int(x) for x in v.split("."))
 
 
+def record_writer_newer():
+    """G5.46 (T170): the version that last wrote the record where it is newer than this copy, else "". A record that
+    is not there or cannot be read, or a version that does not read as numbers, says nothing here: what reads the
+    record says that in its own words."""
+    try:
+        with open(TABLE, encoding="utf-8") as f:
+            v = json.load(f).get("tardigrade")
+        return v if isinstance(v, str) and vkey(v) > vkey(VERSION) else ""
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ""
+
+
+def older_copy_line(v):
+    return (f"This copy of Tardigrade ({os.path.abspath(__file__)}) is version {VERSION}; its record was last written "
+            f"by version {v}, a newer one, so this copy changes nothing. Next step: update the Tardigrade plugin in "
+            "Claude Code, then run setup from it, so that one copy of one version runs here.")
+
+
 PLUGIN = "windstorm-tardigrade"
 UNINSTALL_LINE = "python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py uninstall"
 
@@ -9353,6 +9371,19 @@ if __name__ == "__main__":
     if words_refused(cmd, ARGS):        # G2.72 (T156): before the first act, as an unknown command
         print(words_refused(cmd, ARGS))
         sys.exit(2)
+    # G5.46 (T170): A COPY OLDER THAN THE ONE THAT LAST WROTE THE RECORD CHANGES NOTHING. Two copies of two versions
+    # were seen writing one record, one log and the same start files within minutes (the older one undoing what the
+    # newer one wrote). Before its first act (no folder made), a command that would write stops with one line and
+    # exit 1; a census and a dry run say the same line first and go on, as they only read. `setup --downgrade` is
+    # the person's own word to move back (G5.10), and it passes.
+    _newer = record_writer_newer()
+    if _newer:
+        if not DRY and (cmd in ("revive", "record", "adopt") or cmd == "let-go" or (cmd == "trust" and ARGS) or (
+                cmd == "setup" and "--print-units" not in ARGS and "--downgrade" not in ARGS)):
+            print(older_copy_line(_newer))
+            sys.exit(1)
+        if DRY or cmd in ("census", "status"):
+            print(older_copy_line(_newer), file=sys.stderr if "--json" in ARGS else sys.stdout, flush=True)
     # G3.29 (T80), family rule 28: nothing we make has a group or other write bit, whatever umask we were started
     # with (a job runner on a shared machine was seen starting every job with umask 000)
     os.umask(os.umask(0o022) | 0o022)

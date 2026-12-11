@@ -57,6 +57,14 @@ Not yet released, for 0.1.12:
   was read as holding none, and a revive started a second copy beside it. The census names the process that holds
   these rows back and gives their own step: once it ends, or its file gives its id, `tardigrade revive` starts
   them (`census --json`: `cannot_tell_held_by`).
+- **A copy older than the version that last wrote the record changes nothing (T170, #183).** Two copies of two
+  versions (a plugin that was not updated beside a newer installed copy) were seen writing one record, one log and
+  the same start files within minutes after a restart, the older one undoing what the newer one wrote. Now revive,
+  record, setup, `trust on` or `off`, let-go and adopt, run from a copy older than the version named in the record,
+  stop before their first act (no folder or file made), say in one line which version wrote the record and the
+  step (update the plugin, then run setup from it), and end with exit code 1. Census and a dry run say the same line
+  first and go on (`census --json` puts it on stderr). `setup --downgrade` still passes. A record that cannot be
+  read, or a version that does not read as numbers, changes nothing here.
 - **Changed wording (T226).** The CANNOT TELL section and a revive's skip line no longer say "last seen outside
   tmux", and the skip line no longer offers `revive --only <id>` as a way past it. Both, and the record's line about
   rows it keeps, now say the running Claude Code "holds a conversation that could not be read", with the process and
