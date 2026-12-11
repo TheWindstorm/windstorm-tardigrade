@@ -1491,13 +1491,15 @@ class Record(Base):
         gave its id as a number (planted; Claude Code writes text) and its pane was moved out of its recorded tmux
         session. Record moved its row to the down list while it ran, and `revive --only` then started a second copy
         of the same conversation beside it. Which ids are held has three answers: held, not held, could not be read;
-        on could not be read nothing is started for that row, and the census never calls it not running. Two worlds:
-        the holder under another tmux server, and the holder with no tmux at all."""
+        on could not be read nothing is started for that row, and the census never calls it not running. The worlds:
+        the holder under another tmux server, the holder with no tmux at all, a holder started with --session-id, and
+        (ruled 2026-12-11) a holder started with --continue that has no session file yet: Claude Code picks its
+        conversation itself, so it may be about to take any recorded one."""
         shapes = [("a number", lambda d: d.update(sessionId=12345)), ("null", lambda d: d.update(sessionId=None)),
                   ("no id", lambda d: d.pop("sessionId")), ("empty text", lambda d: d.update(sessionId="")),
                   ("a list", lambda d: d.update(sessionId=["x"]))]
         worlds = [("another tmux server", s) for s in shapes] + [("no tmux", s) for s in shapes[:3:2]] + [
-            ("held by its --session-id", shapes[0])]
+            ("held by its --session-id", shapes[0]), ("started with --continue", ("no file yet", None))]
         for i, (world, (shape, change)) in enumerate(worlds):
             with self.subTest(world=world, shape=shape):
                 try:
@@ -1514,16 +1516,20 @@ class Record(Base):
                         self.start_loose(f"Beta {i}", sid=b)
                     else:
                         other = os.path.join(os.path.dirname(self.sock), f"other{i}")
-                        by_id = f" --session-id {b}" if world.startswith("held by") else ""
+                        by_id = {"held by its --session-id": f" --session-id {b}",
+                                 "started with --continue": " --continue"}.get(world, "")
                         self.assertEqual(self.tmux(other, "new-session", "-d", "-s", "elsewhere", "-c", self.work,
                                                    f"FAKE_SID={b} FAKE_NAME='Beta {i}' claude --model claude-opus-5-5"
                                                    + by_id)[0], 0)
                         self.wait_launches(n + 1)
                     holder = self.launches()[-1]["pid"]
                     sp = os.path.join(self.home, ".claude", "sessions", f"{holder}.json")
-                    d = jload(sp)
-                    change(d)
-                    jdump(d, sp)                      # its own file now gives no id that can be used
+                    if change:
+                        d = jload(sp)
+                        change(d)
+                        jdump(d, sp)                  # its own file now gives no id that can be used
+                    else:
+                        os.remove(sp)                 # still loading: no file yet, its conversation not yet chosen
                     held = lambda: [x for x in self.launches() if x["sid"] == b]
                     self.assertEqual(len(held()), 2)  # the first, which ended, and the holder
                     rc, out = self.tg("record")
@@ -1535,10 +1541,15 @@ class Record(Base):
                     self.assertEqual(len(held()), 2, f"a second copy of {b} was started beside its holder:\n{out}")
                     if world.startswith("held by"):     # its own arguments say which conversation it holds
                         self.assertIn(f"skip  Beta {i}: already running on this machine", out)
+                    elif change:
+                        self.assertIn(f"skip  Beta {i}: cannot tell whether it is running. A running Claude Code holds "
+                                      f"a conversation that could not be read (process {holder}, its own session file "
+                                      "could not be read: it gives ", out)
                     else:
-                        self.assertIn(f"skip  Beta {i}: cannot tell whether it is running. A running Claude Code "
-                                      f"(process {holder}) has an own session file that could not be read or gives no "
-                                      "session id that can be used", out)
+                        self.assertIn(f"skip  Beta {i}: cannot tell whether it is running. A running Claude Code holds "
+                                      f"a conversation that could not be read (process {holder}, started with "
+                                      "--continue and no session file yet: Claude Code picks the conversation itself)",
+                                      out)
                     rows = self.table()
                     self.assertIn(b, [r["session_id"] for r in rows["lanes"]], "kept on the list a revive reads")
                     self.assertNotIn(b, [r["session_id"] for r in rows["down"]])
@@ -1551,6 +1562,11 @@ class Record(Base):
                         self.assertIn(b, [r["session_id"] for r in dj["cannot_tell_running"]], cen)
                         self.assertIn("CANNOT TELL (1): on the record, not seen running.", cen)
                         self.assertNotIn("\nDOWN", cen)
+                        # its own step: a dry run would show nothing to start while the holder runs
+                        self.assertIn(f"Held while claude, process {holder} runs, whose conversation could not be "
+                                      "read; once it ends, or its file gives its id, `tardigrade revive` starts these.",
+                                      cen)
+                        self.assertNotIn("revive --dry-run", cen)
                     for verb in (("revive",), ("revive", "--boot")):
                         rc, out = self.tg(*verb, TARDIGRADE_FAKE_UPTIME_S=100, TARDIGRADE_FAKE_BOOT_ID=f"boot-{i}")
                         self.assertNotIn("Traceback", out)

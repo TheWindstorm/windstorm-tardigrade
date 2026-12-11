@@ -635,7 +635,10 @@ Setup tells you this for your machine. It never changes it for you.
   `--session-id`), or by the tmux session it runs in. A session that cannot be matched that way (one moved out of
   its tmux session, into another tmux server or out of tmux) may be any recorded session: census then lists every
   recorded session not seen running under CANNOT TELL, they are not counted as down, and no revive, `--only`
-  included, starts them beside it until that process ends or its file gives its id.
+  included, starts them beside it until that process ends or its file gives its id. A Claude Code started with
+  `--continue`, or with `--resume` and no id, that has no session file yet counts the same: it chooses its
+  conversation itself, and which one cannot be read until its file is written. Census names the process that holds
+  them back (`census --json`: `cannot_tell_held_by`).
   When this machine started cannot be read (its boot id or how long it has been up; on a Mac from
   `/usr/sbin/sysctl`, named by its full path), census says it cannot tell and shows no uptime, and record, revive
   and let-go do nothing, say why with the one step, and end with exit 3. Setup then takes no record and says NOT
