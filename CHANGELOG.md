@@ -2,6 +2,18 @@
 
 Not yet released, for 0.1.13:
 
+- **A failed read of the service manager's start no longer makes the record say a finished revive has not finished
+  (T234, #252).** The boot run ran, ended and wrote its marker, named by the boot id and the start of the account's
+  service manager. Then `/proc` was remounted with `hidepid`, the manager's start could not be read any more, the
+  marker's name was worked out again from the boot id alone, and the record said "the machine just started and this
+  boot's revive has not finished". Past the boot window it would have stood still until the next reboot. Now the
+  marker keeps the key it was named by. Where the manager's start cannot be read and a marker of this boot is there,
+  the record says it cannot tell whether this boot's revive ran, and goes on. Every recorded session that is not
+  running stays on the list a revive reads, unless its owner ended it, so nothing is moved to the down list on a guess.
+  The record names them, and the census shows them in a section of their own, COULD NOT TELL, never under DOWN
+  (`census --json`: `could_not_tell`). Its step is `tardigrade revive --dry-run` first, then `tardigrade revive`:
+  some may be sessions their owner ended by closing them. Once the record can tell again, each goes where it belongs.
+
 - **The census's count line about the down list now equals the rows it heads (T235, #253).** It said "2 of the
   sessions under DOWN are on the down list" under three rows that each read "moved to the down list", because it left
   out a session its owner ended with /exit and a print-mode run. Now it counts every row that says it, and its step

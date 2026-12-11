@@ -1418,6 +1418,38 @@ def marker_here():
     return (here is not None and os.path.exists(here)) or old_marker_life() == "this"
 
 
+def marker_key(path):
+    """G2.89 (T234): the key a marker keeps, from its "key" line; for a marker written before 0.1.13, from its name"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f.read(4096).split("\n"):
+                if line.startswith("key "):
+                    return line[4:].strip()
+    except OSError:
+        pass
+    return os.path.basename(path)[len("revived-"):]
+
+
+def marker_read():
+    """G2.89 (T234): whether this start's revive has run, read so that a failed read of the service manager's start
+    never changes the marker looked for. True where marker_here(); where that start could not be read and a marker of
+    this boot is there (found by the key it keeps), it cannot be told whether it is this start's or an earlier one's:
+    the why, a string; else False (no revive ran in this boot)."""
+    if marker_here():
+        return True
+    st, _, why = manager_start()
+    boot = boot_id()
+    if st != "unread" or boot is None:
+        return False
+    try:
+        keys = [marker_key(os.path.join(STATE, f)) for f in os.listdir(STATE) if f.startswith("revived-")]
+    except OSError:
+        keys = []
+    if not any(k == boot or k.startswith(f"{boot}-") for k in keys):
+        return False
+    return f"when this account's service manager started could not be read: {why}; a marker of this boot is there"
+
+
 def earlier_life_here():
     """G2.69 (T149): a revive ran in an earlier life of this account's service manager in this boot: the machine did
     not restart since (line 2)"""
@@ -1481,7 +1513,7 @@ def write_marker(text):
     boots are removed, and the ones kept are made 0600 too, whichever version wrote them (G2.52)"""
     if marker() is None:        # G5.61 (T202): no marker where this boot could not be read
         return
-    write_private(marker(), text)
+    write_private(marker(), text + f"key {life()}\n")       # G2.89 (T234): the key it was named by, kept in it
     try:
         old = sorted((p for p in glob.glob(os.path.join(STATE, "revived-*")) if p != marker() and is_ours(p, "marker")),
                      key=lambda p: os.path.getmtime(p), reverse=True)
@@ -1663,8 +1695,9 @@ def record_waits():
     hand ends it, and so does setup. G1.26 (T152): where life_wait() was read, the record stands still only where
     this life's boot run failed (where it can still come, it waits for that run). G3.56 (T232): whether a boot run is
     installed is boot_run_installed(); where that could not be read, the record waits (a skipped record loses
-    nothing, and the next one reads again)."""
-    if marker_here():
+    nothing, and the next one reads again). G2.89 (T234): where it cannot be told whether this boot's revive ran, the
+    record goes on (marker_read())."""
+    if marker_read():
         return False
     inst = boot_run_installed()
     if not inst:
@@ -2958,7 +2991,11 @@ def _record():
             os.remove(said_p)       # the record reads again
         except OSError:
             pass
-    if not force and not marker_here():
+    here = force or marker_read()
+    if isinstance(here, str):       # G2.89 (T234): never "has not finished" for a run that may have; never a standstill
+        log(f"record: whether this boot's revive ran could not be told ({here}), so the record goes on and keeps "
+            "every recorded session that is not running on the list a revive reads, unless its owner ended it")
+    elif not here:
         # G3.56 (T232): whether a boot run is installed is read from the things themselves where setup's marker does
         # not say so; where that could not be read, the record waits: a skipped record loses nothing
         inst = boot_run_installed()
@@ -3173,12 +3210,18 @@ def _record():
             r = dict(r, not_started_since=failed[sid][0], not_started_why=failed[sid][1])
         not_started.append(r)
     fresh = [r for r in gone if not r.get("lost_since") and not exits[r["session_id"]]]
-    crash = not force and len(fresh) >= 3 and len(fresh) * 2 > len(old["lanes"])
-    lost = []
+    untold = isinstance(here, str)      # G2.89 (T234): whether this boot's revive ran could not be told
+    crash = not force and not untold and len(fresh) >= 3 and len(fresh) * 2 > len(old["lanes"])
+    lost, untold_names = [], []
     for r in gone:
-        r = {k: v for k, v in r.items() if k not in ("not_started_since", "not_started_why")}
+        u0 = r.get("untold_since")
+        r = {k: v for k, v in r.items() if k not in ("not_started_since", "not_started_why", "untold_since")}
         if print_run(r):            # a print-mode run is never kept as lost, crash or not (G2.47)
             down.append(dict({k: v for k, v in r.items() if k != "lost_since"}, down_since=now, ended="print-run"))
+            continue
+        if untold and not exits[r["session_id"]]:     # G2.89 (T234): kept, marked, never moved on a guess
+            lost.append(dict(r, untold_since=u0 or now))
+            untold_names.append(display(r))
             continue
         since = 0 if exits[r["session_id"]] else (r.get("lost_since") or (now if crash else 0))
         if since and not force and now - since < float(CFG["lost_keep_h"]) * 3600:
@@ -3197,6 +3240,9 @@ def _record():
             f"on the record for {CFG['lost_keep_h']} h: `revive` brings them back. If you ended them yourself and want "
             "none of them back: `record --force` lets them go while another session runs, as one does now; where none "
             "runs, `let-go` does.")
+    if untold_names:
+        log("record: could not tell whether these ended or wait for this boot's revive; they stay on the list a "
+            "revive reads: " + ", ".join(untold_names))
     rows += lost + not_started
     if DRY:
         for r in rows:
@@ -6057,6 +6103,10 @@ def census_data():
     # G1.17 (T54): a row that may be a running Claude whose session file could not be read is not said to be down
     cannot_tell = cannot_tell_rows(UNREAD_NOW, [r for r in down if not r.get("ended")])
     down = [r for r in down if r not in cannot_tell]
+    # G2.89 (T234): a row the record kept because it could not tell whether this boot's revive ran is not said to be
+    # down: it has a section of its own
+    untold = [r for r in down if r.get("untold_since") and not r.get("ended")]
+    down = [r for r in down if r not in untold]
     going = restore_now()
     stopped = [] if going else coming        # a waiting screen left by a restore that is no longer running
     coming = coming if going else []
@@ -6150,8 +6200,9 @@ def census_data():
         "down_during_restore": down_during_restore(live_ids),
         "by_hand": [{"name": r["name"], "session_id": r["session_id"], "in_place_of": r["by_hand"]}
                     for r in mine if r.get("by_hand")],
+        "could_not_tell": len(untold),
         "sessions": {"hidden": hidden, "with_window": shown, "down": down, "coming_back": coming,
-                     "waiting_stopped": stopped},
+                     "waiting_stopped": stopped, "could_not_tell": untold},
     }
 
 
@@ -6420,6 +6471,15 @@ def census_lines():
     table("HIDDEN: running, but no window shows them", d["sessions"]["hidden"])
     table("WITH A WINDOW", d["sessions"]["with_window"])
     table("DOWN: on the record, not running now", d["sessions"]["down"], down=True)
+    told = d["sessions"].get("could_not_tell") or []
+    if told:        # G2.89 (T234): never under DOWN, and never said to be down
+        print(f"\nCOULD NOT TELL: on the record, not running now ({len(told)}). Whether this boot's revive ran could "
+              "not be told when the record last ran (when this account's service manager started could not be read), "
+              "so whether these ended or wait for it could not be told. They stay on the list a revive reads, and some "
+              "may be sessions you ended by closing them: `tardigrade revive --dry-run` shows what it would start; "
+              "then `tardigrade revive`.")
+        for r in sorted(told, key=lambda x: display(x).lower()):
+            print(f"  {display(r):<34} last seen {ago(now - (r.get('last_seen') or 0))} ago   {r.get('cwd', '')}")
     if d["cannot_tell_running"]:
         print(f"\nCANNOT TELL ({len(d['cannot_tell_running'])}): on the record, last seen outside tmux. A Claude is "
               "running outside tmux whose own session file could not be read, and each of these may be that one. "
@@ -8983,8 +9043,9 @@ def sessions_running(mine):
 def boot_run_to_come():
     """this boot's revive can still come: a boot run is installed (G3.56, T232: boot_run_installed()), no marker yet,
     and (G1.26, T152) this life's boot run can still come (inside the boot window where that was not read). None
-    where whether a boot run is installed could not be read: neither that it comes nor that it does not."""
-    if marker_here():
+    where whether a boot run is installed could not be read: neither that it comes nor that it does not. G2.89 (T234):
+    not where a marker of this boot is there and it cannot be told whose (marker_read())."""
+    if marker_read():
         return False
     inst = boot_run_installed()
     return None if inst is None else bool(inst) and boot_run_can_come()
@@ -9083,7 +9144,8 @@ def _let_go():
             log(f"let-go: {display(r)}: " + ("would be moved" if DRY else "moved") + " to the down list")
         if not DRY:
             gone = [dict({k: v for k, v in r.items() if k not in ("lost_since", "not_started_since", "not_started_why",
-                                                                  "unread_at")}, down_since=now, ended="let-go")
+                                                                  "unread_at", "untold_since")},
+                         down_since=now, ended="let-go")
                     for r in lanes]
             write_table(dict(t, lanes=[], down=[d for d in t["down"] if d["session_id"] not in ids] + gone))
         n = len(lanes)
