@@ -4645,6 +4645,62 @@ class Revive(Base):
         rc, out = self.tg("revive", "--only", "Nobody Lane")
         self.assertEqual((rc, "revive --only: no session on the record is named 'Nobody Lane'" in out), (1, True), out)
 
+    def test_G3_58_the_down_list_count_equals_the_rows_that_say_they_are_on_it(self):
+        """T235. Seen on a machine of ours with 0.1.11: the census said "2 of the sessions under DOWN are on the down
+        list" directly under three rows that each read "moved to the down list"; the third had been ended by its
+        owner. The count leaves out a session that ended by /exit or was a print-mode run, while its row says it was
+        moved there. Now the count is every row that says it, and the step printed for each kind is taken as printed."""
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        c = self.start_lane("gamma", "Gamma Lane")
+        self.start_lane("delta", "Delta Lane")
+        self.tg("record", "--force")
+        by_sid = {x["sid"]: x["pid"] for x in self.launches()}
+        for sid, name in ((a, "alpha"), (b, "beta"), (c, "gamma")):
+            self.kill(by_sid[sid])
+            self.until(lambda: self.tmux(self.sock, "has-session", "-t", "=" + name)[0] != 0, "its window to go")
+        self.conversation(b, time.time() + 2)           # beta: its owner typed /exit after the last record saw it
+        rc, out = self.tg("record")
+        self.print_conversation(c, "sdk-cli")           # gamma: a print-mode run
+        # the row a record writes for a print-mode run where no session runs (ended "print-run", with its down_since);
+        # written here in that form, so that the other sessions can keep running
+        t = self.table()
+        for r in t["down"]:
+            if r["session_id"] == c:
+                r["ended"] = "print-run"
+        jdump(t, os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
+        t = self.table()
+        self.assertEqual(sorted((r["name"], bool(r.get("down_since"))) for r in t["down"]),
+                         [("Alpha Lane", True), ("Beta Lane", True), ("Gamma Lane", True)], out)
+        census = self.tg("census")[1]
+        rows = [x for x in census.splitlines() if re.match(r"^  \S+ Lane +moved to the down list ", x)]
+        self.assertEqual(len(rows), 3, census)
+        self.assertEqual(sum("ended by its owner (/exit)" in x for x in rows), 1, census)
+        said = re.findall(r"\n(\d+) of the sessions under DOWN are on the down list", census)
+        self.assertEqual(said, ["3"], census)
+        # the step under it is true for each kind it counts, and is taken as printed
+        self.assertIn("To bring one back: `tardigrade revive --only NAME` (its id where two carry one name, and "
+                      "for one its owner ended: its id).", census)
+        self.assertIn("1 of them is a print-mode run (claude -p): it is never brought back.", census)
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--only", "Alpha Lane")
+        self.assertEqual(rc, 0, out)
+        rc, out = self.tg("revive", "--only", b)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(x["sid"] for x in self.wait_launches(n + 2)[n:]), sorted([a, b]), out)
+        rc, out = self.tg("revive", "--only", "Gamma Lane")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("never brought back", out)
+        # with none of them on it, the census says no count at all
+        self.until(lambda: self.tmux(self.sock, "has-session", "-t", "=alpha")[0] == 0, "alpha's window")
+        self.until(lambda: self.tmux(self.sock, "has-session", "-t", "=beta")[0] == 0, "beta's window")
+        rc, out = self.tg("record")
+        census = self.tg("census")[1]
+        rows = [x for x in census.splitlines() if re.match(r"^  \S+ Lane +moved to the down list ", x)]
+        said = re.findall(r"\n(\d+) of the sessions under DOWN are on the down list", census)
+        self.assertEqual((len(rows), said), (1, ["1"]), census)
+        self.assertNotIn("To bring one back", census)
+
     def test_G2_72_a_word_a_command_does_not_read_stops_it_before_its_first_act(self):
         """T156. Seen with the 0.1.10.4 work and stand-ins: `revive --only` with no name, `revive --only=NAME` and a
         mistyped `revive --dryrun` each started both sessions on the record for real; `trust on --dry-run` switched

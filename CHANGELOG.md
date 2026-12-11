@@ -1,5 +1,14 @@
 # Changelog
 
+Not yet released, for 0.1.13:
+
+- **The census's count line about the down list now equals the rows it heads (T235, #253).** It said "2 of the
+  sessions under DOWN are on the down list" under three rows that each read "moved to the down list", because it left
+  out a session its owner ended with /exit and a print-mode run. Now it counts every row that says it, and its step
+  says what each kind takes: `revive --only NAME`, the session id for one its owner ended, and a print-mode run is
+  never brought back. In `census --json`, `down_list` counts the same rows, and the new keys `down_list_exit` and
+  `down_list_print` say how many of them each kind is.
+
 Not yet released, for 0.1.12:
 
 - **The census, the record and `let-go` read whether a boot run will come from the boot service, the record timer and
