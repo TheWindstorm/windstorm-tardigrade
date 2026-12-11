@@ -7221,10 +7221,12 @@ class Revive(Base):
         svc(None)
         rc, out = self.tg("record", **second)
         self.assertIn("record: skipped (the machine just started and this boot's revive has not finished)", out)
+        # the life not read, with the earlier start's marker of this boot there: G2.89 (T234), whether this boot's
+        # revive ran cannot be told, so the record says so and goes on, and keeps both sessions on the list
         svc("inactive")
         rc, out = self.tg("record", TARDIGRADE_FAKE_UPTIME_S="3100", TARDIGRADE_FAKE_USER_UP_S="unread:x")
-        self.assertIn("record: skipped (this boot's revive has not run; the record is kept as it was)", out)
-        self.assertEqual(names(), held)
+        self.assertIn("record: whether this boot's revive ran could not be told (", out)
+        self.assertEqual(names(), (["Alpha Lane", "Beta Lane", "Gamma Lane"], []), out)
         # 2. A WHOLE REVIVE BY HAND, by the same read: where this start's boot run can still come it writes no marker
         # (the wait stands); where that run failed, its marker ends the wait, inside the window too
         rc, out = self.tg("revive", **second)
@@ -7316,6 +7318,73 @@ class Revive(Base):
         cur = jload(p)
         cur.pop(key, None)
         jdump(cur, p)
+
+    def test_G2_89_a_failed_read_of_the_managers_start_never_hides_the_marker_this_boot_wrote(self):
+        """T234, seen 2026-12-09 on a machine of ours with 0.1.11: the boot run ran, ended and wrote its marker, named
+        by the boot id and the start of the account's service manager; an admin then remounted /proc with hidepid, the
+        manager's start could not be read any more, the marker's name was worked out again from the boot id alone, and
+        the record said "the machine just started and this boot's revive has not finished": false. Past the boot window
+        it would have stood still. Now the revive keeps its key in the marker; where the start cannot be read and a
+        marker of this boot is there, the record says it cannot tell whether this boot's revive ran, and records."""
+        tick = os.sysconf("SC_CLK_TCK")
+        self.cfg({"auto_revive": True})         # as setup leaves it: the record job waits for this start's revive
+        self.start_lane("alpha", "Alpha Lane")
+        gamma = self.start_lane("gamma", "Gamma Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S="100", TARDIGRADE_FAKE_USER_UP_S="60")
+        self.wait_launches(n + 2)
+        m = self.state(f"revived-boot-a-{60 * tick}")
+        self.assertTrue(os.path.exists(m), out)
+        self.assertIn(f"key boot-a-{60 * tick}\n", fread(m))       # the key the revive read, kept in the marker
+        self.start_lane("beta", "Beta Lane")                        # a session of the person's own, started since
+        self.kill([x for x in self.launches() if x["sid"] == gamma][-1]["pid"])     # and one that ended since
+        unread = "unread:/proc could not be read: No such file or directory"
+        said = ("record: whether this boot's revive ran could not be told (when this account's service manager started "
+                "could not be read: /proc could not be read: No such file or directory; a marker of this boot is "
+                "there), so the record goes on and keeps every recorded session that is not running on the list a revive "
+                "reads, unless its owner ended it")
+        kept = ("record: could not tell whether these ended or wait for this boot's revive; they stay on the list a "
+                "revive reads: Gamma Lane")
+        names = lambda: (sorted(r["name"] for r in self.table()["lanes"]),
+                         sorted(r["name"] for r in self.table()["down"]))
+        for up in ("250", "9000"):          # inside the boot window, and past it
+            rc, out = self.tg("record", TARDIGRADE_FAKE_UPTIME_S=up, TARDIGRADE_FAKE_USER_UP_S=unread)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("has not finished", out)
+            self.assertNotIn("has not run", out)
+            self.assertNotIn("skipped", out)
+            self.assertIn(said, out)
+            self.assertIn(kept, out)            # the one not running: kept, never moved on a guess
+            self.assertEqual(names(), (["Alpha Lane", "Beta Lane", "Gamma Lane"], []), out)
+        rc, text = self.tg("census", TARDIGRADE_FAKE_UPTIME_S="9000", TARDIGRADE_FAKE_USER_UP_S=unread)
+        self.assertNotIn("the record job is skipped", text)             # it never stands still
+        self.assertNotIn("the record waits for this boot's revive", text)
+        self.assertNotIn("DOWN", text)                                  # never said to be down
+        self.assertIn("\nCOULD NOT TELL: on the record, not running now (1). Whether this boot's revive ran could not "
+                      "be told when the record last ran (when this account's service manager started could not be "
+                      "read), so whether these ended or wait for it could not be told. They stay on the list a revive "
+                      "reads, and some may be sessions you ended by closing them: `tardigrade revive --dry-run` shows "
+                      "what it would start; then `tardigrade revive`.\n  Gamma Lane", text)
+        self.assertNotIn("`tardigrade revive` brings them back", text)     # never one step that starts them all
+        j = json.loads(self.tg("census", "--json", TARDIGRADE_FAKE_UPTIME_S="9000", TARDIGRADE_FAKE_USER_UP_S=unread)[1])
+        self.assertEqual((j["could_not_tell"], j["down"]), (1, 0), j)
+        # the start read again: this start's marker is there, and the record goes on with nothing to say; the one
+        # not running is told now (it ended), so it goes to the down list as any other, its mark gone
+        rc, out = self.tg("record", TARDIGRADE_FAKE_UPTIME_S="9000", TARDIGRADE_FAKE_USER_UP_S="60")
+        self.assertNotIn("skipped", out)
+        self.assertNotIn("could not", out)
+        self.assertEqual(names(), (["Alpha Lane", "Beta Lane"], ["Gamma Lane"]), out)
+        self.assertNotIn("untold_since", self.table()["down"][0])
+        rc, text = self.tg("census", TARDIGRADE_FAKE_UPTIME_S="9000", TARDIGRADE_FAKE_USER_UP_S="60")
+        self.assertNotIn("COULD NOT TELL", text)
+        self.assertIn("Gamma Lane", text.split("DOWN: on the record, not running now")[1])
+        # no marker of this boot at all: no revive ran in it, so the rule before stands, and the record says so
+        self.reboot()
+        rc, out = self.tg("record", TARDIGRADE_FAKE_BOOT_ID="boot-b", TARDIGRADE_FAKE_UPTIME_S="9000",
+                          TARDIGRADE_FAKE_USER_UP_S=unread)
+        self.assertIn("record: skipped (this boot's revive has not run; the record is kept as it was)", out)
 
     def test_G2_83_a_line_into_a_reader_that_stopped_ends_with_its_own_code_and_a_revive_cut_off_goes_on_to_its_end(self):
         """T208 (family rule 55): Seen 2026-12-05 on 0.1.11's head and on the released 0.1.10.4, in a scratch home,
@@ -8494,6 +8563,7 @@ class Setup(Base):
         second = self.g3_56_second_start(svc)
         svc("inactive")
         unread = dict(second, TARDIGRADE_FAKE_USER_UP_S="unread:x")      # the life not read: the rule before 0.1.11
+        os.remove(self.state(f"revived-boot-a-{60 * os.sysconf('SC_CLK_TCK')}"))    # no revive ran in this boot (G2.89)
         held = (["Alpha Lane", "Beta Lane"], [])
         waits = "record: skipped (this boot's revive has not run; the record is kept as it was)"
         rc, out = self.tg("record", **unread)
@@ -8586,6 +8656,7 @@ class Setup(Base):
         self.g3_56_units(gone=True)
         out = self.tg("census", **second)[1]
         self.assertIn("Comes back after a reboot: NO: the installed copy ", out)
+        os.remove(self.state(f"revived-boot-a-{60 * os.sysconf('SC_CLK_TCK')}"))    # no revive ran in this boot (G2.89)
         rc, out = self.tg("record", **dict(second, TARDIGRADE_FAKE_USER_UP_S="unread:x"))
         self.assertIn("record: skipped (this boot's revive has not run; the record is kept as it was)", out)
         self.assertEqual(names(), (["Alpha Lane", "Beta Lane"], []), out)
@@ -12685,8 +12756,10 @@ end(0)
                 "unread": [who], "unread_no_row": 1, "login_differs": [who], "login_changed": [who],
                 "cannot_tell_running": [row], "down_during_restore": [who],
                 "by_hand": [{"name": "Alpha", "session_id": "a" * 8, "in_place_of": "b" * 8}],
+                "could_not_tell": 1,        # G2.89 (T234)
                 "sessions": {"hidden": [row], "with_window": [row], "down": [dict(row, not_started_since=now)],
-                             "coming_back": [row], "waiting_stopped": [row]}}
+                             "coming_back": [row], "waiting_stopped": [row],
+                             "could_not_tell": [dict(row, untold_since=now)]}}
         # G3.41 (T150): the stands-still lines, as stands_still() gives them where the record job waits
         still = {"since": now, "step": tool.own_line("revive"),
                  "line": "The record has stood still since then: the record job is skipped until this boot's revive "
@@ -12778,7 +12851,8 @@ end(0)
                           "To bring one back: `tardigrade revive --only NAME`", "`tardigrade revive` tries them again.",
                           "have it answered after a restart: tardigrade trust on", "A restart now brings back the sessions",
                           "then `tardigrade revive --only NAME` attaches one.", "and a revive starts it that way.",
-                          "run `tardigrade revive` again.", "A whole revive ends it:"):
+                          "run `tardigrade revive` again.", "A whole revive ends it:",
+                          "shows what it would start; then `tardigrade revive`."):      # G2.89 (T234)
                 got = [x for x in text.splitlines() if words in x]
                 self.assertTrue(got and all(x.endswith(said) for x in got), words)
         # and not a word of it where the settings file reads

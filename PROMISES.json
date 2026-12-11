@@ -3362,7 +3362,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
    "ship_in": "0.1.13",
-   "test": "",
+   "test": "test_G2_89_a_failed_read_of_the_managers_start_never_hides_the_marker_this_boot_wrote",
    "proven": "",
    "issue": 252,
    "moved_why": "",
