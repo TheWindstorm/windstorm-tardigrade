@@ -1598,18 +1598,31 @@ class Record(Base):
         CLAUDE_CONFIG_DIR as before); nothing else of that environment is kept. Three worlds: another HOME (the rows
         go on), this HOME with no file yet (the hold stands), and another HOME whose environment cannot be read
         (the third answer, cannot tell). On a Mac the environment comes from ps, split on blanks: a HOME of this
-        account that holds a blank cannot be read whole there, so it never makes a Claude "under another HOME"."""
+        account that holds a blank cannot be read whole there, so it never makes a Claude "under another HOME"; ps
+        puts the arguments first, so they are read alone and taken off (a HOME= in a prompt is not the
+        environment's), and two HOMEs read, or two reads that do not agree, make no "another HOME" either."""
         tg = self.load_tool()           # the Mac road, read in process with ps's line given (no Mac ran this)
         tg.MAC = True
-        for our, line, want in (("/Users/you", "claude --continue HOME=/Users/me USER=you", True),
-                                ("/Users/you", "claude --continue HOME=/Users/you USER=you", False),
-                                ("/Users/you", "claude --continue USER=you", False),
-                                ("/Users/you", "claude --continue CLAUDE_CONFIG_DIR=/x HOME=/Users/me", False),
-                                ("/Users/you two", "claude --continue HOME=/Users/you two USER=you", False),
-                                ("/Users/you two", "claude --continue HOME=/Users/me USER=me", False)):
+        for our, args, env, want in (
+                ("/Users/you", "claude --continue", "HOME=/Users/me USER=you", True),
+                ("/Users/you", "claude --continue", "HOME=/Users/you USER=you", False),
+                ("/Users/you", "claude --continue", "USER=you", False),
+                ("/Users/you", "claude --continue", "CLAUDE_CONFIG_DIR=/x HOME=/Users/me", False),
+                ("/Users/you two", "claude --continue", "HOME=/Users/you two USER=you", False),
+                ("/Users/you two", "claude --continue", "HOME=/Users/me USER=me", False),
+                # a HOME= in an argument (a prompt of claude -p) is not the environment's
+                ("/Users/you", "claude -p run with HOME=/Users/me", "USER=you", False),
+                ("/Users/you", "claude -p run with HOME=/Users/you", "HOME=/Users/me USER=you", True),
+                # a value holding " HOME=..." after the real one: two HOMEs read, so none is taken
+                ("/Users/you", "claude --continue", "HOME=/Users/you NOTE=see HOME=/Users/me", False),
+                # the two reads do not agree (the process changed between them): no HOME is read
+                ("/Users/you", "claude --continue", "HOME=/Users/me", None)):
             tg.HOME = our
-            tg.run = lambda cmd, *x, line=line, **k: (0, line)
-            self.assertEqual(tg.env_facts(4242)["other_home"], want, (our, line))
+            whole = f"{args} {env}\n"
+            tg.run = lambda cmd, *x, a=args, w=whole, **k: (0, w if cmd[1] == "eww" else a + "\n")
+            if want is None:
+                tg.run = lambda cmd, *x, w=whole, **k: (0, w if cmd[1] == "eww" else "claude --resume\n")
+            self.assertEqual(tg.env_facts(4242)["other_home"], bool(want), (our, args, env))
         a = self.start_lane("alpha", "Alpha Lane")
         b = self.start_lane("beta", "Beta Lane")
         self.assertEqual(self.tg("record", "--force")[0], 0)

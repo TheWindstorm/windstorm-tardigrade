@@ -69,8 +69,9 @@ Not yet released, for 0.1.12:
   where a real session started with `-c`, and the stand-ins of a second test run, held the test worlds' rows. Now Tardigrade reads HOME and
   `CLAUDE_CONFIG_DIR` from each of your Claude processes' environment, and one under another HOME with no
   `CLAUDE_CONFIG_DIR` is not a session of yours. Its HOME is compared, never kept or printed. One whose environment
-  cannot be read still counts as "cannot tell". On a Mac, where your HOME holds a blank, the environment cannot be
-  read whole, and no Claude is taken to be under another HOME.
+  cannot be read still counts as "cannot tell". On a Mac, where the environment is read through `ps`, a `HOME=` in a
+  command's arguments is not taken as its HOME, and two HOMEs read, or a HOME of yours that holds a blank, make no
+  Claude "under another HOME".
 
 ## 0.1.11 (2026-12-08)
 
