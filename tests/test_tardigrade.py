@@ -880,22 +880,24 @@ class Base(unittest.TestCase):
                 rows.append(r)
         return rows
 
-    def wait_launches(self, n):
+    def wait_launches(self, n, said=""):
         end = time.time() + WAIT
         while time.time() < end:
             if len(self.launches()) >= n:
                 return self.launches()
             time.sleep(0.3)
-        self.fail(f"expected {n} start(s) of the stand-in claude, saw {len(self.launches())}")
+        # a start that did not come: what the command that should have made it said, so a red tells why
+        self.fail(f"expected {n} start(s) of the stand-in claude, saw {len(self.launches())}"
+                  + (f"; it said:\n{said}" if said else ""))
 
     def start_lane(self, session, name, flags="--model claude-opus-5-5 --effort high --dangerously-skip-permissions",
-                   extra_env=None):
+                   extra_env=None, cwd=None):
         sid = str(uuid.uuid4())
         before = len(self.launches())
         pre = "".join(f"{k}={v} " for k, v in (extra_env or {}).items())
         os.makedirs(os.path.dirname(self.sock), mode=0o700, exist_ok=True)
         # the tmux server keeps its first environment, so per-session variables go on the command line
-        rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", session, "-c", self.work,
+        rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", session, "-c", cwd or self.work,
                           f"{pre}FAKE_SID={sid} FAKE_NAME='{name}' claude {flags}")
         self.assertEqual(rc, 0)
         self.wait_launches(before + 1)
@@ -4433,6 +4435,91 @@ class Revive(Base):
         rc, out = self.tg("revive", TARDIGRADE_FAKE_UPTIME_S=100)
         self.assertIn("another revive is running", out)
 
+    def test_G2_75_a_session_whose_folder_cannot_be_reached_is_never_started_in_another_folder(self):
+        """G2.75 (T171), ruled for 0.1.12. Read in the code after a report from a Mac whose external volume stayed
+        unmounted after a restart: a recorded session whose folder is not a folder now was started in the home folder
+        (the start file's cd and its tmux session's folder), and no line said so. Three answers. The folder is there:
+        started there. It is not there: not started; the line names the folder, says it is not there, and gives the
+        step. It could not be read, or it lies under a mount point where nothing is mounted: not started; the line
+        says it could not be reached (naming the mount point), never that it is not there. The census says the same
+        under DOWN, the row stays on the list a revive reads, and a later revive starts it once its folder is there.
+        The mount point stands in here as the one the record wrote for the row (no test can mount a volume)."""
+        worlds = ["not there", "could not be read", "nothing mounted"]
+        if os.geteuid() == 0:
+            worlds.remove("could not be read")       # root reads every folder
+        lp = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        shm = "/dev/shm"        # a mount any account may write in, on Linux: the record writes it on the row
+        if os.path.ismount(shm) and os.access(shm, os.W_OK | os.X_OK):
+            d = tempfile.mkdtemp(dir=shm)
+            try:
+                sid = self.start_lane("shm", "Shm Lane", cwd=d)
+                self.assertEqual(self.tg("record", "--force")[0], 0)
+                self.assertEqual(next(r for r in self.table()["lanes"] if r["session_id"] == sid).get("mount"), shm)
+            finally:
+                self.reboot()
+                shutil.rmtree(d)
+                if os.path.exists(lp):
+                    os.remove(lp)
+        for i, world in enumerate(worlds):
+            with self.subTest(world=world):
+                top = os.path.join(self.work, f"far{i}")
+                mount = os.path.join(top, "vol")
+                folder = os.path.join(mount if world == "nothing mounted" else top, "proj")
+                os.makedirs(folder)
+                try:
+                    sid = self.start_lane(f"far{i}", f"Far {i}", cwd=folder)
+                    self.assertEqual(self.tg("record", "--force")[0], 0)
+                    m = next(r for r in self.table()["lanes"] if r["session_id"] == sid).get("mount", "")   # its volume
+                    self.assertTrue(m == "" or folder.startswith(m.rstrip("/") + "/"), m)
+                    self.reboot()
+                    if world == "not there":
+                        shutil.rmtree(folder)
+                        said = f"Far {i}: not started: its folder {folder} is not there."
+                    elif world == "could not be read":
+                        os.chmod(top, 0)
+                        said = f"Far {i}: not started: its folder {folder} could not be reached ("
+                    else:
+                        shutil.rmtree(mount)          # as a volume's folder under /Volumes goes when it is unmounted
+                        t = jload(lp)
+                        next(r for r in t["lanes"] if r["session_id"] == sid)["mount"] = mount
+                        jdump(t, lp)
+                        said = (f"Far {i}: not started: its folder {folder} could not be reached: it lies under "
+                                f"{mount}, where nothing is mounted now.")
+                    n = len(self.launches())
+                    for verb in (("revive",), ("revive", "--boot"), ("revive", "--only", f"Far {i}"),
+                                 ("revive", "--dry-run"), ("revive", "--dry-run", "--all")):
+                        rc, out = self.tg(*verb, TARDIGRADE_FAKE_UPTIME_S=100, TARDIGRADE_FAKE_BOOT_ID=f"far-{i}")
+                        self.assertNotIn("Traceback", out)
+                        time.sleep(1)
+                        self.assertEqual([x["cwd"] for x in self.launches()[n:] if x["sid"] == sid], [],
+                                         f"{verb}: started in another folder:\n{out}")
+                        self.assertIn(said, out, verb)
+                        if world != "not there":
+                            self.assertNotIn(f"{folder} is not there", out)
+                            self.assertNotIn("gone", out.split(f"Far {i}: not started")[1].split("\n")[0])
+                    self.tg("record")
+                    self.assertIn(sid, [r["session_id"] for r in self.table()["lanes"]], "on the list a revive reads")
+                    cen = self.tg("census")[1]
+                    self.assertIn(said.split(": not started: ")[1], cen.split("\nDOWN")[-1], cen)
+                    dj = json.loads(self.tg("census", "--json")[1])
+                    self.assertIn(said.split(": not started: ")[1][:40],
+                                  next(r for r in dj["sessions"]["down"] if r["session_id"] == sid)["folder_why"])
+                    # its folder is there again: a revive starts it there, and nowhere else
+                    if world == "could not be read":
+                        os.chmod(top, 0o755)
+                    else:
+                        os.makedirs(folder)
+                    n = len(self.launches())
+                    rc, out = self.tg("revive")
+                    self.wait_launches(n + 1)
+                    self.assertEqual([x["cwd"] for x in self.launches()[n:] if x["sid"] == sid], [folder], out)
+                finally:        # each world ends whole, so that a red one leaves nothing to the next
+                    if os.path.exists(top):
+                        os.chmod(top, 0o755)
+                    self.reboot()
+                    if os.path.exists(lp):
+                        os.remove(lp)
+
     def test_G2_70_a_term_to_the_shell_of_a_pane_tardigrade_started_ends_it_once_claude_code_returns(self):
         """T154, seen 2026-11-26 with lingering off: at the last logout the pane scopes, each with its shell still in
         it, outlived the service manager's stop time; the manager was killed and listed as failed. A stop sends TERM to
@@ -5818,7 +5905,7 @@ class Revive(Base):
         self.assertIn(f"tmux default:alpha   claude --dangerously-skip-permissions --model claude-opus-5-5 "
                       f"--effort high --resume {sid}", out)
         rc, out = self.tg("revive", "--dry-run", "--all", "--start-file")
-        at_cd = out.find(f"cd -- {self.work} 2>/dev/null\n")
+        at_cd = out.find(f"cd -- {self.work} || exit 1\n")
         at_claude = out.find("\nclaude --dangerously-skip-permissions", at_cd)
         self.assertTrue(0 <= at_cd < at_claude, out)    # the folder, then Claude Code on its own line (T198's pane check between)
         time.sleep(3)
@@ -14435,7 +14522,7 @@ class Windows(Base):
         self.cfg({"herdr": herdr, "herdr_tabs": True, "wake": "idle", "herdr_default_workspace": "Team"})
         n = len(self.launches())
         rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
-        self.wait_launches(n + len(places))
+        self.wait_launches(n + len(places), said=out)
         return [json.loads(x) for x in fread(os.path.join(self.home, "herdr-runs.jsonl")).splitlines()], out
 
     SHELL = [{"pid": 100, "name": "bash", "argv": ["bash"]}]
