@@ -2625,6 +2625,8 @@ def live(with_launch=True):
         row["window"] = (kind in ("terminal", "ide", "ssh", "herdr")) or (kind == "tmux" and row["attached"] > 0)
         # a session with no terminal of any kind that the CLI did not start is some program's own: not ours to revive
         row["restorable"] = kind != "none" or row["entrypoint"] == "cli"
+        if os.path.isdir(row["cwd"]):
+            row["mount"] = mount_of(row["cwd"])      # G2.75 (T171): which volume its folder is on, while it is there
         if with_launch:
             row.update(launch_facts(pid, sj, ef["config_dir"]))
         mine.append(row)
@@ -3179,6 +3181,8 @@ def _record():
             "config_dir": login["config_dir"], "token_keys": login["token_keys"], "token_print": login["token_print"],
             "account": login["account"], "carry_env": login["carry_env"],
             "last_seen": int(time.time()), **login_keys,
+            # G2.75 (T171): the volume its folder was on when last seen, so a start tells "not mounted" from "gone"
+            **({"mount": r["mount"]} if r.get("mount") else {}),
         })
     if accept and not accepted:
         log(f"record --accept: {display(old_by[accept])}: its row already has the login it runs on "
@@ -3532,7 +3536,8 @@ def launch_text(r):
     # Code ending by itself keeps the shell as before: the exec of the kept shell drops the trap.
     lines.append("trap 'exit 143' TERM")
     # the session's own folder, whatever the shell's start files or the env_file said
-    lines.append(f"cd -- {shlex.quote(r['cwd'] if os.path.isdir(r['cwd']) else HOME)} 2>/dev/null")
+    # G2.75 (T171): never another folder. A folder that went between the revive's look and this start ends the start
+    lines.append(f"cd -- {shlex.quote(r['cwd'])} || exit 1")
     # T198 (G5.58): Claude Code starts only from the shell that is its tmux pane's own process NOW. A retry replaces
     # a pane (respawn-pane -k) while its shell is still in the person's start files; a shell that ignores its hangup
     # goes on, reads this same file and would start a second copy of the session beside the new pane's, on a
@@ -4156,6 +4161,97 @@ def note_start_pid(r):
                 f.write(f"start {pid}\n")
         except OSError:
             pass
+
+
+MOUNT_ROOTS = ("/Volumes", "/media", "/run/media", "/mnt")
+
+
+def mount_of(path):
+    """G2.75 (T171): the mount point the folder `path` lies on, or "" for the root's own. Written on its row while the
+    folder is there, so that a later start can tell a folder under a volume that is not mounted from one that is gone."""
+    p = os.path.realpath(path)
+    while p != os.path.dirname(p):
+        if os.path.ismount(p):
+            return p
+        p = os.path.dirname(p)
+    return ""
+
+
+def fstab_points():
+    """G2.75: the mount points /etc/fstab names (but the root), or none where it cannot be read"""
+    try:
+        with open("/etc/fstab", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return []
+    return [w[1].replace("\\040", " ") for w in (x.split() for x in cut_lines(text))
+            if len(w) >= 2 and not w[0].startswith("#") and w[1].startswith("/") and w[1] != "/"]
+
+
+def under(path, top):
+    return path == top or path.startswith(top.rstrip("/") + "/")
+
+
+def unmounted_point(d, recorded=""):
+    """G2.75: the mount point the missing folder `d` lies under where nothing is mounted now, or "". Read from the
+    mount point the record wrote for its row, from /etc/fstab, and from the usual places volumes are mounted
+    (/Volumes, /media, /run/media, /mnt), where such a point counts only when it is not there or is an empty folder."""
+    cands = [m for m in [recorded] + fstab_points() if m and m != "/" and under(d, m)]
+    for root in MOUNT_ROOTS:
+        if not d.startswith(root + "/"):
+            continue
+        rest = d[len(root) + 1:].split("/")
+        two = root == "/run/media" or (root == "/media" and rest[0] == os.path.basename(HOME) and len(rest) > 1)
+        m = "/".join([root] + rest[:2 if two else 1])
+        try:
+            if not os.path.lexists(m) or (os.path.isdir(m) and not os.listdir(m)):
+                cands.append(m)
+        except (OSError, ValueError):
+            cands.append(m)
+    for m in sorted(set(cands), key=len, reverse=True):     # the deepest first
+        if not os.path.ismount(m):
+            return m
+    return ""
+
+
+def folder_state(r):
+    """G2.75 (T171): "" when the row's folder is there; otherwise why it is not started, as a line says it. Three
+    answers: there; not there; could not be reached (it could not be read, or it lies under a mount point where nothing
+    is mounted now). A folder that could not be reached is never said to be gone, and no session is ever started in
+    another folder (seen: a folder on a volume not mounted after a restart, and the session started in the home
+    folder, with no line)."""
+    d = r.get("cwd") if isinstance(r.get("cwd"), str) else ""
+    if not d:
+        return "no folder is on its row, and it is never started in another one."
+    asked = True
+    try:
+        st = os.stat(d)
+    except (FileNotFoundError, NotADirectoryError):
+        st = None
+    except OSError as e:
+        return (f"its folder {d} could not be reached ({e.strerror or e.__class__.__name__}). It is never started in "
+                "another folder; once its folder can be read, a revive starts it there.")
+    except ValueError:      # T117's world: the name cannot be put to the system in this language setting's encoding
+        st, asked = None, False
+    if st is not None and not stat.S_ISDIR(st.st_mode):
+        return (f"its folder {d} is not there (something that is not a folder is at that path). Put the folder back, "
+                "then run `tardigrade revive`.")
+    if st is not None:
+        if os.access(d, os.X_OK):
+            return ""
+        return (f"its folder {d} could not be reached (no permission to enter it). It is never started in another "
+                "folder; once its folder can be entered, a revive starts it there.")
+    if not asked or (not d.isascii() and sys.getfilesystemencoding().lower().replace("-", "") != "utf8"):
+        # T117: under a language setting that is not UTF-8 such a name is other bytes, or cannot be asked for at all:
+        # not found that way is "could not be reached", never "not there"
+        return (f"its folder {d} could not be reached: its name holds characters outside ASCII, and this machine's "
+                "language setting is not UTF-8, so it cannot be asked for as it is written. It is never started in "
+                "another folder; under a UTF-8 setting (`locale charmap` prints UTF-8) a revive starts it there.")
+    mp = unmounted_point(d, r.get("mount") if isinstance(r.get("mount"), str) else "")
+    if mp:
+        return (f"its folder {d} could not be reached: it lies under {mp}, where nothing is mounted now. Mount it; a "
+                "revive then starts it there.")
+    return f"its folder {d} is not there. Put the folder back (or make it again), then run `tardigrade revive`."
 
 
 def start_lane(r, created):
@@ -5462,6 +5558,15 @@ def _revive(boot):
             if want:
                 return 1
             continue
+        far = folder_state(r)
+        if far:
+            # G2.75 (T171): never started in another folder. Held back, it stays on the list a revive reads, and a
+            # later revive starts it once its folder is there
+            log(f"skip  {nm}: not started: {far}")
+            report.setdefault("not_started", {})[nm] = far
+            report.setdefault("folder", []).append(nm)
+            held_back.append(r)
+            continue
         ep = print_run(r)
         if ep:
             log(f"skip  {nm}: its conversation is a print-mode or SDK run (entrypoint {ep}), not a session a person "
@@ -5709,6 +5814,19 @@ def _revive(boot):
                     report.setdefault("elsewhere", []).append(f"{nm}: {there}")
                     del pending[sid]
                     prog["sessions"][sid].update(state="elsewhere", where=there)
+                    write_progress(prog)
+                    if is_waiting(r["tmux_socket"], r["tmux_session"]):
+                        ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10)))
+                    continue
+                far = folder_state(r)
+                if far:
+                    # G2.75 (T171): read again right before each start; its folder went while this run waited
+                    log(f"  {nm}: not started: {far}")
+                    report["skipped"].append(nm)
+                    report.setdefault("not_started", {})[nm] = far
+                    report.setdefault("folder", []).append(nm)
+                    del pending[sid]
+                    prog["sessions"][sid].update(state="not_started")
                     write_progress(prog)
                     if is_waiting(r["tmux_socket"], r["tmux_session"]):
                         ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10)))
@@ -6202,6 +6320,8 @@ def census_data():
             replaced.append({"name": display(r), "was": r["session_id"], "now": now_r["session_id"]})
     gone_ids = {x["was"] for x in replaced}
     down = [r for r in down if r["session_id"] not in gone_ids]
+    # G2.75 (T171): read now. A down session whose folder is not there, or could not be reached, says so
+    down = [dict(r, folder_why=folder_state(r)) if not r.get("ended") else r for r in down]
     # A name is not an identity (G3.7): a name that more than one session carries, running or on the record,
     # and a session started by hand, under the name of one the last restore was bringing back, after it began.
     ids_by_name = {}
@@ -6521,7 +6641,9 @@ def census_lines():
         for r in sorted(rows, key=lambda x: display(x).lower()):
             if down:
                 how_not = ""
-                if (display(r) in not_started or display(r) in not_back or r.get("not_started_since")) \
+                if r.get("folder_why"):         # G2.75 (T171): what holds it back now, with its step
+                    how_not = f"\n      Not started: {r['folder_why']}"
+                elif (display(r) in not_started or display(r) in not_back or r.get("not_started_since")) \
                         and r.get("tmux_session") and not r.get("ended"):
                     # G5.19, G1.20: said under the row while it is down, and read NOW, so that the step it names
                     # is true for the state the row's place is in at this moment, not the one a revive found
