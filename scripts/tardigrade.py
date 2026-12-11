@@ -1072,10 +1072,12 @@ def env_facts(pid):
     """Facts from a process's environment. The values kept are one folder path, an account label, and the
     settings variables named in carry_env; a name that looks like a secret's is never among them. A login
     token is reduced, in memory, to 8 hex digits of its SHA-256: enough to tell "same login or not",
-    useless for getting the token back. "read" says whether the environment could be read at all."""
+    useless for getting the token back. "read" says whether the environment could be read at all. G1.39 (T244):
+    "other_home" says whether the process keeps its Claude Code files under a HOME that is not this one (its HOME
+    elsewhere and no CLAUDE_CONFIG_DIR); its HOME is compared and not kept."""
     facts = {"child": False, "token_keys": [], "config_dir": "", "token_print": "", "account": "", "carry": {},
-             "read": False}
-    tok = []
+             "read": False, "other_home": False}
+    tok, its_home = [], ""
     carry = plain_names(CFG.get("carry_env"))
     acct = (plain_names([CFG.get("account_env")]) or [""])[0]
     if MAC:
@@ -1103,11 +1105,15 @@ def env_facts(pid):
             tok.append(kv)
         elif k == "CLAUDE_CONFIG_DIR" and v:
             facts["config_dir"] = v
+        elif k == "HOME" and v:
+            its_home = v
         elif k == acct and SAFE_VALUE.fullmatch(v):
             facts["account"] = v
         elif k in carry and SAFE_VALUE.fullmatch(v):
             facts["carry"][k] = v
     facts["token_keys"].sort()
+    if its_home and not facts["config_dir"]:
+        facts["other_home"] = os.path.realpath(its_home) != os.path.realpath(HOME)
     if tok:
         facts["token_print"] = hashlib.sha256(
             ("tardigrade:" + "\n".join(sorted(tok))).encode("utf-8", "surrogateescape")).hexdigest()[:8]
@@ -1249,7 +1255,10 @@ def unread_claudes(P, PN=None):
     for pid, (_, uid, comm) in sorted(P.items()):
         if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
             continue
-        _, state, why = session_file(pid, env_facts(pid)["config_dir"])
+        ef = env_facts(pid)
+        if ef["other_home"]:
+            continue        # G1.39 (T244): its files, and the conversations it can take, are under another HOME
+        _, state, why = session_file(pid, ef["config_dir"])
         flag = chooser_flag(pid) if state == "absent" else ""
         if state == "unread" or flag:
             PN = panes() if PN is None else PN
@@ -2553,6 +2562,8 @@ def live(with_launch=True):
             LEFT_ALONE[0] += 1     # in a folder to leave alone: counted; only its folder was read
             continue
         ef = env_facts(pid)
+        if ef["other_home"]:
+            continue        # G1.39 (T244): a Claude under another HOME is no session of this one: it holds no row here
         sj, state, why = session_file(pid, ef["config_dir"])
         sid = sj.get("sessionId")
         starting, unread = False, ""

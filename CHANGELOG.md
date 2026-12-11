@@ -61,6 +61,15 @@ Not yet released, for 0.1.12:
   tmux", and the skip line no longer offers `revive --only <id>` as a way past it. Both, and the record's line about
   rows it keeps, now say the running Claude Code "holds a conversation that could not be read", with the process and
   why.
+- **A Claude Code of your account that runs under another HOME no longer holds your sessions back (T244, #275).** Since
+  T226, a Claude started with `--continue` (or `--resume` with no id) that has no session file yet counts as one that
+  may be about to take any recorded conversation, so a revive starts nothing beside it and the record holds every
+  row. A Claude run with another HOME keeps its files, and the conversations it can take, under that HOME, so
+  Tardigrade never found its file and held everything for as long as it ran. Seen in this repository's own test run,
+  where a real session started with `-c`, and the stand-ins of a second test run, held the test worlds' rows. Now Tardigrade reads HOME and
+  `CLAUDE_CONFIG_DIR` from each of your Claude processes' environment, and one under another HOME with no
+  `CLAUDE_CONFIG_DIR` is not a session of yours. Its HOME is compared, never kept or printed. One whose environment
+  cannot be read still counts as "cannot tell".
 
 ## 0.1.11 (2026-12-08)
 
