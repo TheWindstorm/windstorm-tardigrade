@@ -72,6 +72,13 @@ Not yet released, for 0.1.12:
   cannot be read still counts as "cannot tell". On a Mac, where the environment is read through `ps`, a `HOME=` in a
   command's arguments is not taken as its HOME, and two HOMEs read, or a HOME of yours that holds a blank, make no
   Claude "under another HOME".
+- **On a Mac no word of a command's arguments is read as its environment (T245, #277).** On a Mac Tardigrade reads a
+  Claude process's environment through `ps`, which prints the command's arguments first. A session started with a
+  prompt holding `CLAUDE_CODE_CHILD_SESSION=` read as a child of another session and got no row, so it would not
+  have come back after a restart; a token's name in a prompt gave a wrong login, and `CLAUDE_CONFIG_DIR=` pointed
+  the session-file read elsewhere. Now the arguments are read alone too and taken off the front, and every value
+  comes from the environment alone; where the two reads do not agree, the environment counts as not read. Linux
+  was not affected. No Mac has run this yet.
 
 ## 0.1.11 (2026-12-08)
 

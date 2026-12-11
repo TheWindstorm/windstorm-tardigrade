@@ -1082,19 +1082,18 @@ def env_facts(pid):
     acct = (plain_names([CFG.get("account_env")]) or [""])[0]
     if MAC:
         rc, out = run(["ps", "eww", "-o", "command=", "-p", str(pid)])
-        pairs = out.split() if rc == 0 else []
-        # G1.39: that line is the arguments, then the environment. The arguments are read alone too and taken off
-        # its front, so a HOME= in an argument (a prompt of claude -p) is never read as the environment's HOME;
-        # where the two reads do not agree, no HOME is read at all.
+        # G1.39 (T244), G2.91 (T245): that line is the arguments, then the environment. The arguments are read alone
+        # too and taken off its front, so no word of an argument (a prompt holding CLAUDE_CODE_CHILD_SESSION=, a
+        # token's name, CLAUDE_CONFIG_DIR= or HOME=) is ever read as the environment's; where the two reads do not
+        # agree (the process changed between them), the environment is not read: the third answer.
         rc2, argv_line = run(["ps", "ww", "-o", "command=", "-p", str(pid)])
         argv_line = argv_line.rstrip()
-        env_pairs = (out[len(argv_line):].split() if rc == 0 and rc2 == 0 and argv_line
-                     and out.startswith(argv_line) else [])
+        pairs = (out[len(argv_line):].split() if rc == 0 and rc2 == 0 and argv_line
+                 and out.startswith(argv_line) else [])
     else:
         try:
             with open(f"/proc/{pid}/environ", "rb") as f:
                 pairs = [x.decode(errors="replace") for x in f.read().split(b"\0") if x]
-            env_pairs = pairs
         except OSError:
             return facts
     if TESTING and os.environ.get("TARDIGRADE_FAKE_ENV_UNREAD"):
@@ -1114,7 +1113,7 @@ def env_facts(pid):
         elif k == "CLAUDE_CONFIG_DIR" and v:
             facts["config_dir"] = v
         elif k == "HOME":
-            pass            # read below, from the environment alone
+            pass            # read below: exactly one is needed
         elif k == acct and SAFE_VALUE.fullmatch(v):
             facts["account"] = v
         elif k in carry and SAFE_VALUE.fullmatch(v):
@@ -1123,7 +1122,7 @@ def env_facts(pid):
     # on a Mac the environment is split on blanks: a HOME of ours that holds a blank cannot be read whole there, and
     # a value holding " HOME=..." reads as a second HOME. So "another HOME" is said only from exactly one HOME read,
     # and never where ours holds a blank; anything else holds as ours, the safe side.
-    homes = [kv[5:] for kv in env_pairs if kv.startswith("HOME=")]
+    homes = [kv[5:] for kv in pairs if kv.startswith("HOME=")]
     its_home = homes[0] if len(homes) == 1 else ""
     if its_home and not facts["config_dir"] and not (MAC and re.search(r"\s", HOME)):
         facts["other_home"] = os.path.realpath(its_home) != os.path.realpath(HOME)
