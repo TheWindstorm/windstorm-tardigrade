@@ -880,13 +880,15 @@ class Base(unittest.TestCase):
                 rows.append(r)
         return rows
 
-    def wait_launches(self, n):
+    def wait_launches(self, n, said=""):
         end = time.time() + WAIT
         while time.time() < end:
             if len(self.launches()) >= n:
                 return self.launches()
             time.sleep(0.3)
-        self.fail(f"expected {n} start(s) of the stand-in claude, saw {len(self.launches())}")
+        # a start that did not come: what the command that should have made it said, so a red tells why
+        self.fail(f"expected {n} start(s) of the stand-in claude, saw {len(self.launches())}"
+                  + (f"; it said:\n{said}" if said else ""))
 
     def start_lane(self, session, name, flags="--model claude-opus-5-5 --effort high --dangerously-skip-permissions",
                    extra_env=None, cwd=None):
@@ -14339,7 +14341,7 @@ class Windows(Base):
         self.cfg({"herdr": herdr, "herdr_tabs": True, "wake": "idle", "herdr_default_workspace": "Team"})
         n = len(self.launches())
         rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
-        self.wait_launches(n + len(places))
+        self.wait_launches(n + len(places), said=out)
         return [json.loads(x) for x in fread(os.path.join(self.home, "herdr-runs.jsonl")).splitlines()], out
 
     SHELL = [{"pid": 100, "name": "bash", "argv": ["bash"]}]
