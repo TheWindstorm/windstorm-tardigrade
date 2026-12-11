@@ -639,6 +639,12 @@ Setup tells you this for your machine. It never changes it for you.
   `--continue`, or with `--resume` and no id, that has no session file yet counts the same: it chooses its
   conversation itself, and which one cannot be read until its file is written. Census names the process that holds
   them back (`census --json`: `cannot_tell_held_by`).
+  A recorded session whose folder cannot be reached is never started in another folder. Where the folder is not
+  there, revive does not start it and its line names the folder, says it is not there, and gives the step. Where it
+  could not be read, or lies under a mount point where nothing is mounted now (an external volume after a restart),
+  the line says it could not be reached and names the mount point, never that it is gone. Census says the same under
+  DOWN (`census --json`: `folder_why`), the session stays on the list a revive reads, and a later revive starts it
+  once its folder is there. The record notes the mount point of each running session's folder for this.
   When this machine started cannot be read (its boot id or how long it has been up; on a Mac from
   `/usr/sbin/sysctl`, named by its full path), census says it cannot tell and shows no uptime, and record, revive
   and let-go do nothing, say why with the one step, and end with exit 3. Setup then takes no record and says NOT
@@ -854,7 +860,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 355 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 356 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

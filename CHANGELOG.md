@@ -57,6 +57,19 @@ Not yet released, for 0.1.12:
   was read as holding none, and a revive started a second copy beside it. The census names the process that holds
   these rows back and gives their own step: once it ends, or its file gives its id, `tardigrade revive` starts
   them (`census --json`: `cannot_tell_held_by`).
+- **A recorded session whose folder cannot be reached is never started in another folder (T171, #184).** Up to now
+  a session whose folder was not a folder at that moment was started in the home folder, and no line said so: a
+  folder on an external volume that was not mounted yet after a restart was taken for one that is gone. Now there
+  are three answers. The folder is there: as before. It is not there: the session is not started, and its line names
+  the folder, says it is not there and gives the step. It could not be read, or it lies under a mount point where
+  nothing is mounted now: the session is not started, and its line says the folder could not be reached and names
+  the mount point, never that it is gone. The mount point is read from what the record notes for each running
+  session's folder, from /etc/fstab, and from where volumes are usually mounted (/Volumes, /media, /run/media,
+  /mnt). Revive reads this before each start; the start file's `cd` ends the start rather than going on elsewhere.
+  The census says the same under DOWN (`census --json`: `folder_why`), the session stays on the list a revive
+  reads, and a later revive starts it once its folder is there. Under a language setting that is not UTF-8, a
+  folder whose name holds characters outside ASCII is said to be one that could not be reached, and is no longer
+  started in the home folder (T117's own cure, the folder found under that setting, is still to come).
 - **Changed wording (T226).** The CANNOT TELL section and a revive's skip line no longer say "last seen outside
   tmux", and the skip line no longer offers `revive --only <id>` as a way past it. Both, and the record's line about
   rows it keeps, now say the running Claude Code "holds a conversation that could not be read", with the process and
