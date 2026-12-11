@@ -1112,7 +1112,9 @@ def env_facts(pid):
         elif k in carry and SAFE_VALUE.fullmatch(v):
             facts["carry"][k] = v
     facts["token_keys"].sort()
-    if its_home and not facts["config_dir"]:
+    # on a Mac the environment comes from ps, split on blanks: a HOME of ours that holds a blank cannot be read whole
+    # there, so it never says "another HOME" (it holds as ours, the safe side)
+    if its_home and not facts["config_dir"] and not (MAC and re.search(r"\s", HOME)):
         facts["other_home"] = os.path.realpath(its_home) != os.path.realpath(HOME)
     if tok:
         facts["token_print"] = hashlib.sha256(
