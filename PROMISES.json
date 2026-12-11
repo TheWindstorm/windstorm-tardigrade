@@ -3260,7 +3260,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G1_37_a_conversation_a_running_claude_holds_is_never_started_again_when_its_own_file_gives_no_usable_id",
    "proven": "",
    "issue": 236,
    "moved_why": "",
