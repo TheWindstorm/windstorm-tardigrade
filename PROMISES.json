@@ -3494,6 +3494,20 @@
    "issue": 270,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T248",
+   "seen": "2026-12-11, a read-only read of several machines: on two Linux accounts the plugin had moved to 0.1.11 while the installed copy stayed 0.1.10.4, and nothing told the person to run setup again. The installed copy changes only at setup; the skill says to run setup again after the plugin is updated, but nothing in the tool says so when the two differ, so every boot and every record runs the older copy and its faults.",
+   "promise": "The census says when the installed copy's version differs from the newest version of the plugin in Claude Code's plugin cache, with both versions and the one step, setup; every revive's log says it too. Where no plugin is cached nothing is said; where the cache cannot be read the census says that it could not tell, never that the two match. Tests: a cached plugin newer than the installed copy, the same version, none cached, a cache that cannot be read.",
+   "codon": "G3.62",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 283,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
