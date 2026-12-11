@@ -1659,10 +1659,28 @@ class Record(Base):
                 os.remove(sp)                 # still loading: no file yet, its conversation not yet chosen
             return pid
 
+        def still_there(pid, sent):
+            # one red in a whole suite (2026-12-11, load near 20) waited 40 s here with nothing to show why: an
+            # end that ran late, or an ended process its parent had not read yet (pid_there reads that as there).
+            # What /proc says of it and of its parent at that moment, and whether the signal was sent.
+            mask = {}
+            try:
+                with open(f"/proc/{pid}/status") as f:
+                    mask = dict(ln.split(":", 1) for ln in f.read().splitlines()
+                                if ln.split(":", 1)[0] in ("SigPnd", "ShdPnd", "SigBlk", "SigIgn", "SigCgt"))
+            except (OSError, UnicodeDecodeError):
+                pass
+            it = proc_facts(pid)[0]
+            parent = re.search(r"PPid (\d+)", it)
+            return (f"signal sent: {sent}; pid {pid}: {it or 'nothing to read'}; "
+                    + " ".join(f"{k} {v.strip()}" for k, v in mask.items())
+                    + (f"; its parent {parent.group(1)}: {proc_facts(int(parent.group(1)))[0] or 'nothing to read'}"
+                       if parent else ""))
+
         def beta_down():
             first = [x for x in self.launches() if x["sid"] == b][-1]["pid"]
-            self.kill(first)
-            self.until(lambda: not self.pid_there(first), "beta's Claude to end")
+            sent = self.kill(first)
+            self.until(lambda: not self.pid_there(first), "beta's Claude to end", say=lambda: still_there(first, sent))
 
         held = lambda: [x for x in self.launches() if x["sid"] == b]
         try:
