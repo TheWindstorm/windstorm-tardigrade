@@ -4252,6 +4252,66 @@ class Revive(Base):
         rc, out = self.tg("revive", TARDIGRADE_FAKE_UPTIME_S=100)
         self.assertIn("another revive is running", out)
 
+    def test_G5_46_a_copy_older_than_the_version_that_last_wrote_the_record_changes_nothing(self):
+        """T170 (seen 2026-12-02 on a Mac): an older copy (the plugin's 0.1.7) and a newer one (the installed 0.1.10.1)
+        wrote one record, one log and the same start files within minutes after a restart. A copy older than the
+        version that last wrote the record changes nothing: each command that would write stops before its first act
+        with one line and exit 1; a census and a dry run say the same line first and go on."""
+        version = re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1)
+        sid = self.one_up_one_down()
+        tpath = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        t = self.table()
+        self.assertEqual(t["tardigrade"], version)
+        t["tardigrade"] = "99.1"
+        jdump(t, tpath)
+        line = (f"This copy of Tardigrade ({SCRIPT}) is version {version}; its record was last written by version 99.1, "
+                "a newer one, so this copy changes nothing. Next step: update the Tardigrade plugin in Claude Code, "
+                "then run setup from it, so that one copy of one version runs here.")
+
+        def home_now(skip=()):
+            seen = {}
+            for top, dirs, files in os.walk(self.home):
+                for n in dirs + files:
+                    f = os.path.join(top, n)
+                    if n in skip:
+                        continue
+                    st = os.lstat(f)
+                    seen[f] = (st.st_size, st.st_mtime_ns, st.st_mode)
+            return seen
+        before = home_now()
+        n = len(self.launches())
+        boot = dict(TARDIGRADE_FAKE_UPTIME_S=100, TARDIGRADE_FAKE_BOOT_ID="b-t170")
+        for verb in (("revive",), ("revive", "--boot"), ("revive", "--only", "Alpha Lane"), ("record",),
+                     ("record", "--force"), ("setup",), ("trust", "on"), ("trust", "off"), ("let-go",),
+                     ("adopt", "Alpha Lane")):
+            rc, out = self.tg(*verb, **boot)
+            self.assertEqual((rc, out.strip()), (1, line), verb)
+            self.assertEqual(len(self.launches()), n, verb)
+            self.assertEqual(home_now(), before, verb)
+        # a census and a dry run only read: the line comes first, and the rest is as before (the stand-in systemctl
+        # logs the read calls a census makes, so its own log is not read here)
+        before = home_now(skip=("systemctl.log",))
+        for verb in (("census",), ("revive", "--dry-run"), ("revive", "--dry-run", "--all"), ("setup", "--dry-run")):
+            rc, out = self.tg(*verb, **boot)
+            self.assertTrue(out.startswith(line + "\n"), (verb, out[:400]))
+            self.assertNotIn("Traceback", out, verb)
+            self.assertEqual(len(self.launches()), n, verb)
+            now = home_now(skip=("systemctl.log",))
+            self.assertEqual(sorted(k for k in set(now) | set(before) if now.get(k) != before.get(k)), [], verb)
+        r = subprocess.run([sys.executable, "-I", SCRIPT, "census", "--json"], capture_output=True, text=True,
+                           env=self.env, timeout=240)
+        self.assertEqual(r.stderr.strip(), line)
+        self.assertIn(sid, [x["session_id"] for x in json.loads(r.stdout)["sessions"]["down"]])
+        self.assertEqual(home_now(skip=("systemctl.log",)), before)
+        # the same version, an older one, or a version that does not read as numbers: no line, and revive starts it
+        for v in ("not.a.version", "0.1.0", version):
+            t["tardigrade"] = v
+            jdump(t, tpath)
+            self.assertNotIn("changes nothing", self.tg("census")[1], v)
+        rc, out = self.tg("revive")
+        self.assertNotIn("changes nothing", out)
+        self.assertIn(sid, [x.get("sid") for x in self.wait_launches(n + 1)])
+
     def test_G2_70_a_term_to_the_shell_of_a_pane_tardigrade_started_ends_it_once_claude_code_returns(self):
         """T154, seen 2026-11-26 with lingering off: at the last logout the pane scopes, each with its shell still in
         it, outlived the service manager's stop time; the manager was killed and listed as failed. A stop sends TERM to
