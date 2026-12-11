@@ -630,10 +630,15 @@ Setup tells you this for your machine. It never changes it for you.
   `report` and `on_done` say so. The same holds for one session: if the session file Claude Code keeps for a
   running session (in its `sessions` folder) is there and cannot be read, that session's row on the record is kept
   as it was, marked with the time, and the rest of the record is written; census names the session and why, and a
-  revive does not start a second copy of it. Tardigrade finds the row by the id the session was resumed with, or by
-  the tmux session it runs in. A session outside tmux that was started without `--resume` cannot be matched that
-  way: census then lists the recorded sessions last seen outside tmux under CANNOT TELL, they are not counted as
-  down, and a revive does not start them beside it (`revive --only <its id>` if you know it is down).
+  revive does not start a second copy of it. A file that gives no session id that can be used (none, or one that is
+  not text) counts the same. Tardigrade finds the row by the id the session was started with (`--resume`,
+  `--session-id`), or by the tmux session it runs in. A session that cannot be matched that way (one moved out of
+  its tmux session, into another tmux server or out of tmux) may be any recorded session: census then lists every
+  recorded session not seen running under CANNOT TELL, they are not counted as down, and no revive, `--only`
+  included, starts them beside it until that process ends or its file gives its id. A Claude Code started with
+  `--continue`, or with `--resume` and no id, that has no session file yet counts the same: it chooses its
+  conversation itself, and which one cannot be read until its file is written. Census names the process that holds
+  them back (`census --json`: `cannot_tell_held_by`).
   When this machine started cannot be read (its boot id or how long it has been up; on a Mac from
   `/usr/sbin/sysctl`, named by its full path), census says it cannot tell and shows no uptime, and record, revive
   and let-go do nothing, say why with the one step, and end with exit 3. Setup then takes no record and says NOT
@@ -846,7 +851,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 353 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 354 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

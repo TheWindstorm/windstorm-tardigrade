@@ -1128,7 +1128,52 @@ def session_file(pid, config_dir=""):
         return {}, "unread", f"{e.__class__.__name__}: {e.strerror or 'no cause given'}"
     except ValueError:
         return {}, "unread", "it is not whole JSON"
-    return (d, "ok", "") if isinstance(d, dict) else ({}, "unread", "it is not what Claude Code writes")
+    if not isinstance(d, dict):
+        return {}, "unread", "it is not what Claude Code writes"
+    sid = d.get("sessionId")
+    if not isinstance(sid, str) or not sid:
+        # G1.37 (T226): the id is what says which conversation this process holds. One that cannot be used is the
+        # third answer, could not be read: never "it holds none" (seen: a second copy started beside its holder)
+        return {}, "unread", "it gives no session id" if sid in (None, "") else "it gives a session id that is not text"
+    return d, "ok", ""
+
+
+ID_FLAGS = ("--resume", "-r", "--session-id")
+
+
+def argv_sid(pid):
+    """G1.37 (T226): the conversation id a Claude was started on, from its own arguments (--resume, -r or --session-id,
+    the value apart or after =), or None"""
+    a = argv_of(pid)
+    for i, x in enumerate(a):
+        v = a[i + 1] if x in ID_FLAGS and i + 1 < len(a) else x.split("=", 1)[1] if x.split("=", 1)[0] in ID_FLAGS \
+            and "=" in x else None
+        if v and re.fullmatch(r"[0-9a-f-]{36}", v):
+            return v
+    return None
+
+
+CHOOSE_FLAGS = ("--continue", "-c", "--resume", "-r")
+
+
+def chooser_flag(pid):
+    """G1.37 (T226): the flag a Claude was started with that has Claude Code choose its conversation itself (--continue,
+    -c, or --resume/-r with no id), or "". Until its own file is written, which conversation it takes cannot be read."""
+    if argv_sid(pid):
+        return ""
+    return next((x.split("=", 1)[0] for x in argv_of(pid)[1:] if x.split("=", 1)[0] in CHOOSE_FLAGS), "")
+
+
+def chooser_fact(pid, flag, P, PN):
+    """G1.37: an unread_fact() for a Claude that chooses its conversation itself and has no file yet: no row is it"""
+    kind, _ = where(pid, P, PN)
+    return {"pid": pid, "why": f"started with {flag} and no session file yet: Claude Code picks the conversation itself",
+            "row": None, "in_tmux": kind == "tmux", "new": False, "chooser": True}
+
+
+def held_by_text(u):
+    """G1.37: one running Claude whose conversation could not be read, and why"""
+    return f"process {u['pid']}, " + (u["why"] if u.get("chooser") else f"its own session file could not be read: {u['why']}")
 
 
 def session_json(pid, config_dir=""):
@@ -1139,7 +1184,15 @@ def session_path(pid, config_dir=""):
     return os.path.join(config_dir or os.path.join(HOME, ".claude"), "sessions", f"{pid}.json")
 
 
-LEFT_OFF = []       # T140: this scan's running Claudes whose own file gives no id, folder or name as text
+LEFT_OFF = []       # T140: this scan's running Claudes whose own file gives no folder or name as text
+
+
+def untold_line(unread):
+    """G1.37: what a revive says of a row it does not start beside a running Claude the record cannot match"""
+    held = "; ".join(held_by_text(u) for u in unmatched(unread)) or "process ?"
+    return (f"A running Claude Code holds a conversation that could not be read ({held}), and the record cannot tell "
+            "which session it is: it may be this one, so this one is not started beside it. Once that process ends, or "
+            "its file gives its id, a revive starts this one.")
 
 
 def said_hourly(name, lines):
@@ -1171,7 +1224,8 @@ def left_off_line(u):
             "Code's file gives it.")
 
 
-UNREAD_NOW = []     # this scan's running Claudes whose own session file could not be read (G1.17)
+UNREAD_NOW = []     # this scan's running Claudes whose own session file could not be read (G1.17), or that choose
+                    # their conversation themselves and have no file yet (G1.37)
 
 
 def unread_fact(pid, why, P, PN, lanes):
@@ -1179,11 +1233,11 @@ def unread_fact(pid, why, P, PN, lanes):
     has for it: by the id it was resumed with, else by the tmux session it runs in. "row" is None when the record
     cannot say which session it is; "new" says it is known not to be on the record (resumed under an id the
     record does not carry as running)."""
-    m = re.search(r"--resume[ =]([0-9a-f-]{36})", " ".join(argv_of(pid)))
+    m = argv_sid(pid)
     kind, detail = where(pid, P, PN)
     row = None
     if m:
-        row = next((r for r in lanes if r.get("session_id") == m.group(1)), None)
+        row = next((r for r in lanes if r.get("session_id") == m), None)
     elif kind == "tmux":
         row = next((r for r in lanes if (r.get("tmux_socket"), r.get("tmux_session")) == tuple(detail[:2])), None)
     return {"pid": pid, "why": why, "row": row, "in_tmux": kind == "tmux", "new": bool(m and not row)}
@@ -1196,22 +1250,32 @@ def unread_claudes(P, PN=None):
         if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
             continue
         _, state, why = session_file(pid, env_facts(pid)["config_dir"])
+        flag = chooser_flag(pid) if state == "absent" else ""
+        if state == "unread" or flag:
+            PN = panes() if PN is None else PN
         if state == "unread":
             if lanes is None:
-                PN = panes() if PN is None else PN
                 t = read_json(TABLE, {})
                 lanes = [r for r in (t.get("lanes") or []) if isinstance(r, dict)] if isinstance(t, dict) else []
             out.append(unread_fact(pid, why, P, PN, lanes))
+        elif flag:
+            out.append(chooser_fact(pid, flag, P, PN))     # G1.37: it may be about to take any recorded conversation
     return out
 
 
 def cannot_tell_rows(unread, rows):
     """G1.17: of `rows` (recorded sessions not seen running), the ones that may be one of the running Claudes
-    whose session file could not be read and that the record cannot match: such a Claude runs outside tmux and was
-    not resumed by id, so only a row last seen outside tmux can be it."""
-    if not any(u["row"] is None and not u["in_tmux"] and not u["new"] for u in unread):
+    whose session file could not be read and that the record cannot match. G1.37 (T226): such a Claude may have been
+    moved out of its recorded place, into another tmux server or out of tmux altogether, so any row may be it (seen: a
+    second copy started beside a moved one whose file gave its id as a number)."""
+    if not unmatched(unread):
         return []
-    return [r for r in rows if r.get("host") != "tmux"]
+    return list(rows)
+
+
+def unmatched(unread):
+    """G1.37: of unread_fact()s, the running Claudes the record cannot match to a row and that are not known new"""
+    return [u for u in unread if u["row"] is None and not u["new"]]
 
 
 def alive(pid):
@@ -2506,13 +2570,17 @@ def live(with_launch=True):
             # No session file yet. A process started with --resume for a session on our record is one that
             # Claude Code is still loading (on a slow machine just after boot this takes minutes): it is
             # running, not down. Anything else without a session file is not a session of ours.
-            m = re.search(r"--resume[ =]([0-9a-f-]{36})", " ".join(argv_of(pid)))
-            if not m or m.group(1) not in known:
-                if state == "ok":   # T140: a file that is there and gives no id as text is said, never written down
-                    LEFT_OFF.append({"pid": pid, "file": session_path(pid, ef["config_dir"]),
-                                     "what": "no session id" if sid in (None, "") else "a session id that is not text"})
+            m = argv_sid(pid)
+            if not m:
+                # G1.37 (T226): one started with --continue or with --resume and no id chooses its conversation
+                # itself, and which it takes cannot be read until its file is written: it may be any recorded one
+                flag = chooser_flag(pid)
+                if flag:
+                    UNREAD_NOW.append(chooser_fact(pid, flag, P, PN))
                 continue
-            sid, starting = m.group(1), True
+            if m not in known:
+                continue        # a file there that gives no id that can be used is read as unread above
+            sid, starting = m, True
         if not unread and (starting or not sj.get("status")):
             k = known.get(sid, {})     # until it has loaded, its name and folder are the recorded ones
             sj = dict(sj, name=k.get("name") or sj.get("name") or "", cwd=sj.get("cwd") or k.get("cwd") or HOME,
@@ -2597,9 +2665,9 @@ def running_sids(P=None):
         sid = sj.get("sessionId")
         if sid:
             held.add(sid)
-        m = re.search(r"--resume[ =]([0-9a-f-]{36})", " ".join(argv_of(pid)))
+        m = argv_sid(pid)      # G1.37: --resume, -r or --session-id
         if m:
-            held.add(m.group(1))
+            held.add(m)
         unread = unread or state == "unread"
     if unread:      # G1.17: a Claude whose session file could not be read holds the id of the row at its place
         held |= {u["row"]["session_id"] for u in unread_claudes(P) if u["row"]}
@@ -2612,8 +2680,7 @@ def holder_text(sid, P):
     for pid, (_, uid, comm) in P.items():
         if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
             continue
-        if session_json(pid, env_facts(pid)["config_dir"]).get("sessionId") == sid or re.search(
-                r"--resume[ =]" + re.escape(sid), " ".join(argv_of(pid))):
+        if session_json(pid, env_facts(pid)["config_dir"]).get("sessionId") == sid or argv_sid(pid) == sid:
             kind, detail = where(pid, P, PN)
             return f"tmux {os.path.basename(detail[0])}:{detail[1]}" if kind == "tmux" else f"process {pid}"
     return "another process"
@@ -3171,19 +3238,20 @@ def _record():
     # a memory kill of many sessions leaves shells behind too, and that is a crash.
     EXIT_SIDS[:], HISTORY_SAY[:] = [r["session_id"] for r in gone], [True]
     exits = {r["session_id"]: exited_at(r) for r in gone}
-    # G1.17: a running Claude whose session file could not be read, and that the record cannot match to a row, may
-    # be any recorded session last seen outside tmux. Those rows stay, marked, unless their owner ended them.
+    # G1.17, G1.37 (T226): a running Claude whose session file could not be read or gives no id that can be used, and
+    # that the record cannot match to a row, may be any recorded session. Those rows stay, marked, unless their owner
+    # ended them.
     maybe = [r for r in cannot_tell_rows(UNREAD_NOW, gone) if not exits[r["session_id"]] and not print_run(r)]
     if maybe:
-        n = len([u for u in UNREAD_NOW if u["row"] is None and not u["in_tmux"] and not u["new"]])
+        n = len(unmatched(UNREAD_NOW))
         if not all(r.get("unread_at") for r in maybe):
-            log(f"record: {n} running Claude process(es) outside tmux have a session file that could not be read, and "
-                f"the record cannot tell which session each is; kept as they were, not taken as gone: "
-                + ", ".join(display(r) for r in maybe))
+            log(f"record: {n} running Claude process(es) hold a conversation that could not be read "
+                f"({'; '.join(held_by_text(u) for u in unmatched(UNREAD_NOW))}), and the record cannot tell which "
+                "session each is; kept as they were, not taken as gone: " + ", ".join(display(r) for r in maybe))
         rows += [dict(r, unread_at=r.get("unread_at") or int(time.time())) for r in maybe]
         gone = [r for r in gone if r not in maybe]
     for u in UNREAD_NOW:
-        if u["row"] is None and (u["in_tmux"] or u["new"]):
+        if u["row"] is None and (u["in_tmux"] or u["new"]) and not u.get("chooser"):
             log(f"record: a running Claude (process {u['pid']}) has a session file that could not be read "
                 f"({u['why']}) and no row on the record; nothing is written down for it until the file can be read")
     # G1.20 (T103): a row that a revive was starting and that was not seen loaded is not a session its owner ended.
@@ -5348,8 +5416,8 @@ def _revive(boot):
         P = procs()
     held = running_sids(P)
     unlooked = [] if boot or want else down_not_looked_at(held)       # G1.26 (T152), line 6
-    # G1.17 (T54): a running Claude outside tmux whose session file could not be read, and that the record cannot
-    # match to a row, may be any recorded session last seen outside tmux: none of those is started beside it.
+    # G1.17 (T54), G1.37 (T226): a running Claude whose session file could not be read or gives no id that can be used,
+    # and that the record cannot match to a row, may be any recorded session: none of those is started beside it.
     maybe = {r["session_id"] for r in cannot_tell_rows(unread_claudes(P), [r for r in rows if r["session_id"] not in held])}
     EXIT_SIDS[:], HISTORY_SAY[:] = [r["session_id"] for r in rows if r["session_id"] not in held
                                     and not in_skip_folder(r.get("cwd", ""))], [True]
@@ -5378,10 +5446,10 @@ def _revive(boot):
             log(f"skip  {nm}: already running on this machine")
             report["skipped"].append(nm)
             continue
-        if r["session_id"] in maybe and not as_if_down and want != r["session_id"]:
-            log(f"skip  {nm}: cannot tell whether it is running. A Claude is running outside tmux whose own session "
-                "file could not be read, and this session was last seen outside tmux: it may be that one, so it is "
-                f"not started beside it. If you know it is down: revive --only {r['session_id']}")
+        if r["session_id"] in maybe and not as_if_down:
+            # G1.37 (T226): --only too. Two copies of one conversation both act; a session started here by mistake
+            # cannot be taken back
+            log(f"skip  {nm}: cannot tell whether it is running. " + untold_line(unread_claudes(P)))
             report["skipped"].append(nm)
             report.setdefault("cannot_tell_rows", []).append(nm)
             continue
@@ -5641,6 +5709,19 @@ def _revive(boot):
                     report.setdefault("elsewhere", []).append(f"{nm}: {there}")
                     del pending[sid]
                     prog["sessions"][sid].update(state="elsewhere", where=there)
+                    write_progress(prog)
+                    if is_waiting(r["tmux_socket"], r["tmux_session"]):
+                        ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10)))
+                    continue
+                gone_dark = unmatched(unread_claudes(P))
+                if gone_dark:
+                    # G1.37 (T226): read as freshly as the ids above. A Claude the record cannot match, there now,
+                    # may hold this one: it is not started in this run
+                    log(f"  {nm}: cannot tell whether it is running. " + untold_line(gone_dark))
+                    report["skipped"].append(nm)
+                    report.setdefault("cannot_tell_rows", []).append(nm)
+                    del pending[sid]
+                    prog["sessions"][sid].update(state="cannot_tell")
                     write_progress(prog)
                     if is_waiting(r["tmux_socket"], r["tmux_session"]):
                         ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10)))
@@ -6186,7 +6267,7 @@ def census_data():
         "unread": [{"name": display(r), "session_id": r["session_id"], "why": r["unread"],
                     "since": int(next((x.get("unread_at") or 0 for x in table["lanes"]
                                        if x["session_id"] == r["session_id"]), 0))} for r in mine if r.get("unread")],
-        "unread_no_row": len([u for u in UNREAD_NOW if u["row"] is None]),
+        "unread_no_row": len([u for u in UNREAD_NOW if u["row"] is None and not u.get("chooser")]),
         # G2.51 (T57): a session that runs on another login than its row keeps, and one whose owner moved it
         "login_differs": [{"name": display(r), "session_id": r["session_id"], "recorded": login_text(r),
                            "fault": start_fault(r),
@@ -6197,6 +6278,9 @@ def census_data():
                            "now": r["login_changed"].get("now", ""), "at": int(r["login_changed"].get("at") or 0)}
                           for r in table["lanes"] if (r.get("login_changed") or {}).get("boot") == boot_id()],
         "cannot_tell_running": cannot_tell,
+        # G1.37 (T226): the running Claudes that hold those rows back, each with why its conversation could not be read
+        "cannot_tell_held_by": [{"pid": u["pid"], "program": PROCS_NOW[0].get(u["pid"], ("", 0, "claude"))[2],
+                                 "why": held_by_text(u)} for u in unmatched(UNREAD_NOW)] if cannot_tell else [],
         "down_during_restore": down_during_restore(live_ids),
         "by_hand": [{"name": r["name"], "session_id": r["session_id"], "in_place_of": r["by_hand"]}
                     for r in mine if r.get("by_hand")],
@@ -6481,11 +6565,17 @@ def census_lines():
         for r in sorted(told, key=lambda x: display(x).lower()):
             print(f"  {display(r):<34} last seen {ago(now - (r.get('last_seen') or 0))} ago   {r.get('cwd', '')}")
     if d["cannot_tell_running"]:
-        print(f"\nCANNOT TELL ({len(d['cannot_tell_running'])}): on the record, last seen outside tmux. A Claude is "
-              "running outside tmux whose own session file could not be read, and each of these may be that one. "
-              "They are not counted as down, and revive does not start them beside it.")
+        by = d.get("cannot_tell_held_by") or []
+        print(f"\nCANNOT TELL ({len(d['cannot_tell_running'])}): on the record, not seen running. A Claude Code is "
+              "running whose conversation could not be read (" + ("; ".join(x["why"] for x in by) or "?") + "), and "
+              "the record cannot tell which session it is: each of these may be that one. They are not counted as "
+              "down, and no revive starts them beside it.")
         for r in sorted(d["cannot_tell_running"], key=lambda x: display(x).lower()):
             print(f"  {display(r):<34} last seen {ago(now - (r.get('last_seen') or 0))} ago   {r.get('cwd', '')}")
+        # G1.37: their own step. A dry run would show nothing to start while that process runs
+        who = ", ".join(f"{x['program']}, process {x['pid']}" for x in by) or "that process"
+        print(f"  Held while {who} {'runs' if len(by) < 2 else 'run'}, whose conversation could not be read; once "
+              f"{'it ends' if len(by) < 2 else 'they end'}, or its file gives its id, `tardigrade revive` starts these.")
     if d["replaced"]:
         # T138: while the record waits for this boot's revive the next record takes nothing, the new id neither
         takes = ("the record waits for this boot's revive and takes the new id after it: run tardigrade revive"

@@ -42,6 +42,25 @@ Not yet released, for 0.1.12:
   in the new key `other_users_why` (empty where the count is read), and the text census says in one line that other
   accounts' processes are hidden on this computer and are not counted. Mount options that cannot be read count the
   same way; the last /proc mount decides; root, and an account in the mount's group, are counted as before.
+- **A conversation a running Claude Code holds is never started a second time when that session's own file gives no
+  session id that can be used (T226, #236).** Seen with the id planted as a number (Claude Code writes text) and the
+  session moved out of its recorded tmux session: the record moved its row to the down list while it ran, and
+  `revive --only` started a second copy of the same conversation beside it. An id given as a list ended a revive in a
+  traceback. Now a file whose id is missing, empty or not text is read like a file that could not be read: the row
+  the record holds for that session stands in, found by the id the process was started with (`--resume`, `-r` or,
+  new, `--session-id`) or by its tmux session. Where it cannot be matched to a row, it may be any recorded session,
+  wherever that was last seen: the record keeps every recorded session not seen running, the census lists them under
+  CANNOT TELL and never under DOWN, and no revive starts them beside it, `--only` and the boot run included, until
+  that process ends or its file gives its id. Each revive reads this again just before each start. A Claude Code
+  started with `--continue` (or `-c`), or with `--resume` and no id, that has no session file yet counts the same:
+  Claude Code chooses its conversation itself, and which one cannot be read until its file is written; before, it
+  was read as holding none, and a revive started a second copy beside it. The census names the process that holds
+  these rows back and gives their own step: once it ends, or its file gives its id, `tardigrade revive` starts
+  them (`census --json`: `cannot_tell_held_by`).
+- **Changed wording (T226).** The CANNOT TELL section and a revive's skip line no longer say "last seen outside
+  tmux", and the skip line no longer offers `revive --only <id>` as a way past it. Both, and the record's line about
+  rows it keeps, now say the running Claude Code "holds a conversation that could not be read", with the process and
+  why.
 
 ## 0.1.11 (2026-12-08)
 
