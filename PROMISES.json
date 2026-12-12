@@ -3522,6 +3522,20 @@
    "issue": 270,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T249",
+   "seen": "2026-12-11, two walks on the lab's Windows laptops over ssh: a PowerShell line of the shape powershell -c iex ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(...))) was refused at launch with only \"exec request failed on channel 0\", 3 of 3, while the same command sent plain ran 5 of 5. The lab's Windows laptops' keeper read Defender's own log: stock Microsoft Defender blocked each launch on a machine-learning verdict (Trojan:Win32/Commando.B!ml) about that command line. It judges content, so some lines of that shape pass and the next one may not. Released Tardigrade builds no PowerShell line today; its Windows version will build the lines its scheduled tasks and its starts run, and a person's Tardigrade blocked there would stop with no words of its own.",
+   "promise": "In the Windows version no command line Tardigrade builds runs decoded text (no iex of decoded text, no base64-wrapped PowerShell); each runs a plain command, or a file with -File. Tests: every command line the Windows version builds (setup's scheduled tasks, revive's starts, census's reads) is read by a test that fails on iex, Invoke-Expression, -EncodedCommand, FromBase64String or any base64 argument to PowerShell; the test fails on a line made of that shape. Proof: a walk in a stock-Defender seat of the lab's Windows laptops runs setup, census and a revive, counted as blocked or not from Defender's own log; CI's windows-2025 stands in only where its Defender is read as on.",
+   "codon": "G5.73",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 286,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
