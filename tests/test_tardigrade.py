@@ -10887,7 +10887,7 @@ end(0)
 
     def test_G5_67_the_readmes_git_need_gives_a_line_for_each_system_it_names_and_for_windows(self):
         """T230: the README gave git's line for a stock Ubuntu desktop only, while it names tmux's for Fedora and macOS
-        too; and seen 2026-12-12 on a stock Windows 11 seat with no Git: Claude Code's own catalog add ended "Failed to
+        too; and seen 2026-12-12 on a lab Windows 11 seat with no Git: Claude Code's own catalog add ended "Failed to
         clone marketplace repository: Command 'git' not found or is in an unsafe location". One git line for each
         system the tmux line names, a line for Windows before the catalog add, and a line not seen is said so."""
         readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())

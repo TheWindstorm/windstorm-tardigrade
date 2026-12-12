@@ -27,8 +27,8 @@ Not yet released, for 0.1.12:
   gave the line for a stock Ubuntu desktop only. Now it gives Fedora's too, says a Mac's line is not seen yet, and
   says that on Windows Claude Code's `claude plugin marketplace add` fails without Git, in its own words ("Failed to
   clone marketplace repository: Command 'git' not found or is in an unsafe location"), with the one next step: install
-  Git for Windows from git-scm.com yourself, then run the catalog add in a new terminal. Seen on a stock Windows 11
-  seat with no Git.
+  Git for Windows from git-scm.com yourself, then run the catalog add in a new terminal. Seen on a lab Windows 11
+  seat with no Git, and again on a lab Windows seat whose state was read clean before the walk.
 
 - **On Windows the README and the skill lead with `py -3 -I`, with the install manager's setting first (T250).**
   python.org's installer with its defaults (Install Now) puts only `py` on the PATH, so the README's own line,
