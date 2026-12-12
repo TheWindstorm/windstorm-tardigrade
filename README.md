@@ -37,7 +37,11 @@ You need Linux or macOS, Python 3.9 or newer, and [tmux](https://github.com/tmux
 (Debian, Ubuntu), `sudo dnf install tmux` (Fedora) or `brew install tmux` (macOS, with Homebrew), typed in a terminal
 of your own, since the sudo lines ask for your password.
 You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: sudo apt install git,
-typed in a terminal of your own. The one-file road below clones with it too.
+typed in a terminal of your own. On Fedora: sudo dnf install git, the same way. On a Mac: the line for a Mac without
+git is not seen yet. On Windows, Claude Code's `claude plugin marketplace add` below fails without it, with "Failed
+to clone marketplace repository: Command 'git' not found or is in an unsafe location": first install Git for Windows
+from https://git-scm.com yourself, then run the catalog add in a new terminal. The one-file road below clones with it
+too.
 Python 3.9 is the lowest the tool runs on (the `python3` that comes with Apple's developer tools on macOS 13 is 3.9.6).
 On an older one every command stops at once, says which version it found, and makes nothing.
 
@@ -679,6 +683,9 @@ Setup tells you this for your machine. It never changes it for you.
   the record, and uninstall keeps that folder. The fingerprint is used to check that a session came back on the
   same login. The check comes before anything is typed: a session whose login changed is listed as "needs you", with no message typed and nothing run on the
   wrong account. A variable whose name looks like a secret's is never recorded or copied, whatever the settings say.
+- From each of your Claude processes' environment it also reads HOME and `CLAUDE_CONFIG_DIR`, to tell whether that
+  Claude keeps its files under your home. A Claude under another HOME is not one of your sessions. Its HOME is
+  compared, never kept, printed or logged.
 - On a shared machine it counts other users' Claude processes by program name; its own code reads nothing else of
   theirs. (On Linux the system's `ps`, which it runs for the process list, opens more of every process: see
   `skip_cwd_prefix`.) Where /proc is mounted with `hidepid` and this account is not in its group, other accounts'
@@ -857,7 +864,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 355 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 359 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -875,11 +882,15 @@ Not yet proven:
 - **A session pinned to an account by a wrapper** and **a start command of your own**: proven with stand-ins, and
   by a read-only dry run on a machine that uses them, not through a reboot.
 - **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself every command
-  stops at once, says so and makes nothing, when it is started with `python` (or `py -3` where the Python launcher
-  is), not `python3`: `python -I windstorm-tardigrade\scripts\tardigrade.py setup`. If that prints "Python was not
-  found" and exits 9009, it reached Windows' own stand-in for Python, not Python: install Python 3.9 or newer from
-  python.org and open a new terminal. If Python is installed and it still says that, switch off the python entries
-  under Settings, Apps, Advanced app settings, App execution aliases.
+  stops at once, says so and makes nothing, when it is started with the Python launcher `py -3`, not `python3`. In
+  PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\scripts\tardigrade.py setup`.
+  The setting comes first so that python.org's install manager installs no Python by itself. python.org's installer
+  with its defaults (Install Now) puts only `py` on your PATH, not `python`. Only for a Python you put on PATH yourself
+  (the installer's "Add python.exe to PATH" box) does the same line with `python -I` in place of `py -3 -I` work too.
+  If a line prints "Python was not found" and exits 9009, it reached Windows' own stand-in for Python, not Python: run
+  the `py -3 -I` line above. If `py` is not found either, install Python 3.9 or newer from python.org and open a new
+  terminal. If a Python is on your PATH and `python` still says that, switch off the python entries under Settings,
+  Apps, Advanced app settings, App execution aliases.
 
 Things the real machines taught us, which the tests now hold: Claude Code asks "do you trust this folder?" on every
 start of a session in the home folder, even with permission checks off; a session on an account at its limit comes

@@ -1589,6 +1589,205 @@ class Record(Base):
                     if os.path.exists(lp):
                         os.remove(lp)
 
+    def test_G1_39_a_claude_under_another_home_never_holds_this_homes_rows(self):
+        """G1.39 (T244), ruled 2026-12-11 for 0.1.12. Seen 2026-12-11 in a whole-suite run on a maintainer's machine:
+        the suite reads the machine's real process list, and a real Claude Code of the same account, started with -c
+        outside the test world, has no session file under the test world's HOME. Since G1.37 such a Claude is one that
+        chooses its conversation itself, so the test world's revive started nothing ("cannot tell") and its record
+        held every row: four tests red that pass alone. The same shape outside the tests: a Claude of this account
+        run with another HOME keeps its files, and the conversations it can take, under that HOME. A Claude holds
+        this HOME's rows only if it uses this HOME's files, read from its own environment (HOME, and
+        CLAUDE_CONFIG_DIR as before); nothing else of that environment is kept. Three worlds: another HOME (the rows
+        go on), this HOME with no file yet (the hold stands), and another HOME whose environment cannot be read
+        (the third answer, cannot tell). On a Mac the environment comes from ps, split on blanks: a HOME of this
+        account that holds a blank cannot be read whole there, so it never makes a Claude "under another HOME"; ps
+        puts the arguments first, so they are read alone and taken off (a HOME= in a prompt is not the
+        environment's), and two HOMEs read, or two reads that do not agree, make no "another HOME" either."""
+        tg = self.load_tool()           # the Mac road, read in process with ps's line given (no Mac ran this)
+        tg.MAC = True
+        for our, args, env, want in (
+                ("/Users/you", "claude --continue", "HOME=/Users/me USER=you", True),
+                ("/Users/you", "claude --continue", "HOME=/Users/you USER=you", False),
+                ("/Users/you", "claude --continue", "USER=you", False),
+                ("/Users/you", "claude --continue", "CLAUDE_CONFIG_DIR=/x HOME=/Users/me", False),
+                ("/Users/you two", "claude --continue", "HOME=/Users/you two USER=you", False),
+                ("/Users/you two", "claude --continue", "HOME=/Users/me USER=me", False),
+                # a HOME= in an argument (a prompt of claude -p) is not the environment's
+                ("/Users/you", "claude -p run with HOME=/Users/me", "USER=you", False),
+                ("/Users/you", "claude -p run with HOME=/Users/you", "HOME=/Users/me USER=you", True),
+                # a value holding " HOME=..." after the real one: two HOMEs read, so none is taken
+                ("/Users/you", "claude --continue", "HOME=/Users/you NOTE=see HOME=/Users/me", False),
+                # the two reads do not agree (the process changed between them): no HOME is read
+                ("/Users/you", "claude --continue", "HOME=/Users/me", None)):
+            tg.HOME = our
+            whole = f"{args} {env}\n"
+            tg.run = lambda cmd, *x, a=args, w=whole, **k: (0, w if cmd[1] == "eww" else a + "\n")
+            if want is None:
+                tg.run = lambda cmd, *x, w=whole, **k: (0, w if cmd[1] == "eww" else "claude --resume\n")
+            self.assertEqual(tg.env_facts(4242)["other_home"], bool(want), (our, args, env))
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        oh = os.path.join(self.tmp, "otherhome")
+        os.makedirs(oh, mode=0o700)
+        other = os.path.join(os.path.dirname(self.sock), "oh")
+        own = []
+
+        def plant(home, world):
+            before = len(self.launches()) if home == self.home else 0
+            log = os.path.join(home, "launches.jsonl")
+            if home != self.home and os.path.exists(log):
+                os.remove(log)
+            self.assertEqual(self.tmux(other, "new-session", "-d", "-s", world, "-c", self.work,
+                                       f"HOME={shlex.quote(home)} FAKE_NAME='Theirs' claude --continue")[0], 0)
+            end = time.time() + WAIT
+            rows = []
+            while time.time() < end:
+                try:
+                    rows = [json.loads(x) for x in fread(log).splitlines() if x.strip()]
+                except OSError:
+                    rows = []
+                if len(rows) > before:
+                    break
+                time.sleep(0.3)
+            self.assertGreater(len(rows), before, f"{world}: the planted Claude did not start")
+            pid = rows[-1]["pid"]
+            own.append(pid)
+            sp = os.path.join(home, ".claude", "sessions", f"{pid}.json")
+            self.until(lambda: os.path.exists(sp), f"{world}: the planted Claude's own file")
+            if home == self.home:
+                os.remove(sp)                 # still loading: no file yet, its conversation not yet chosen
+            return pid
+
+        def still_there(pid, sent):
+            # one red in a whole suite (2026-12-11, load near 20) waited 40 s here with nothing to show why: an
+            # end that ran late, or an ended process its parent had not read yet (pid_there reads that as there).
+            # What /proc says of it and of its parent at that moment, and whether the signal was sent.
+            mask = {}
+            try:
+                with open(f"/proc/{pid}/status") as f:
+                    mask = dict(ln.split(":", 1) for ln in f.read().splitlines()
+                                if ln.split(":", 1)[0] in ("SigPnd", "ShdPnd", "SigBlk", "SigIgn", "SigCgt"))
+            except (OSError, UnicodeDecodeError):
+                pass
+            it = proc_facts(pid)[0]
+            parent = re.search(r"PPid (\d+)", it)
+            return (f"signal sent: {sent}; pid {pid}: {it or 'nothing to read'}; "
+                    + " ".join(f"{k} {v.strip()}" for k, v in mask.items())
+                    + (f"; its parent {parent.group(1)}: {proc_facts(int(parent.group(1)))[0] or 'nothing to read'}"
+                       if parent else ""))
+
+        def beta_down():
+            first = [x for x in self.launches() if x["sid"] == b][-1]["pid"]
+            sent = self.kill(first)
+            self.until(lambda: not self.pid_there(first), "beta's Claude to end", say=lambda: still_there(first, sent))
+
+        held = lambda: [x for x in self.launches() if x["sid"] == b]
+        try:
+            # 1. another HOME: its files and its conversations are under that HOME, never this one's
+            theirs = plant(oh, "another")
+            beta_down()
+            n = len(held())
+            rc, out = self.tg("revive")
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("cannot tell", out)
+            self.assertIn("revive: 1 started, 1 already running, 0 failed, 0 need you", out)
+            self.until(lambda: len(held()) == n + 1, "beta to start again")
+            dj = json.loads(subprocess.run([sys.executable, "-I", SCRIPT, "census", "--json"], capture_output=True,
+                                           text=True, env=self.env, timeout=240, encoding="utf-8").stdout)
+            self.assertEqual(dj["cannot_tell_running"], [], "a Claude under another HOME is in doubt")
+            self.assertNotIn(theirs, [u.get("pid") for u in dj.get("unread") or []])
+            self.assertNotIn("CANNOT TELL", self.tg("census")[1])
+            alpha = [x for x in self.launches() if x["sid"] == a][-1]["pid"]
+            self.kill(alpha)                                     # the rows go on: one that ended leaves the record
+            self.until(lambda: not self.pid_there(alpha), "alpha's Claude to end")
+            rc, out = self.tg("record")
+            self.assertEqual([r["session_id"] for r in self.table()["lanes"]], [b], out)
+            # 3. the same Claude under another HOME, its environment unread: cannot tell, never "not ours"
+            beta_down()
+            n = len(held())
+            rc, out = self.tg("revive", TARDIGRADE_FAKE_ENV_UNREAD=1)
+            self.assertNotIn("Traceback", out)
+            time.sleep(2)
+            self.assertEqual(len(held()), n, f"started beside a Claude whose environment could not be read:\n{out}")
+            self.assertIn("skip  Beta Lane: cannot tell whether it is running.", out)
+            self.assertNotIn(oh, out, "the other HOME is never printed")
+            # 2. this HOME, started with --continue and no file yet: the hold of G1.37 stands
+            self.kill(theirs)
+            self.until(lambda: not self.pid_there(theirs), "the Claude under another HOME to end")
+            mine = plant(self.home, "this")
+            n = len(held())
+            rc, out = self.tg("revive")
+            time.sleep(2)
+            self.assertEqual(len(held()), n, out)
+            self.assertIn(f"skip  Beta Lane: cannot tell whether it is running. A running Claude Code holds a "
+                          f"conversation that could not be read (process {mine}, started with --continue and no "
+                          "session file yet: Claude Code picks the conversation itself)", out)
+            for f in ("lanes.json", "config.json"):
+                p = os.path.join(self.home, ".config", "windstorm-tardigrade", f)
+                if os.path.exists(p):
+                    self.assertNotIn(oh, fread(p), f"{f} keeps nothing of another HOME")
+        finally:
+            for p in own:
+                if self.pid_there(p):
+                    self.kill(p)
+            self.reboot()
+
+    def test_G2_91_on_a_mac_no_environment_value_is_read_from_a_commands_arguments(self):
+        """G2.91 (T245), ruled 2026-12-11 for 0.1.12, read in the code while building G1.39 (no machine has shown it):
+        on a Mac the environment is read through ps, which prints the command's arguments first and then the
+        environment, split on blanks. A word of an argument that looks like NAME=value was read as the environment's:
+        an interactive start with a prompt holding CLAUDE_CODE_CHILD_SESSION= read as a child (a child gets no row, so
+        a new session was not brought back after a restart), a token's name gave a wrong login print, and
+        CLAUDE_CONFIG_DIR= pointed the session-file read elsewhere. Now every value is read from the environment
+        part alone (the arguments are read alone too and taken off the front), and where the two reads do not agree
+        the environment is not read: the third answer. Read in process with ps's lines given (no Mac ran this). And
+        a session on the record, running with the child marker, is never started a second time by a revive: the
+        ids running Claudes hold are read from every Claude of this account, a child too (this held before the
+        change; it is kept here so that it stays so)."""
+        tg = self.load_tool()
+        tg.MAC = True
+        tg.HOME = "/Users/you"
+        h = "HOME=/Users/you USER=you"
+        for args, env, alone, key, want in (
+                ("claude do it with CLAUDE_CODE_CHILD_SESSION=1", h, None, "child", False),
+                ("claude", "CLAUDE_CODE_CHILD_SESSION=1 " + h, None, "child", True),
+                ("claude try ANTHROPIC_API_KEY=sk-made-up", h, None, "token_keys", []),
+                ("claude", "ANTHROPIC_API_KEY=sk-made-up " + h, None, "token_keys", ["ANTHROPIC_API_KEY"]),
+                ("claude look in CLAUDE_CONFIG_DIR=/x", h, None, "config_dir", ""),
+                ("claude", "CLAUDE_CONFIG_DIR=/x " + h, None, "config_dir", "/x"),
+                # the two reads do not agree (the process changed between them): not read, nothing taken from it
+                ("claude --continue", "ANTHROPIC_API_KEY=sk-made-up " + h, "claude --resume", "read", False),
+                ("claude --continue", "ANTHROPIC_API_KEY=sk-made-up " + h, "claude --resume", "token_keys", []),
+                ("claude", h, None, "read", True)):
+            whole, first = f"{args} {env}\n", (alone or args) + "\n"
+            tg.run = lambda cmd, *x, w=whole, f=first, **k: (0, w if cmd[1] == "eww" else f)
+            self.assertEqual(tg.env_facts(4242)[key], want, (key, args, env))
+        self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        other = os.path.join(os.path.dirname(self.sock), "kid")
+        held = lambda: [x for x in self.launches() if x["sid"] == b]
+        kid = None
+        try:
+            first = held()[-1]["pid"]
+            self.kill(first)
+            self.until(lambda: not self.pid_there(first), "beta's Claude to end")
+            n = len(held())
+            self.assertEqual(self.tmux(other, "new-session", "-d", "-s", "kid", "-c", self.work,
+                                       f"CLAUDE_CODE_CHILD_SESSION=1 claude --resume {b}")[0], 0)
+            self.until(lambda: len(held()) == n + 1, "the child-marked Claude holding beta's conversation to start")
+            kid = held()[-1]["pid"]
+            n = len(held())
+            rc, out = self.tg("revive")
+            time.sleep(2)
+            self.assertEqual(len(held()), n, f"a second copy of a session that runs with the child marker:\n{out}")
+            self.assertIn("skip  Beta Lane: already running on this machine", out)
+        finally:
+            if kid and self.pid_there(kid):
+                self.kill(kid)
+            self.reboot()
+
     def test_G1_18_a_failed_pane_or_process_read_leaves_the_record_as_it_was(self):
         """T55, seen 2026-11-23 in a probe on 0.1.8.2 and on the 0.1.9 candidate: with tmux list-panes failing, record
         rewrote both sessions from their tmux places to "no terminal" under new names, so the next restore would put
@@ -10681,10 +10880,82 @@ end(0)
         """T177: seen 2026-12-03 on a fresh desktop with no git: the plugin's install failed with "Executable not found
         in $PATH: git"; the README named Python and tmux only. The family's own wording, word for word."""
         readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
-        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add")]
+        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add TheWindstorm")]
         self.assertIn("You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: "
                       "sudo apt install git, typed in a terminal of your own.", need)
         self.assertIn("The one-file road below clones with it too.", need)
+
+    def test_G5_67_the_readmes_git_need_gives_a_line_for_each_system_it_names_and_for_windows(self):
+        """T230: the README gave git's line for a stock Ubuntu desktop only, while it names tmux's for Fedora and macOS
+        too; and seen 2026-12-12 on a stock Windows 11 seat with no Git: Claude Code's own catalog add ended "Failed to
+        clone marketplace repository: Command 'git' not found or is in an unsafe location". One git line for each
+        system the tmux line names, a line for Windows before the catalog add, and a line not seen is said so."""
+        readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add TheWindstorm")]
+        for tmux, git in (("`sudo apt install tmux`", "A stock Ubuntu desktop has none: sudo apt install git, typed in a "
+                                                      "terminal of your own."),
+                          ("`sudo dnf install tmux`", "On Fedora: sudo dnf install git, the same way."),
+                          ("`brew install tmux`", "On a Mac: the line for a Mac without git is not seen yet.")):
+            self.assertIn(tmux, need)
+            self.assertIn(git, need)
+        win = ("On Windows, Claude Code's `claude plugin marketplace add` below fails without it, with \"Failed to clone "
+               "marketplace repository: Command 'git' not found or is in an unsafe location\": first install Git for "
+               "Windows from https://git-scm.com yourself, then run the catalog add in a new terminal.")
+        self.assertIn(win, need)
+        self.assertLess(readme.index(win), readme.index("claude plugin marketplace add TheWindstorm"))
+
+    def test_G5_74_on_windows_the_readme_and_the_skill_lead_with_py_3_and_set_the_install_manager_off_first(self):
+        """T250, seen 2026-12-12 at a Windows 11 Pro desktop logon: python.org 3.14.11's Install Now with its defaults left
+        python.exe off PATH and put py on the user PATH; the README's own line, python -I, ended in the Store's stand-in
+        (exit 9009), and its 9009 step (install from python.org, a new terminal, the aliases) cannot help after that
+        install; py -3 -I reached the Windows words. The row: every py or python line sets
+        PYTHON_MANAGER_AUTOMATIC_INSTALL=0 first, in the form of the shell that runs it, and a prefix only on a line
+        marked Git Bash's. So both places lead with py -3 -I, name python -I only for a Python on PATH, and the 9009
+        step names py -3 -I first and the aliases only for a Python on PATH."""
+        line = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
+        self.assertEqual(len(line), 1, "one Windows line in the README")
+        win = " ".join(line[0].split("\n\n")[0].split())
+        ps = "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\\scripts\\tardigrade.py setup`"
+        self.assertIn(ps, win)
+        in_order = ("the Python launcher `py -3`, not `python3`", ps,
+                    "puts only `py` on your PATH, not `python`",
+                    "Only for a Python you put on PATH yourself (the installer's \"Add python.exe to PATH\" box) does the "
+                    "same line with `python -I` in place of `py -3 -I` work too.",
+                    "exits 9009", "run the `py -3 -I` line above.",
+                    "If `py` is not found either, install Python 3.9 or newer from python.org and open a new terminal.",
+                    "If a Python is on your PATH and `python` still says that, switch off the python entries",
+                    "App execution aliases")
+        at = [win.find(s) for s in in_order]
+        self.assertNotIn(-1, at, [s for s, i in zip(in_order, at) if i < 0])
+        self.assertEqual(at, sorted(at))
+        spans = [s for s in win.split("`")[1::2] if "tardigrade.py" in s]
+        self.assertEqual(spans, [ps.strip("`")])                     # the one whole line given, setting first
+        self.assertNotIn("PYTHON_MANAGER_AUTOMATIC_INSTALL=0", win)  # a person's PowerShell line takes no prefix
+        skill = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
+        in_order = ("On Windows run it with the Python launcher, `py -3 -I`, never `python3`",
+                    "puts only `py` on PATH, so use `python -I` there only for a Python on PATH.",
+                    "Set PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first",
+                    "in Git Bash (Claude Code's Bash tool on Windows) `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I ...`",
+                    "in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...`")
+        at = [skill.find(s) for s in in_order]
+        self.assertNotIn(-1, at, [s for s, i in zip(in_order, at) if i < 0])
+        self.assertEqual(at, sorted(at))
+        self.assertNotIn("`python -I` (or `py -3 -I`)", skill)
+        tg = self.load_tool()                                        # the too-old words, the floor check's own step
+        for old in ((3, 8, 18), (2, 7, 18)):
+            said = tg.too_old(old, windows=True)
+            step = said[said.index("Next step:"):]
+            in_order = ("start it with a Python that is 3.9 or newer, by the Python launcher `py -3`;",
+                        "in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version` says which one it finds",
+                        "(`python --version` only for a Python on PATH, with the same setting first).")
+            at = [step.find(s) for s in in_order]
+            self.assertNotIn(-1, at, step)
+            self.assertEqual(at, sorted(at))
+            self.assertEqual([s for s in step.split("`")[1::2] if "--version" in s],
+                             ["$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version", "python --version"])
+            self.assertNotIn("PYTHON_MANAGER_AUTOMATIC_INSTALL=0", step)
+            self.assertIn("start it with a python3 that is 3.9 or newer (`python3 --version` says which one a command "
+                          "line finds).", tg.too_old(old, windows=False))
 
     def test_G5_63_the_skills_frontmatter_reads_in_strict_yaml_with_its_single_quotes_whole(self):
         """Seen 2026-12-06 in the workflow's skill-spec job on the 0.1.11 build (5d2c728): the description, in single
@@ -10767,18 +11038,18 @@ end(0)
         line = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
         self.assertEqual(len(line), 1, "one Windows line in the README")
         win = " ".join(line[0].split("\n\n")[0].split())         # the line ends at the blank line after the list
-        for said in ("`python -I windstorm-tardigrade\\scripts\\tardigrade.py setup`", "`py -3`", "not `python3`",
+        for said in ("py -3 -I windstorm-tardigrade\\scripts\\tardigrade.py setup`", "`py -3`", "not `python3`",
                      '"Python was not found"', "9009", "Python 3.9 or newer from python.org", "App execution aliases"):
             self.assertIn(said, win)
         for never in ("ms-windows-store:", "Microsoft Store app", "winget install"):
             self.assertNotIn(never, flat)
         skill = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
-        self.assertIn("On Windows run it with `python -I` (or `py -3 -I`), never `python3`", skill)
+        self.assertIn("On Windows run it with the Python launcher, `py -3 -I`, never `python3`", skill)
         self.assertIn('"Python was not found"', skill)
         tg = self.load_tool()
         for old in ((3, 8, 18), (2, 7, 18)):
             on_windows, elsewhere = tg.too_old(old, windows=True), tg.too_old(old, windows=False)
-            self.assertIn("start it with a python that is 3.9 or newer (`python --version` says", on_windows)
+            self.assertIn("start it with a Python that is 3.9 or newer, by the Python launcher `py -3`", on_windows)
             self.assertNotIn("python3", on_windows.replace(sys.executable, ""))      # the path found is the one exception
             self.assertIn("start it with a python3 that is 3.9 or newer (`python3 --version` says", elsewhere)
             self.assertEqual(tg.too_old(old), tg.too_old(old, windows=sys.platform.startswith("win")))

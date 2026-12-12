@@ -3267,6 +3267,34 @@
    "moved_by_person": ""
   },
   {
+   "id": "T244",
+   "seen": "2026-12-11, in a whole-suite run of this repository on a maintainer's Linux machine (Python 3.9, branch of 0.1.12 with T226 merged): four tests red (G1.25 twice, G2.56, G2.58) that pass when run alone. The suite reads the machine's real process list. A real Claude Code of the same account, started with -c in a folder outside the test world (gone before it could be identified), had no session file under the test world's HOME, so T226's rule (G1.37) read it as a Claude choosing its conversation itself: the test world's revive said \"cannot tell whether it is running ... process N, started with -c and no session file yet\" and started nothing, and its record held every row. The same shape outside the tests, read in the code: a Claude of the account run with another HOME (and no CLAUDE_CONFIG_DIR) keeps its session file under that HOME; Tardigrade looks under its own HOME, never finds it, and holds revive and record for as long as that Claude runs, saying \"cannot tell\" (never silent). Opened by T226; unreleased. Ruled 2026-12-11: due 0.1.12, since 0.1.12 must not ship a new way for revive to stand still, and test sessions with a scratch HOME run on the maintainers' machines in ordinary use. A second sighting the same day: two runs of this repository's tests at once on one machine turned each other red (ten tests of one run named a process started with --continue that appeared during it). The suite's own stand-in Claude processes are real processes, which another run's worlds read; each world has a HOME of its own, so this row is also the cure for that.",
+   "promise": "A running Claude Code of the account holds this HOME's rows (G1.37: revive starts nothing beside it, the record keeps rows) only if it keeps its files under this HOME. That is read from the process's own environment, two names only: HOME, and CLAUDE_CONFIG_DIR as before. A Claude whose HOME is another folder (by real path) and that has no CLAUDE_CONFIG_DIR is no session of this HOME: revive starts what is down beside it, and the record goes on. A process whose environment cannot be read is the third answer, cannot tell, never not ours. On a Mac the environment is read through ps, after the arguments, split on blanks. So there: the arguments are read alone too and taken off the front (a HOME= in a prompt of claude -p is never the environment's), and where the two reads do not agree no HOME is read; two HOMEs read (a value holding \" HOME=...\") make none; and where this account's own HOME holds a blank, no Claude is read as under another HOME. Each holds as before, the safe side. That road is held by in-process cases only, no Mac has run it: before the 0.1.12 tag it is owed one read-only sighting on a real Mac (one Claude under this HOME and one under another, and what the read gives for each). Its HOME is compared and never kept, printed or logged; the README says the skill reads these two names. This also isolates the test worlds: the suite reads the machine's real process list, so before this a maintainer's own Claude started with -c, or a second run of the suite on the same machine (its stand-ins are real processes), could turn it red; each test world has a HOME of its own. Tests: a planted Claude started with --continue under another HOME (the rows go on: revive starts the down session, the census has nothing in doubt, an ended session leaves the record); the same with its environment unread (cannot tell, nothing started); one under this HOME with no file yet (G1.37's hold stands). Seen red on main's code first.",
+   "codon": "G1.39",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G1_39_a_claude_under_another_home_never_holds_this_homes_rows",
+   "proven": "",
+   "issue": 275,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T245",
+   "seen": "2026-12-11, read in the code while building T244 (G1.39), no machine has shown it: on a Mac Tardigrade reads a Claude process's environment through ps eww, which prints the command's arguments first and then the environment, all split on blanks, so a word of an argument that looks like NAME=value was read as the environment's. An interactive start with a prompt holding CLAUDE_CODE_CHILD_SESSION= read as a child of another session; a child gets no row, so a new session started that way was not brought back after the next restart. A token's name in a prompt gave a wrong login print (the session came back as \"needs you\"), and CLAUDE_CONFIG_DIR= in a prompt pointed the session-file read at another folder (it held the rows, the safe side). Linux reads /proc/PID/environ, which holds no arguments. Read whether a session on the record, running with the marker, could be started a second time: no, the ids running Claudes hold are read from every Claude of the account, a child too. Ruled 2026-12-11: due 0.1.12, since the child marker can lose a session at a restart.",
+   "promise": "On a Mac every value Tardigrade reads from a process's environment (the child marker, the login print, CLAUDE_CONFIG_DIR, HOME, the account and the carried settings) comes from the environment part alone: the arguments are read alone too (ps ww) and taken off the front of the ps eww line. Where the two reads do not agree (the process changed between them), its environment is not read: the third answer, never \"no token, no folder, not a child\". A session on the record that runs with the child marker is never started a second time by a revive. Held by in-process cases with ps's lines given; no Mac has run it: before the 0.1.12 tag it is owed one read-only sighting on a real Mac, with T244's. Tests: one case per read (child marker, login print, config folder) with the value in an argument and in the environment, and two reads that do not agree; seen red on the code before the change. And a session on the record, running with the child marker, is not started again by a revive (held before the change, kept so).",
+   "codon": "G2.91",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_91_on_a_mac_no_environment_value_is_read_from_a_commands_arguments",
+   "proven": "",
+   "issue": 277,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T228",
    "seen": "2026-12-09, on a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3, tmux 3.4), with 0.1.11 (its script sha256 a1a5114a6ea50a59), lingering off: the installed copy was cut inside a line, from 494504 to 247328 bytes and then to 247327 (PLANTED), its version line kept. The census rightly said the copy is not the one setup wrote. `setup --dry-run` with the 0.1.11 script said \"this script is version 0.1.11; installed now: version 0.1.11 (the same)\": it compares the version line only, so it called half a file the same as the script it would copy. A FALSE, ruled 2026-12-09. 2026-12-09, the same sitting: setup itself, run on each of three cut copies (cut inside a line, short by its last byte, a line taken out; PLANTED), wrote the copy anew and said of the copy that stood there \"Installed copy: version 0.1.11 now; before this setup: version 0.1.11 (the same).\"",
    "promise": "Before it says \"the same\", setup's dry run, and setup's own line on the copy that stood there before it, compare the installed copy's size and sum with the script's; where they differ each says the copy differed (the dry run: that setup would write it again; setup: that it wrote it again), and where the copy cannot be read each says so. A test reads the dry run and setup with a cut copy, a copy short by one byte and an unreadable copy, each with its version line kept.",
@@ -3298,18 +3326,19 @@
   },
   {
    "id": "T230",
-   "seen": "2026-12-09, read in the README of 0.1.11 (the tag, in a clean clone) and walked on a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3, tmux 3.4), with 0.1.11 (its script sha256 a1a5114a6ea50a59), lingering off: the README's needs say both install roads clone with git and give the line for a stock Ubuntu desktop, sudo apt install git; on that machine without git the clone line ended \"git: not found\", and after the README's line it worked (row T177). For tmux the same paragraph gives a line for Debian or Ubuntu, Fedora and macOS; for git only the Ubuntu one. A MISS, ruled 2026-12-09.",
-   "promise": "The README's git need gives the line for each system it names for tmux (on Fedora sudo dnf install git; on macOS the one Apple or Homebrew gives), each typed in a terminal of the person's own and each seen to work as typed before it ships. A test reads one git line per system named for tmux.",
+   "seen": "2026-12-09, read in the README of 0.1.11 (the tag, in a clean clone) and walked on a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3, tmux 3.4), with 0.1.11 (its script sha256 a1a5114a6ea50a59), lingering off: the README's needs say both install roads clone with git and give the line for a stock Ubuntu desktop, sudo apt install git; on that machine without git the clone line ended \"git: not found\", and after the README's line it worked (row T177). For tmux the same paragraph gives a line for Debian or Ubuntu, Fedora and macOS; for git only the Ubuntu one. A MISS, ruled 2026-12-09. Then 2026-12-12, on a stock Windows 11 seat of the lab's Windows laptops with no Git: Claude Code's own \"claude plugin marketplace add ...\" ended \"Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location\", and the install line after it failed too; the README's Windows lines named Python only. That is the real report the filing waited for.",
+   "promise": "The README's git need gives the line for each system it names for tmux: a stock Ubuntu desktop's sudo apt install git, Fedora's sudo dnf install git, and for a Mac only what is seen (a Mac line not seen is written \"not seen\"); and, before the catalog add, Windows': Claude Code's catalog add fails without Git, with its own words, and the one next step is Git for Windows from git-scm.com, the person's own install. Each line typed in a terminal of the person's own, and each seen to work as typed before it ships. A test reads one git line per system named for tmux and the Windows line, and that the Windows line stands before the catalog add.",
    "codon": "G5.67",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G5_67_the_readmes_git_need_gives_a_line_for_each_system_it_names_and_for_windows",
    "proven": "",
-   "filed": "By the maintainer's word, 2026-12-09: waits for a real report. A MISS: the line given works as typed where it is given; a person on Fedora or a Mac is not given theirs.",
+   "filed": "",
    "issue": 240,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "unfiled by the maintainer's ruling of 2026-12-11: its real report came (a stock Windows seat's catalog add failed with no Git)",
+   "moved_by_person": "maintainer",
+   "proof_owed": "seen to work as typed before the tag: Fedora's sudo dnf install git on a Fedora with no git; Windows: Git for Windows from git-scm.com then the catalog add in a new terminal (its installer's licence screen is a person's own step, so a lab walk stops there unless a person takes that step); the Mac line stays \"not seen\" until a Mac without git is read"
   },
   {
    "id": "T231",
@@ -3508,6 +3537,35 @@
    "issue": 281,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T249",
+   "seen": "2026-12-11, two walks on the lab's Windows laptops over ssh: a PowerShell line of the shape powershell -c iex ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(...))) was refused at launch with only \"exec request failed on channel 0\", 3 of 3, while the same command sent plain ran 5 of 5. The lab's Windows laptops' keeper read Defender's own log: stock Microsoft Defender blocked each launch on a machine-learning verdict (Trojan:Win32/Commando.B!ml) about that command line. It judges content, so some lines of that shape pass and the next one may not. Released Tardigrade builds no PowerShell line today; its Windows version will build the lines its scheduled tasks and its starts run, and a person's Tardigrade blocked there would stop with no words of its own.",
+   "promise": "In the Windows version no command line Tardigrade builds runs decoded text (no iex of decoded text, no base64-wrapped PowerShell); each runs a plain command, or a file with -File. Tests: every command line the Windows version builds (setup's scheduled tasks, revive's starts, census's reads) is read by a test that fails on iex, Invoke-Expression, -EncodedCommand, FromBase64String or any base64 argument to PowerShell; the test fails on a line made of that shape. Proof: a walk in a stock-Defender seat of the lab's Windows laptops runs setup, census and a revive, counted as blocked or not from Defender's own log; CI's windows-2025 stands in only where its Defender is read as on.",
+   "codon": "G5.73",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 286,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T250",
+   "seen": "2026-12-12, at a Windows 11 Pro desktop logon (Remote Desktop) on a seat of the lab's Windows laptops, with 0.1.11 and python.org's 3.14.11 installer: Install Now with its defaults (its first screen leaves \"Add python.exe to PATH\" unticked) left python.exe off PATH and put py on the user PATH; python and python3 ended in the Store's stand-in, \"Python was not found\", exit 9009. So the README's own Windows line, python -I windstorm-tardigrade\\scripts\\tardigrade.py setup, reached the stand-in, and its 9009 step (install Python from python.org and open a new terminal; if Python is installed, switch off the aliases) cannot help after that install. py -3 -I reached 0.1.11's Windows words: setup --dry-run and census exit 1, --version 0.1.11. The skill too names python -I first. And the script's own words for a Python older than 3.9, its first act on Windows, give the step `python --version`: after that install it reaches the stand-in, and where python.org's install manager is the only Python it can install one by itself. The installer's quiet uninstall (exit 0) left the Python Launcher and Python314 folder names and the Launcher's USER PATH entry. A FALSE, ruled 2026-12-12.",
+   "promise": "On Windows the README and SKILL.md lead with py -3 -I; python -I comes only for a Python on PATH. Each such line sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first in the form of the shell that runs it, and the text names the shell: the README's line is PowerShell's ($env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...), with no prefix; the skill gives Git Bash's (PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I ...) and PowerShell's. The 9009 step names py -3 -I first, and the alias step only for a Python on PATH. Code as well as words: the script's words for a Python older than 3.9 on Windows give py -3 --version with the setting in PowerShell's form, and python --version only for a Python on PATH. A test reads both places and the printed words in order.",
+   "codon": "G5.74",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G5_74_on_windows_the_readme_and_the_skill_lead_with_py_3_and_set_the_install_manager_off_first",
+   "proven": "",
+   "issue": 288,
+   "moved_why": "",
+   "moved_by_person": "",
+   "proof_owed": "seen as typed before the tag: the README's PowerShell line in a new PowerShell after python.org's Install Now with its defaults, reaching the Windows words; the skill's Git Bash line in Claude Code's Bash tool on Windows; the too-old words' step as typed beside a Python older than 3.9; and on a wiped seat with only python.org's install manager, runtimes read before and after, that neither line installs a Python"
   }
  ],
  "declined": [

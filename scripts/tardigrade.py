@@ -47,18 +47,26 @@ FLOOR = (3, 9)      # G5.11 (T58): the lowest Python this runs on (Apple's devel
 def too_old(found, floor=FLOOR, windows=None):
     """G5.11: the words for a Python below the floor; None at the floor or above. Asked before anything else is
     loaded or made. The whole file keeps to Python 3.6's grammar, so that an older python3 gets as far as this
-    and says so, instead of a SyntaxError that names no cause. G5.55 (T192): on Windows the words name python,
-    since python3 there is Windows' own stand-in from the Store, which runs nothing."""
+    and says so, instead of a SyntaxError that names no cause. G5.55 (T192): on Windows the words never name
+    python3, Windows' own stand-in from the Store, which runs nothing. G5.74 (T250): there
+    they lead with the Python launcher, py -3 (python.org's installer with its defaults puts only py on PATH),
+    with the install manager's setting first in PowerShell's form, so the step installs no Python by itself;
+    python only for a Python on PATH."""
     if tuple(found[:2]) >= tuple(floor):
         return None
     if windows is None:
         windows = sys.platform.startswith("win")
     py = "python" if windows else "python3"
-    return ("Windstorm Tardigrade stopped before doing anything: it runs on Python %d.%d or newer, and this %s "
-            "(%s) is Python %s. Nothing was made or changed. Next step: start it with a %s that is %d.%d or "
-            "newer (`%s --version` says which one a command line finds)."
-            % (floor[0], floor[1], py, sys.executable or "its path is not known", ".".join(str(x) for x in found[:3]),
-               py, floor[0], floor[1], py))
+    said = ("Windstorm Tardigrade stopped before doing anything: it runs on Python %d.%d or newer, and this %s "
+            "(%s) is Python %s. Nothing was made or changed. "
+            % (floor[0], floor[1], py, sys.executable or "its path is not known", ".".join(str(x) for x in found[:3])))
+    if windows:
+        return said + ("Next step: start it with a Python that is %d.%d or newer, by the Python launcher `py -3`; in "
+                       "PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version` says which one it "
+                       "finds (`python --version` only for a Python on PATH, with the same setting first)."
+                       % (floor[0], floor[1]))
+    return said + ("Next step: start it with a python3 that is %d.%d or newer (`python3 --version` says which one a "
+                   "command line finds)." % (floor[0], floor[1]))
 
 
 if too_old(sys.version_info):
@@ -1072,15 +1080,24 @@ def env_facts(pid):
     """Facts from a process's environment. The values kept are one folder path, an account label, and the
     settings variables named in carry_env; a name that looks like a secret's is never among them. A login
     token is reduced, in memory, to 8 hex digits of its SHA-256: enough to tell "same login or not",
-    useless for getting the token back. "read" says whether the environment could be read at all."""
+    useless for getting the token back. "read" says whether the environment could be read at all. G1.39 (T244):
+    "other_home" says whether the process keeps its Claude Code files under a HOME that is not this one (its HOME
+    elsewhere and no CLAUDE_CONFIG_DIR); its HOME is compared and not kept."""
     facts = {"child": False, "token_keys": [], "config_dir": "", "token_print": "", "account": "", "carry": {},
-             "read": False}
+             "read": False, "other_home": False}
     tok = []
     carry = plain_names(CFG.get("carry_env"))
     acct = (plain_names([CFG.get("account_env")]) or [""])[0]
     if MAC:
         rc, out = run(["ps", "eww", "-o", "command=", "-p", str(pid)])
-        pairs = out.split() if rc == 0 else []
+        # G1.39 (T244), G2.91 (T245): that line is the arguments, then the environment. The arguments are read alone
+        # too and taken off its front, so no word of an argument (a prompt holding CLAUDE_CODE_CHILD_SESSION=, a
+        # token's name, CLAUDE_CONFIG_DIR= or HOME=) is ever read as the environment's; where the two reads do not
+        # agree (the process changed between them), the environment is not read: the third answer.
+        rc2, argv_line = run(["ps", "ww", "-o", "command=", "-p", str(pid)])
+        argv_line = argv_line.rstrip()
+        pairs = (out[len(argv_line):].split() if rc == 0 and rc2 == 0 and argv_line
+                 and out.startswith(argv_line) else [])
     else:
         try:
             with open(f"/proc/{pid}/environ", "rb") as f:
@@ -1103,11 +1120,20 @@ def env_facts(pid):
             tok.append(kv)
         elif k == "CLAUDE_CONFIG_DIR" and v:
             facts["config_dir"] = v
+        elif k == "HOME":
+            pass            # read below: exactly one is needed
         elif k == acct and SAFE_VALUE.fullmatch(v):
             facts["account"] = v
         elif k in carry and SAFE_VALUE.fullmatch(v):
             facts["carry"][k] = v
     facts["token_keys"].sort()
+    # on a Mac the environment is split on blanks: a HOME of ours that holds a blank cannot be read whole there, and
+    # a value holding " HOME=..." reads as a second HOME. So "another HOME" is said only from exactly one HOME read,
+    # and never where ours holds a blank; anything else holds as ours, the safe side.
+    homes = [kv[5:] for kv in pairs if kv.startswith("HOME=")]
+    its_home = homes[0] if len(homes) == 1 else ""
+    if its_home and not facts["config_dir"] and not (MAC and re.search(r"\s", HOME)):
+        facts["other_home"] = os.path.realpath(its_home) != os.path.realpath(HOME)
     if tok:
         facts["token_print"] = hashlib.sha256(
             ("tardigrade:" + "\n".join(sorted(tok))).encode("utf-8", "surrogateescape")).hexdigest()[:8]
@@ -1249,7 +1275,10 @@ def unread_claudes(P, PN=None):
     for pid, (_, uid, comm) in sorted(P.items()):
         if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
             continue
-        _, state, why = session_file(pid, env_facts(pid)["config_dir"])
+        ef = env_facts(pid)
+        if ef["other_home"]:
+            continue        # G1.39 (T244): its files, and the conversations it can take, are under another HOME
+        _, state, why = session_file(pid, ef["config_dir"])
         flag = chooser_flag(pid) if state == "absent" else ""
         if state == "unread" or flag:
             PN = panes() if PN is None else PN
@@ -2553,6 +2582,8 @@ def live(with_launch=True):
             LEFT_ALONE[0] += 1     # in a folder to leave alone: counted; only its folder was read
             continue
         ef = env_facts(pid)
+        if ef["other_home"]:
+            continue        # G1.39 (T244): a Claude under another HOME is no session of this one: it holds no row here
         sj, state, why = session_file(pid, ef["config_dir"])
         sid = sj.get("sessionId")
         starting, unread = False, ""

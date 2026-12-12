@@ -23,6 +23,22 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **The README says how to get git on each system it names, and on Windows before the catalog add (T230, #240).** It
+  gave the line for a stock Ubuntu desktop only. Now it gives Fedora's too, says a Mac's line is not seen yet, and
+  says that on Windows Claude Code's `claude plugin marketplace add` fails without Git, in its own words ("Failed to
+  clone marketplace repository: Command 'git' not found or is in an unsafe location"), with the one next step: install
+  Git for Windows from git-scm.com yourself, then run the catalog add in a new terminal. Seen on a stock Windows 11
+  seat with no Git.
+
+- **On Windows the README and the skill lead with `py -3 -I`, with the install manager's setting first (T250).**
+  python.org's installer with its defaults (Install Now) puts only `py` on the PATH, so the README's own line,
+  `python -I`, reached Windows' stand-in for Python ("Python was not found", exit 9009), and its step for that
+  (install from python.org, open a new terminal, switch off the aliases) could not help. Now both lead with
+  `py -3 -I`, name `python -I` only for a Python on PATH, and set PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first, so
+  python.org's install manager installs no Python by itself: the README in PowerShell's form, the skill in Git
+  Bash's and PowerShell's, each shell named. The words for a Python older than 3.9 on Windows give the same:
+  `py -3 --version` with the setting, `python --version` only for a Python on PATH. Seen on a Windows 11 Pro desktop.
+
 - **The census, the record and `let-go` read whether a boot run will come from the boot service, the record timer and
   the installed copy (on a Mac, both launchd jobs), never from the setting `auto_revive` alone (T232, #245).** That
   setting is setup's own mark that it installed the boot service, and the boot run never reads it. Where a settings
@@ -74,6 +90,24 @@ Not yet released, for 0.1.12:
   tmux", and the skip line no longer offers `revive --only <id>` as a way past it. Both, and the record's line about
   rows it keeps, now say the running Claude Code "holds a conversation that could not be read", with the process and
   why.
+- **A Claude Code of your account that runs under another HOME no longer holds your sessions back (T244, #275).** Since
+  T226, a Claude started with `--continue` (or `--resume` with no id) that has no session file yet counts as one that
+  may be about to take any recorded conversation, so a revive starts nothing beside it and the record holds every
+  row. A Claude run with another HOME keeps its files, and the conversations it can take, under that HOME, so
+  Tardigrade never found its file and held everything for as long as it ran. Seen in this repository's own test run,
+  where a real session started with `-c`, and the stand-ins of a second test run, held the test worlds' rows. Now Tardigrade reads HOME and
+  `CLAUDE_CONFIG_DIR` from each of your Claude processes' environment, and one under another HOME with no
+  `CLAUDE_CONFIG_DIR` is not a session of yours. Its HOME is compared, never kept or printed. One whose environment
+  cannot be read still counts as "cannot tell". On a Mac, where the environment is read through `ps`, a `HOME=` in a
+  command's arguments is not taken as its HOME, and two HOMEs read, or a HOME of yours that holds a blank, make no
+  Claude "under another HOME".
+- **On a Mac no word of a command's arguments is read as its environment (T245, #277).** On a Mac Tardigrade reads a
+  Claude process's environment through `ps`, which prints the command's arguments first. A session started with a
+  prompt holding `CLAUDE_CODE_CHILD_SESSION=` read as a child of another session and got no row, so it would not
+  have come back after a restart; a token's name in a prompt gave a wrong login, and `CLAUDE_CONFIG_DIR=` pointed
+  the session-file read elsewhere. Now the arguments are read alone too and taken off the front, and every value
+  comes from the environment alone; where the two reads do not agree, the environment counts as not read. Linux
+  was not affected. No Mac has run this yet.
 
 ## 0.1.11 (2026-12-08)
 
