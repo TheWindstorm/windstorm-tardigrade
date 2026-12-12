@@ -11167,6 +11167,70 @@ end(0)
         self.assertEqual(kept[:len(first)], first, "setup's copy: " + why)
         self.assertEqual(kept, whole, "setup's copy is the script byte for byte")
 
+    def test_G5_74_every_readme_python3_line_on_a_script_says_linux_and_macos_since_a_missing_file_installs_a_python(self):
+        """T250, seen once 2026-12-12 on a Windows 11 Pro computer read clean before, with only python.org's install
+        manager (26.5) and its setting unset: the README's uninstall line, typed in Windows PowerShell, installed
+        Python 3.14.11 by itself in about 12 s and then said the file was not there. Windows PowerShell hands a leading
+        ~ to python3 as it is, so the path was read from the working folder. The script's first line stops that install
+        only where the file is found, and on Windows the installed copy is never made and the clone line is relative to
+        a folder. So every python3 line in the README that names a script says Linux and macOS (or Linux or macOS) in
+        its own sentence, but the one that reports a sighting on Ubuntu, and the Windows paragraph says a python3 line
+        on a missing file installs a Python too."""
+        import re
+        lines = fread(os.path.join(ROOT, "README.md")).split("\n")
+        fence, found, seen = False, [], set()
+        for i, ln in enumerate(lines):
+            if ln.lstrip().startswith("```"):
+                fence = not fence
+                continue
+            if not re.search(r"python3 [^`\n]*\.py\b", ln):
+                continue
+            if fence:                                        # a line in a code block: the sentence leading into it
+                j = i
+                while not lines[j].lstrip().startswith("```"):
+                    j -= 1
+                k = j - 1
+                while k > 0 and lines[k - 1].strip():
+                    k -= 1
+                unit = " ".join(" ".join(lines[k:j]).split())
+                sentence = unit[unit.rfind(". ") + 1:].strip() if ". " in unit else unit
+            else:                                            # a line in a paragraph, a list item or a table row
+                k = i
+                while k > 0 and lines[k - 1].strip() and not ln.startswith("|") \
+                        and not lines[k].lstrip().startswith(("- ", "| ")):
+                    k -= 1
+                e = i + 1
+                while e < len(lines) and lines[e].strip() and not ln.startswith("|") \
+                        and not lines[e].lstrip().startswith(("- ", "| ")):
+                    e += 1
+                unit = " ".join(" ".join(lines[k:e]).split())
+                for span in re.finditer(r"python3 [^`]*?\.py\b", unit):  # each python3 line in it, each by its sentence
+                    a = unit.rfind(". ", 0, span.start())
+                    b = unit.find(". ", span.end())
+                    sentence = unit[a + 1 if a >= 0 else 0:b + 1 if b >= 0 else len(unit)].strip()
+                    if (k, span.start()) not in seen:
+                        seen.add((k, span.start()))
+                        found.append((i + 1, sentence))
+                continue
+            found.append((i + 1, sentence))
+        self.assertGreaterEqual(len(found), 4, found)       # the clone line, the uninstall line, the commands, the sighting
+        for n, sentence in found:
+            if "a fresh Ubuntu 24.04 VM" in sentence:
+                continue
+            self.assertTrue("Linux and macOS" in sentence or "Linux or macOS" in sentence,
+                            "README line %d: a python3 line on a script says Linux and macOS in its own sentence, since "
+                            "on Windows a missing file makes python.org's install manager install a Python: %s"
+                            % (n, sentence))
+        self.assertEqual(sum("a fresh Ubuntu 24.04 VM" in s for _, s in found), 1, found)
+        win = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
+        self.assertEqual(len(win), 1)
+        win = " ".join(win[0].split("\n\n")[0].split())
+        said = ("Without it, `python3` on a script that is not there installs one too: on a Windows 11 computer with only "
+                "the install manager, the uninstall line for Linux and macOS, typed in Windows PowerShell, installed "
+                "Python 3.14.11 by itself and then said the file was not there (seen once).")
+        self.assertIn(said, win)
+        self.assertLess(win.index("installs no Python by itself."), win.index(said))
+
     def test_G5_63_the_skills_frontmatter_reads_in_strict_yaml_with_its_single_quotes_whole(self):
         """Seen 2026-12-06 in the workflow's skill-spec job on the 0.1.11 build (5d2c728): the description, in single
         quotes, held "a person's" with its apostrophe not doubled, and a strict YAML reader stopped there. This suite

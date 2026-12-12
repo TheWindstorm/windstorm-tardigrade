@@ -57,7 +57,7 @@ windstorm-tardigrade@windstorm-tardigrade` (seen to bring the new script once th
 changed, as it has in 0.1.9), then set up again (on a Mac, while your sessions are running, never between a
 restart and their return, see below): setup is what refreshes the copy the boot service and the timer run.
 
-Without the plugin system, it is one file:
+Without the plugin system, it is one file, on Linux and macOS:
 
 ```bash
 git clone --depth 1 --branch v0.1.11 https://github.com/TheWindstorm/windstorm-tardigrade
@@ -91,7 +91,7 @@ and no command: only an administrator can change it.
 
 Taking the plugin off with Claude Code's own `claude plugin uninstall` does not take off what setup installed. The
 boot service still brings your sessions back after a restart, and the 5-minute record timer still runs, both from
-the copy in `~/.local/share/windstorm-tardigrade/`. To take them off, run
+the copy in `~/.local/share/windstorm-tardigrade/`. To take them off on Linux and macOS, run
 `python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py uninstall`. Your settings, record and log stay.
 When the copy was set up from the plugin's folder and Claude Code's own list of plugins no longer has the plugin,
 census, `report` and the log at each boot say so in one line, with that command; sessions are brought back as before.
@@ -197,7 +197,7 @@ working with Claude Code 2.1.330; that is what was seen, not a lowest version.
 | `tardigrade trust on` | Opt-in: after a restart, answer Claude Code's "trust this folder?" for a session's own folder. `trust off` undoes it. Off unless you switch it on. |
 | `tardigrade uninstall` | Switches it off: removes the boot service, the record timer and the installed copy. Running sessions are not touched. Your settings, your record and the log stay, and it says where they are. A file in one of Tardigrade's folders that Tardigrade did not write stays as it is, and it is named, with why its folder stayed. What stayed is yours, to keep or delete after you look inside. It reads back what went: something of its own that could not be removed, or a timer that still runs, is named with the one command to use, and then it does not say off (exit 1; exit 3 when systemd or launchd gave no answer). While a restore is starting sessions it waits for it. When all is off, the last line says Tardigrade is off this computer; run again, it says it is already off. |
 
-In Claude Code you can say these in plain words. In a terminal, each is
+In Claude Code you can say these in plain words. In a terminal on Linux or macOS, each is
 `python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py <command>`.
 
 Type each option exactly as it stands here. From 0.1.11 a command given a word it does not read (a mistyped
@@ -864,7 +864,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 366 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 367 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -884,8 +884,11 @@ Not yet proven:
 - **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself every command
   stops at once, says so and makes nothing, when it is started with the Python launcher `py -3`, not `python3`. In
   PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\scripts\tardigrade.py setup`.
-  The setting comes first so that python.org's install manager installs no Python by itself. python.org's installer
-  with its defaults (Install Now) puts only `py` on your PATH, not `python`. Only for a Python you put on PATH yourself
+  The setting comes first so that python.org's install manager installs no Python by itself. Without it, `python3`
+  on a script that is not there installs one too: on a Windows 11 computer with only the install manager, the uninstall
+  line for Linux and macOS, typed in Windows PowerShell, installed Python 3.14.11 by itself and then said the file was
+  not there (seen once). python.org's installer with its defaults (Install Now) puts only `py` on your PATH, not
+  `python`. Only for a Python you put on PATH yourself
   (the installer's "Add python.exe to PATH" box) does the same line with `python -I` in place of `py -3 -I` work too.
   If a line prints "Python was not found" and exits 9009, it reached Windows' own stand-in for Python, not Python: run
   the `py -3 -I` line above. If `py` is not found either, install Python 3.9 or newer from python.org and open a new
