@@ -3547,11 +3547,11 @@
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
    "test": "test_G5_74_on_windows_the_readme_and_the_skill_lead_with_py_3_and_set_the_install_manager_off_first",
-   "proven": "",
+   "proven": "Partial. 2026-12-12, on a lab Windows 11 Pro seat, read clean before and after (clean-before ca560297, which did not read App Paths, HKCU\\...\\Run or HKCU\\Software\\Classes), over a network logon (ssh), with the script of the 0.1.12 work (sha256 f3970328873e5dc6) and python.org's install manager 26.5 alone: its MSIX (sha256 d2c237955a362fe6), installed per user, no runtime (py list: \"No runtimes\"). Line A, the README's PowerShell line as printed, was run from a file in a new PowerShell process, not typed in a window; line B, the skill's Git Bash form with the script path and setup in place of its ..., under Git Bash over ssh, not in Claude Code's Bash tool. With the setting unset in the parent, each printed only the manager's \"[ERROR] No runtimes are installed. Try running \"py install default\" first.\" Read before and after both lines, the runtime list, the per-user Python folder and HKCU\\Software\\Python were the same: neither line installed a Python. Exit codes not read. The control, the README line without its setting, installed Python 3.14.11 by itself, then reached the script's Windows words. Each part was then undone and the seat read clean again by the same read. 2026-12-12, read later the same hour with clean-before cf039864: the walk had left HKCU Classes .py .pyc .pyw .pyz .pyzw (written at the install manager's first run, not taken off by py uninstall or Remove-AppxPackage); removed by name, read clean again.",
    "issue": 288,
    "moved_why": "",
    "moved_by_person": "",
-   "proof_owed": "seen as typed before the tag: the README's PowerShell line in a new PowerShell after python.org's Install Now with its defaults, reaching the Windows words; the skill's Git Bash line in Claude Code's Bash tool on Windows; the too-old words' step as typed beside a Python older than 3.9; and on a wiped seat with only python.org's install manager, runtimes read before and after, that neither line installs a Python"
+   "proof_owed": "seen as typed before the tag: the README's PowerShell line in a new PowerShell after python.org's Install Now with its defaults, reaching the Windows words; the skill's Git Bash line in Claude Code's Bash tool on Windows; and the too-old words' step as typed beside a Python older than 3.9"
   }
  ],
  "declined": [
