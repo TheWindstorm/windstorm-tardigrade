@@ -3552,6 +3552,21 @@
    "moved_why": "",
    "moved_by_person": "",
    "proof_owed": "seen as typed before the tag: the README's PowerShell line in a new PowerShell after python.org's Install Now with its defaults, reaching the Windows words; the skill's Git Bash line in Claude Code's Bash tool on Windows; the too-old words' step as typed beside a Python older than 3.9; and on a wiped seat with only python.org's install manager, runtimes read before and after, that neither line installs a Python"
+  },
+  {
+   "id": "T251",
+   "seen": "2026-12-12, once, in this repository's CI (ubuntu-24.04, Python 3.14, load average 0.3), on main at the merge of a rows-only change (T230's wording): G1.39's test waited 40 s for \"beta's Claude to end\" and failed. Its own diagnostic said why: the stand-in Claude had been sent its signal and had ended, but it was a zombie (state Z) that its tmux server had not reaped yet. The wait reads a process with os.kill(pid, 0), which finds a zombie there; the script itself leaves a zombie out of what is running (it holds no session). So the test waited for something the code does not count. The other two Python versions passed the same commit. A test fault, not a product one; ruled 2026-12-12 due in 0.1.12, since a red that comes and goes on main hides a real one.",
+   "promise": "A wait in the tests for a stand-in Claude to end reads the process as the script does, with three answers: gone (no such process, or only a zombie waiting for its parent to read its exit), still running, or could not be read. Only gone ends the wait; still running waits on; a read of the process that is refused or fails for any other reason fails the wait at once and says so, and never passes it.",
+   "codon": "G1.39",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": "",
+   "proof_owed": ""
   }
  ],
  "declined": [
