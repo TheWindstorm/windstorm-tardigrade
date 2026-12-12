@@ -3532,7 +3532,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G5_72_a_waiting_screen_with_no_mark_is_known_by_its_process_and_its_printed_step_brings_it_back",
    "proven": "",
    "issue": 281,
    "moved_why": "",

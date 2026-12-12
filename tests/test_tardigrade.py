@@ -2710,7 +2710,7 @@ class Revive(Base):
 
     # ----- G5.72 (T247): a waiting screen is never the end of its session's road
     def screen_text(self, session="alpha"):
-        return self.tmux(self.sock, "capture-pane", "-p", "-t", f"={session}:")[1]
+        return self.tmux(self.sock, "capture-pane", "-p", "-J", "-t", f"={session}:")[1]     # -J: a wrapped line whole
 
     def unmarked_screen(self):
         """T247, seen on a real Mac running 0.1.9: the revive made Alpha Lane's waiting screen and stopped, and the mark
@@ -13431,7 +13431,7 @@ end(0)
                     self.assertTrue(line.endswith(said), line)
         self.assertGreater(n, 30)
         for text in texts[:1]:      # each hint by its own words, so that a word of it that changes is seen here
-            for words in ("Run `tardigrade revive` to bring them back.", "`tardigrade revive` brings them back.",
+            for words in ("To bring them back, run the command on the next line.", "`tardigrade revive` brings them back.",
                           "To bring one back: `tardigrade revive --only NAME`", "`tardigrade revive` tries them again.",
                           "have it answered after a restart: tardigrade trust on", "A restart now brings back the sessions",
                           "then `tardigrade revive --only NAME` attaches one.", "and a revive starts it that way.",
@@ -14800,7 +14800,12 @@ class Windows(Base):
         self.assertIn("Gamma Lane", [r["name"] for r in d["sessions"]["waiting_stopped"]])
         out = self.tg("census")[1]
         self.assertIn("WAITING, STOPPED: a waiting screen holds its place, but no restore is running", out)
-        self.assertIn("Run `tardigrade revive`", out)
+        lines = out.splitlines()
+        at = [i for i, x in enumerate(lines) if x.startswith("WAITING, STOPPED")]
+        self.assertTrue(lines[at[0]].endswith("To bring them back, run the command on the next line."), out)
+        # G5.72 (T247): the step is the real line, one a shell runs as printed
+        self.assertTrue(lines[at[0] + 1].startswith(shlex.quote(sys.executable) + " -I ")
+                        and lines[at[0] + 1].endswith(" revive"), out)
 
     def test_G4_8_revive_only_says_what_it_did_about_the_tab(self):
         herdr = self.script("herdr", fread(FAKE_HERDR))
