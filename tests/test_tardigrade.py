@@ -16334,11 +16334,12 @@ class Invariants(unittest.TestCase):
     def test_INV1_it_never_ends_a_session(self):
         for word in ("kill-pane", "kill-window", "SIGKILL", "pkill", "killall"):
             self.assertNotIn(word, self.src, word)
-        # the tmux sessions it ends are its own: its waiting screen, from one function, after checking the mark
+        # the tmux sessions it ends are its own: its waiting screen, from one function, after checking that the pane runs
+        # our waiting program for that session (G5.72)
         self.assertEqual(self.src.count("kill-session"), 1)
         end = self.src[self.src.index("def end_waiting_screen("):self.src.index("def write_progress(")]
         self.assertIn("kill-session", end)
-        self.assertLess(end.index("if is_waiting(sock, name):"), end.index("kill-session"))
+        self.assertLess(end.index("if is_waiting(sock, name, sid):"), end.index("kill-session"))
         import re
         # T200 (G5.60): the one tmux server it ends is the one it started to ask tmux how it takes a name: on a socket
         # in a folder it made new, from one function, by that socket alone; never a person's socket
