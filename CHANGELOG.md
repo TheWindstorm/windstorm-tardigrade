@@ -23,6 +23,17 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **A waiting screen left without its mark is known as Tardigrade's, and its step brings its session back (T247,
+  #281).** Seen on a real Mac running 0.1.9: one session stood about two days at its waiting screen ("The restore
+  that was bringing it back has stopped"). The mark that tells a revive the screen is its own was not on it, so every
+  try read the screen as someone's busy program; the record then moved the session to the down list, which a plain
+  revive does not read; and the screen's own step, a bare `tardigrade revive`, is "not found" in a shell. Now a pane
+  whose own process is this tool's waiting program, for the session whose id it waits for, is that session's screen
+  with or without the mark. The census names it under WAITING, STOPPED, also from the down list, with the command on
+  a line of its own; the screen prints that same command; the record never moves to the down list a session whose
+  screen stands; and `tardigrade revive` and `revive --only` start it once, in that place. A program of the same file
+  name anywhere else is never taken for a screen.
+
 - **The README says how to get git on each system it names, and on Windows before the catalog add (T230, #240).** It
   gave the line for a stock Ubuntu desktop only. Now it gives Fedora's too, says a Mac's line is not seen yet, and
   says that on Windows Claude Code's `claude plugin marketplace add` fails without Git, in its own words ("Failed to
