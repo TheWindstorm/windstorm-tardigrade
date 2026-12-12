@@ -1733,6 +1733,64 @@ class Record(Base):
                     self.kill(p)
             self.reboot()
 
+    def zombie(self):
+        """a child of this test process that has ended and that nobody has read yet: state Z until it is reaped"""
+        p = subprocess.Popen(["/bin/true"])
+        self.addCleanup(p.wait)
+        end = time.time() + WAIT
+        while time.time() < end:
+            try:
+                with open(f"/proc/{p.pid}/stat") as f:
+                    if f.read().rsplit(")", 1)[1].split()[0] == "Z":
+                        return p.pid
+            except (OSError, IndexError):
+                pass
+            time.sleep(0.05)
+        self.fail(f"pid {p.pid} never became a zombie")
+
+    def test_G1_39_an_ended_claude_its_parent_has_not_read_yet_is_gone_to_every_wait(self):
+        """G1.39 (T251), ruled 2026-12-12 for 0.1.12. Seen once in CI (Python 3.14): a wait for a stand-in Claude to
+        end read it with os.kill(pid, 0), which finds a zombie there, and ran out with the process already ended,
+        its tmux server not yet having read its exit. The script leaves a zombie out of what is running. Every wait
+        for an end reads the process as the script does: a zombie is gone."""
+        z = self.zombie()
+        waits = {"running": running, "Base.pid_there": getattr(Base, "pid_there", None)}
+        self.assertEqual([n for n, f in waits.items() if f is not None and f(z)], [],
+                         f"a wait for an end reads pid {z}, a zombie, as still there")
+        src = fread(os.path.abspath(__file__))
+        self.assertEqual(sorted(set(re.findall(r"until\(lambda: not ([A-Za-z_.]*(?:there|running))\(", src))),
+                         ["running"], "every wait for a process to end asks running()")
+
+    def test_G1_39_a_process_whose_state_cannot_be_read_fails_the_wait_and_never_passes_it(self):
+        """G1.39 (T251): three answers, never two. No such process (ENOENT, or ESRCH from a process that ended
+        during the read) is gone; any other failed read is neither gone nor running: the wait fails at once and
+        names the pid and the error."""
+        import errno
+        from unittest import mock
+        here = sys.modules[running.__module__]
+        me = os.getpid()
+        for err, gone in ((errno.ENOENT, True), (errno.ESRCH, True), (errno.EACCES, None), (errno.EIO, None)):
+            with self.subTest(err=errno.errorcode[err]):
+                with mock.patch.object(here, "open", create=True, side_effect=OSError(err, os.strerror(err))):
+                    if gone:
+                        self.assertIs(running(me), False)
+                    else:
+                        with self.assertRaises(AssertionError) as cm:
+                            self.until(lambda: not running(me), "an unreadable process to end", wait=2)
+                        self.assertIn(f"pid {me}", str(cm.exception))
+                        self.assertIn(errno.errorcode[err], str(cm.exception))
+                        self.assertNotIn("waited", str(cm.exception), "the wait ran out instead of failing at once")
+
+    def test_G1_39_a_running_process_reads_as_running_and_a_reaped_one_as_gone(self):
+        """G1.39 (T251): the two plain answers, read from /proc as they are."""
+        p = subprocess.Popen(["/bin/sleep", "30"])
+        try:
+            self.assertIs(running(p.pid), True)
+        finally:
+            p.kill()
+            p.wait()
+        self.assertIs(running(p.pid), False)
+
     def test_G2_91_on_a_mac_no_environment_value_is_read_from_a_commands_arguments(self):
         """G2.91 (T245), ruled 2026-12-11 for 0.1.12, read in the code while building G1.39 (no machine has shown it):
         on a Mac the environment is read through ps, which prints the command's arguments first and then the
