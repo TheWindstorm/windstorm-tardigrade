@@ -47,18 +47,26 @@ FLOOR = (3, 9)      # G5.11 (T58): the lowest Python this runs on (Apple's devel
 def too_old(found, floor=FLOOR, windows=None):
     """G5.11: the words for a Python below the floor; None at the floor or above. Asked before anything else is
     loaded or made. The whole file keeps to Python 3.6's grammar, so that an older python3 gets as far as this
-    and says so, instead of a SyntaxError that names no cause. G5.55 (T192): on Windows the words name python,
-    since python3 there is Windows' own stand-in from the Store, which runs nothing."""
+    and says so, instead of a SyntaxError that names no cause. G5.55 (T192): on Windows the words never name
+    python3, Windows' own stand-in from the Store, which runs nothing. G5.74 (T250): there
+    they lead with the Python launcher, py -3 (python.org's installer with its defaults puts only py on PATH),
+    with the install manager's setting first in PowerShell's form, so the step installs no Python by itself;
+    python only for a Python on PATH."""
     if tuple(found[:2]) >= tuple(floor):
         return None
     if windows is None:
         windows = sys.platform.startswith("win")
     py = "python" if windows else "python3"
-    return ("Windstorm Tardigrade stopped before doing anything: it runs on Python %d.%d or newer, and this %s "
-            "(%s) is Python %s. Nothing was made or changed. Next step: start it with a %s that is %d.%d or "
-            "newer (`%s --version` says which one a command line finds)."
-            % (floor[0], floor[1], py, sys.executable or "its path is not known", ".".join(str(x) for x in found[:3]),
-               py, floor[0], floor[1], py))
+    said = ("Windstorm Tardigrade stopped before doing anything: it runs on Python %d.%d or newer, and this %s "
+            "(%s) is Python %s. Nothing was made or changed. "
+            % (floor[0], floor[1], py, sys.executable or "its path is not known", ".".join(str(x) for x in found[:3])))
+    if windows:
+        return said + ("Next step: start it with a Python that is %d.%d or newer, by the Python launcher `py -3`; in "
+                       "PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version` says which one it "
+                       "finds (`python --version` only for a Python on PATH, with the same setting first)."
+                       % (floor[0], floor[1]))
+    return said + ("Next step: start it with a python3 that is %d.%d or newer (`python3 --version` says which one a "
+                   "command line finds)." % (floor[0], floor[1]))
 
 
 if too_old(sys.version_info):
