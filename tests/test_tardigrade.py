@@ -10880,10 +10880,29 @@ end(0)
         """T177: seen 2026-12-03 on a fresh desktop with no git: the plugin's install failed with "Executable not found
         in $PATH: git"; the README named Python and tmux only. The family's own wording, word for word."""
         readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
-        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add")]
+        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add TheWindstorm")]
         self.assertIn("You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: "
                       "sudo apt install git, typed in a terminal of your own.", need)
         self.assertIn("The one-file road below clones with it too.", need)
+
+    def test_G5_67_the_readmes_git_need_gives_a_line_for_each_system_it_names_and_for_windows(self):
+        """T230: the README gave git's line for a stock Ubuntu desktop only, while it names tmux's for Fedora and macOS
+        too; and seen 2026-12-12 on a stock Windows 11 seat with no Git: Claude Code's own catalog add ended "Failed to
+        clone marketplace repository: Command 'git' not found or is in an unsafe location". One git line for each
+        system the tmux line names, a line for Windows before the catalog add, and a line not seen is said so."""
+        readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add TheWindstorm")]
+        for tmux, git in (("`sudo apt install tmux`", "A stock Ubuntu desktop has none: sudo apt install git, typed in a "
+                                                      "terminal of your own."),
+                          ("`sudo dnf install tmux`", "On Fedora: sudo dnf install git, the same way."),
+                          ("`brew install tmux`", "On a Mac: the line for a Mac without git is not seen yet.")):
+            self.assertIn(tmux, need)
+            self.assertIn(git, need)
+        win = ("On Windows, Claude Code's `claude plugin marketplace add` below fails without it, with \"Failed to clone "
+               "marketplace repository: Command 'git' not found or is in an unsafe location\": first install Git for "
+               "Windows from https://git-scm.com yourself, then run the catalog add in a new terminal.")
+        self.assertIn(win, need)
+        self.assertLess(readme.index(win), readme.index("claude plugin marketplace add TheWindstorm"))
 
     def test_G5_63_the_skills_frontmatter_reads_in_strict_yaml_with_its_single_quotes_whole(self):
         """Seen 2026-12-06 in the workflow's skill-spec job on the 0.1.11 build (5d2c728): the description, in single

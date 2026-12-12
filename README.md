@@ -37,7 +37,11 @@ You need Linux or macOS, Python 3.9 or newer, and [tmux](https://github.com/tmux
 (Debian, Ubuntu), `sudo dnf install tmux` (Fedora) or `brew install tmux` (macOS, with Homebrew), typed in a terminal
 of your own, since the sudo lines ask for your password.
 You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: sudo apt install git,
-typed in a terminal of your own. The one-file road below clones with it too.
+typed in a terminal of your own. On Fedora: sudo dnf install git, the same way. On a Mac: the line for a Mac without
+git is not seen yet. On Windows, Claude Code's `claude plugin marketplace add` below fails without it, with "Failed
+to clone marketplace repository: Command 'git' not found or is in an unsafe location": first install Git for Windows
+from https://git-scm.com yourself, then run the catalog add in a new terminal. The one-file road below clones with it
+too.
 Python 3.9 is the lowest the tool runs on (the `python3` that comes with Apple's developer tools on macOS 13 is 3.9.6).
 On an older one every command stops at once, says which version it found, and makes nothing.
 
@@ -860,7 +864,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 357 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 358 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

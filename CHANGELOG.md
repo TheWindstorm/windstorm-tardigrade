@@ -23,6 +23,13 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **The README says how to get git on each system it names, and on Windows before the catalog add (T230, #240).** It
+  gave the line for a stock Ubuntu desktop only. Now it gives Fedora's too, says a Mac's line is not seen yet, and
+  says that on Windows Claude Code's `claude plugin marketplace add` fails without Git, in its own words ("Failed to
+  clone marketplace repository: Command 'git' not found or is in an unsafe location"), with the one next step: install
+  Git for Windows from git-scm.com yourself, then run the catalog add in a new terminal. Seen on a stock Windows 11
+  seat with no Git.
+
 - **The census, the record and `let-go` read whether a boot run will come from the boot service, the record timer and
   the installed copy (on a Mac, both launchd jobs), never from the setting `auto_revive` alone (T232, #245).** That
   setting is setup's own mark that it installed the boot service, and the boot run never reads it. Where a settings
