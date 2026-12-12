@@ -3524,6 +3524,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "T249",
+   "seen": "2026-12-11, two walks on the lab's Windows laptops over ssh: a PowerShell line of the shape powershell -c iex ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(...))) was refused at launch with only \"exec request failed on channel 0\", 3 of 3, while the same command sent plain ran 5 of 5. The lab's Windows laptops' keeper read Defender's own log: stock Microsoft Defender blocked each launch on a machine-learning verdict (Trojan:Win32/Commando.B!ml) about that command line. It judges content, so some lines of that shape pass and the next one may not. Released Tardigrade builds no PowerShell line today; its Windows version will build the lines its scheduled tasks and its starts run, and a person's Tardigrade blocked there would stop with no words of its own.",
+   "promise": "In the Windows version no command line Tardigrade builds runs decoded text (no iex of decoded text, no base64-wrapped PowerShell); each runs a plain command, or a file with -File. Tests: every command line the Windows version builds (setup's scheduled tasks, revive's starts, census's reads) is read by a test that fails on iex, Invoke-Expression, -EncodedCommand, FromBase64String or any base64 argument to PowerShell; the test fails on a line made of that shape. Proof: a walk in a stock-Defender seat of the lab's Windows laptops runs setup, census and a revive, counted as blocked or not from Defender's own log; CI's windows-2025 stands in only where its Defender is read as on.",
+   "codon": "G5.73",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 286,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T250",
    "seen": "2026-12-12, at a Windows 11 Pro desktop logon (Remote Desktop) on a seat of the lab's Windows laptops, with 0.1.11 and python.org's 3.14.11 installer: Install Now with its defaults (its first screen leaves \"Add python.exe to PATH\" unticked) left python.exe off PATH and put py on the user PATH; python and python3 ended in the Store's stand-in, \"Python was not found\", exit 9009. So the README's own Windows line, python -I windstorm-tardigrade\\scripts\\tardigrade.py setup, reached the stand-in, and its 9009 step (install Python from python.org and open a new terminal; if Python is installed, switch off the aliases) cannot help after that install. py -3 -I reached 0.1.11's Windows words: setup --dry-run and census exit 1, --version 0.1.11. The skill too names python -I first. And the script's own words for a Python older than 3.9, its first act on Windows, give the step `python --version`: after that install it reaches the stand-in, and where python.org's install manager is the only Python it can install one by itself. The installer's quiet uninstall (exit 0) left the Python Launcher and Python314 folder names and the Launcher's USER PATH entry. A FALSE, ruled 2026-12-12.",
    "promise": "On Windows the README and SKILL.md lead with py -3 -I; python -I comes only for a Python on PATH. Each such line sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first in the form of the shell that runs it, and the text names the shell: the README's line is PowerShell's ($env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...), with no prefix; the skill gives Git Bash's (PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I ...) and PowerShell's. The 9009 step names py -3 -I first, and the alias step only for a Python on PATH. Code as well as words: the script's words for a Python older than 3.9 on Windows give py -3 --version with the setting in PowerShell's form, and python --version only for a Python on PATH. A test reads both places and the printed words in order.",
@@ -3533,7 +3547,7 @@
    "ship_in": "0.1.12",
    "test": "test_G5_74_on_windows_the_readme_and_the_skill_lead_with_py_3_and_set_the_install_manager_off_first",
    "proven": "",
-   "issue": null,
+   "issue": 288,
    "moved_why": "",
    "moved_by_person": "",
    "proof_owed": "seen as typed before the tag: the README's PowerShell line in a new PowerShell after python.org's Install Now with its defaults, reaching the Windows words; the skill's Git Bash line in Claude Code's Bash tool on Windows; the too-old words' step as typed beside a Python older than 3.9; and on a wiped seat with only python.org's install manager, runtimes read before and after, that neither line installs a Python"
