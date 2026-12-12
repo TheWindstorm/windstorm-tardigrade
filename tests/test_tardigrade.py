@@ -1733,6 +1733,61 @@ class Record(Base):
                     self.kill(p)
             self.reboot()
 
+    def test_G2_91_on_a_mac_no_environment_value_is_read_from_a_commands_arguments(self):
+        """G2.91 (T245), ruled 2026-12-11 for 0.1.12, read in the code while building G1.39 (no machine has shown it):
+        on a Mac the environment is read through ps, which prints the command's arguments first and then the
+        environment, split on blanks. A word of an argument that looks like NAME=value was read as the environment's:
+        an interactive start with a prompt holding CLAUDE_CODE_CHILD_SESSION= read as a child (a child gets no row, so
+        a new session was not brought back after a restart), a token's name gave a wrong login print, and
+        CLAUDE_CONFIG_DIR= pointed the session-file read elsewhere. Now every value is read from the environment
+        part alone (the arguments are read alone too and taken off the front), and where the two reads do not agree
+        the environment is not read: the third answer. Read in process with ps's lines given (no Mac ran this). And
+        a session on the record, running with the child marker, is never started a second time by a revive: the
+        ids running Claudes hold are read from every Claude of this account, a child too (this held before the
+        change; it is kept here so that it stays so)."""
+        tg = self.load_tool()
+        tg.MAC = True
+        tg.HOME = "/Users/you"
+        h = "HOME=/Users/you USER=you"
+        for args, env, alone, key, want in (
+                ("claude do it with CLAUDE_CODE_CHILD_SESSION=1", h, None, "child", False),
+                ("claude", "CLAUDE_CODE_CHILD_SESSION=1 " + h, None, "child", True),
+                ("claude try ANTHROPIC_API_KEY=sk-made-up", h, None, "token_keys", []),
+                ("claude", "ANTHROPIC_API_KEY=sk-made-up " + h, None, "token_keys", ["ANTHROPIC_API_KEY"]),
+                ("claude look in CLAUDE_CONFIG_DIR=/x", h, None, "config_dir", ""),
+                ("claude", "CLAUDE_CONFIG_DIR=/x " + h, None, "config_dir", "/x"),
+                # the two reads do not agree (the process changed between them): not read, nothing taken from it
+                ("claude --continue", "ANTHROPIC_API_KEY=sk-made-up " + h, "claude --resume", "read", False),
+                ("claude --continue", "ANTHROPIC_API_KEY=sk-made-up " + h, "claude --resume", "token_keys", []),
+                ("claude", h, None, "read", True)):
+            whole, first = f"{args} {env}\n", (alone or args) + "\n"
+            tg.run = lambda cmd, *x, w=whole, f=first, **k: (0, w if cmd[1] == "eww" else f)
+            self.assertEqual(tg.env_facts(4242)[key], want, (key, args, env))
+        self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        other = os.path.join(os.path.dirname(self.sock), "kid")
+        held = lambda: [x for x in self.launches() if x["sid"] == b]
+        kid = None
+        try:
+            first = held()[-1]["pid"]
+            self.kill(first)
+            self.until(lambda: not self.pid_there(first), "beta's Claude to end")
+            n = len(held())
+            self.assertEqual(self.tmux(other, "new-session", "-d", "-s", "kid", "-c", self.work,
+                                       f"CLAUDE_CODE_CHILD_SESSION=1 claude --resume {b}")[0], 0)
+            self.until(lambda: len(held()) == n + 1, "the child-marked Claude holding beta's conversation to start")
+            kid = held()[-1]["pid"]
+            n = len(held())
+            rc, out = self.tg("revive")
+            time.sleep(2)
+            self.assertEqual(len(held()), n, f"a second copy of a session that runs with the child marker:\n{out}")
+            self.assertIn("skip  Beta Lane: already running on this machine", out)
+        finally:
+            if kid and self.pid_there(kid):
+                self.kill(kid)
+            self.reboot()
+
     def test_G1_18_a_failed_pane_or_process_read_leaves_the_record_as_it_was(self):
         """T55, seen 2026-11-23 in a probe on 0.1.8.2 and on the 0.1.9 candidate: with tmux list-panes failing, record
         rewrote both sessions from their tmux places to "no terminal" under new names, so the next restore would put

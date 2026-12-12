@@ -3281,6 +3281,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "T245",
+   "seen": "2026-12-11, read in the code while building T244 (G1.39), no machine has shown it: on a Mac Tardigrade reads a Claude process's environment through ps eww, which prints the command's arguments first and then the environment, all split on blanks, so a word of an argument that looks like NAME=value was read as the environment's. An interactive start with a prompt holding CLAUDE_CODE_CHILD_SESSION= read as a child of another session; a child gets no row, so a new session started that way was not brought back after the next restart. A token's name in a prompt gave a wrong login print (the session came back as \"needs you\"), and CLAUDE_CONFIG_DIR= in a prompt pointed the session-file read at another folder (it held the rows, the safe side). Linux reads /proc/PID/environ, which holds no arguments. Read whether a session on the record, running with the marker, could be started a second time: no, the ids running Claudes hold are read from every Claude of the account, a child too. Ruled 2026-12-11: due 0.1.12, since the child marker can lose a session at a restart.",
+   "promise": "On a Mac every value Tardigrade reads from a process's environment (the child marker, the login print, CLAUDE_CONFIG_DIR, HOME, the account and the carried settings) comes from the environment part alone: the arguments are read alone too (ps ww) and taken off the front of the ps eww line. Where the two reads do not agree (the process changed between them), its environment is not read: the third answer, never \"no token, no folder, not a child\". A session on the record that runs with the child marker is never started a second time by a revive. Held by in-process cases with ps's lines given; no Mac has run it: before the 0.1.12 tag it is owed one read-only sighting on a real Mac, with T244's. Tests: one case per read (child marker, login print, config folder) with the value in an argument and in the environment, and two reads that do not agree; seen red on the code before the change. And a session on the record, running with the child marker, is not started again by a revive (held before the change, kept so).",
+   "codon": "G2.91",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_91_on_a_mac_no_environment_value_is_read_from_a_commands_arguments",
+   "proven": "",
+   "issue": 277,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T228",
    "seen": "2026-12-09, on a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3, tmux 3.4), with 0.1.11 (its script sha256 a1a5114a6ea50a59), lingering off: the installed copy was cut inside a line, from 494504 to 247328 bytes and then to 247327 (PLANTED), its version line kept. The census rightly said the copy is not the one setup wrote. `setup --dry-run` with the 0.1.11 script said \"this script is version 0.1.11; installed now: version 0.1.11 (the same)\": it compares the version line only, so it called half a file the same as the script it would copy. A FALSE, ruled 2026-12-09. 2026-12-09, the same sitting: setup itself, run on each of three cut copies (cut inside a line, short by its last byte, a line taken out; PLANTED), wrote the copy anew and said of the copy that stood there \"Installed copy: version 0.1.11 now; before this setup: version 0.1.11 (the same).\"",
    "promise": "Before it says \"the same\", setup's dry run, and setup's own line on the copy that stood there before it, compare the installed copy's size and sum with the script's; where they differ each says the copy differed (the dry run: that setup would write it again; setup: that it wrote it again), and where the copy cannot be read each says so. A test reads the dry run and setup with a cut copy, a copy short by one byte and an unreadable copy, each with its version line kept.",
