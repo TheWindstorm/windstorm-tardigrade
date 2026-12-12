@@ -11140,6 +11140,33 @@ end(0)
             self.assertIn("start it with a python3 that is 3.9 or newer (`python3 --version` says which one a command "
                           "line finds).", tg.too_old(old, windows=False))
 
+    def test_G5_74_the_scripts_first_line_and_setups_copy_name_python3_so_the_install_manager_installs_nothing(self):
+        """T250: the README's python3 lines (the clone install, and the installed copy's uninstall and commands) set no
+        PYTHON_MANAGER_AUTOMATIC_INSTALL. They may go without it only because of the script's first line. python.org's
+        install manager on Windows reads that line: a python or python3 launch of a script that starts
+        #!/usr/bin/env python3 stops with NoInstallsError and installs nothing (seen 2026-12-12 on Windows 11 machines
+        read clean before), while the same script with no first line makes it install a Python by itself. So the
+        script's first line is held exactly, and setup's copy, which the installed copy's lines start, keeps it byte
+        for byte."""
+        first = b"#!/usr/bin/env python3\n"
+        why = ("the first line must stay exactly #!/usr/bin/env python3: on Windows python.org's install manager reads it, "
+               "and only with it does a python3 launch of the script install nothing by itself")
+
+        def raw(path):
+            with open(path, "rb") as f:
+                return f.read()
+
+        whole = raw(SCRIPT)
+        self.assertEqual(whole[:len(first)], first, why)
+        self.boot_answers("enabled", "active", copy=False)
+        self.bus_meant()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        kept = raw(copy)
+        self.assertEqual(kept[:len(first)], first, "setup's copy: " + why)
+        self.assertEqual(kept, whole, "setup's copy is the script byte for byte")
+
     def test_G5_63_the_skills_frontmatter_reads_in_strict_yaml_with_its_single_quotes_whole(self):
         """Seen 2026-12-06 in the workflow's skill-spec job on the 0.1.11 build (5d2c728): the description, in single
         quotes, held "a person's" with its apostrophe not doubled, and a strict YAML reader stopped there. This suite
