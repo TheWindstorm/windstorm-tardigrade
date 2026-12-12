@@ -4,6 +4,7 @@ They run a stand-in `claude` (tests/fake_claude.py) inside a private tmux folder
 real session, no real tmux server and no service is touched. Linux only. Run: python3 -m unittest -v
 """
 import ast
+import errno
 import glob
 import hashlib
 import importlib.util
@@ -106,13 +107,27 @@ def fread(path):
         return f.read()
 
 
+class CannotRead(AssertionError):
+    """G1.39 (T251): a process whose state could not be read is neither gone nor running; a wait fails on it"""
+
+
 def running(pid):
-    """the process is there and not a zombie waiting for its parent to read its exit"""
+    """the process is there and not a zombie waiting for its parent to read its exit.
+    Three answers (G1.39, T251): True, running; False, gone (no such process: ENOENT, or ESRCH from one that ended
+    during the read; or a zombie); and could not be read (any other error): CannotRead, so that a wait for an end
+    fails at once and names why, and never passes on it"""
     try:
         with open(f"/proc/{pid}/stat") as f:
-            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
-    except (OSError, IndexError):
+            text = f.read()
+    except (FileNotFoundError, ProcessLookupError):
         return False
+    except OSError as e:
+        raise CannotRead(f"pid {pid}: its state could not be read: {errno.errorcode.get(e.errno, e.errno)} "
+                         f"({e.strerror})") from e
+    try:
+        return text.rsplit(")", 1)[1].split()[0] != "Z"
+    except IndexError:
+        raise CannotRead(f"pid {pid}: its state could not be read from {text[:200]!r}") from None
 
 
 def start_time(pid):
@@ -915,16 +930,8 @@ class Base(unittest.TestCase):
                 self.kill(servers[-1])
         end = time.time() + WAIT
         while time.time() < end and (any(self.tmux(s, "list-sessions")[0] == 0 for s in self.sockets())
-                                     or any(self.pid_there(p) for p in servers)):
+                                     or any(running(p) for p in servers)):
             time.sleep(0.3)
-
-    @staticmethod
-    def pid_there(pid):
-        try:
-            os.kill(pid, 0)
-            return True
-        except ProcessLookupError:
-            return False
 
     def table(self):
         return jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
@@ -1661,8 +1668,9 @@ class Record(Base):
 
         def still_there(pid, sent):
             # one red in a whole suite (2026-12-11, load near 20) waited 40 s here with nothing to show why: an
-            # end that ran late, or an ended process its parent had not read yet (pid_there reads that as there).
-            # What /proc says of it and of its parent at that moment, and whether the signal was sent.
+            # end that ran late, or an ended process its parent had not read yet (the wait then asked os.kill(pid, 0),
+            # which reads that as there: T251). What /proc says of it and of its parent at that moment, and whether
+            # the signal was sent.
             mask = {}
             try:
                 with open(f"/proc/{pid}/status") as f:
@@ -1680,7 +1688,7 @@ class Record(Base):
         def beta_down():
             first = [x for x in self.launches() if x["sid"] == b][-1]["pid"]
             sent = self.kill(first)
-            self.until(lambda: not self.pid_there(first), "beta's Claude to end", say=lambda: still_there(first, sent))
+            self.until(lambda: not running(first), "beta's Claude to end", say=lambda: still_there(first, sent))
 
         held = lambda: [x for x in self.launches() if x["sid"] == b]
         try:
@@ -1700,7 +1708,7 @@ class Record(Base):
             self.assertNotIn("CANNOT TELL", self.tg("census")[1])
             alpha = [x for x in self.launches() if x["sid"] == a][-1]["pid"]
             self.kill(alpha)                                     # the rows go on: one that ended leaves the record
-            self.until(lambda: not self.pid_there(alpha), "alpha's Claude to end")
+            self.until(lambda: not running(alpha), "alpha's Claude to end")
             rc, out = self.tg("record")
             self.assertEqual([r["session_id"] for r in self.table()["lanes"]], [b], out)
             # 3. the same Claude under another HOME, its environment unread: cannot tell, never "not ours"
@@ -1714,7 +1722,7 @@ class Record(Base):
             self.assertNotIn(oh, out, "the other HOME is never printed")
             # 2. this HOME, started with --continue and no file yet: the hold of G1.37 stands
             self.kill(theirs)
-            self.until(lambda: not self.pid_there(theirs), "the Claude under another HOME to end")
+            self.until(lambda: not running(theirs), "the Claude under another HOME to end")
             mine = plant(self.home, "this")
             n = len(held())
             rc, out = self.tg("revive")
@@ -1729,9 +1737,66 @@ class Record(Base):
                     self.assertNotIn(oh, fread(p), f"{f} keeps nothing of another HOME")
         finally:
             for p in own:
-                if self.pid_there(p):
+                if running(p):
                     self.kill(p)
             self.reboot()
+
+    def zombie(self):
+        """a child of this test process that has ended and that nobody has read yet: state Z until it is reaped"""
+        p = subprocess.Popen(["/bin/true"])
+        self.addCleanup(p.wait)
+        end = time.time() + WAIT
+        while time.time() < end:
+            try:
+                with open(f"/proc/{p.pid}/stat") as f:
+                    if f.read().rsplit(")", 1)[1].split()[0] == "Z":
+                        return p.pid
+            except (OSError, IndexError):
+                pass
+            time.sleep(0.05)
+        self.fail(f"pid {p.pid} never became a zombie")
+
+    def test_G1_39_an_ended_claude_its_parent_has_not_read_yet_is_gone_to_every_wait(self):
+        """G1.39 (T251), ruled 2026-12-12 for 0.1.12. Seen once in CI (Python 3.14): a wait for a stand-in Claude to
+        end read it with os.kill(pid, 0), which finds a zombie there, and ran out with the process already ended,
+        its tmux server not yet having read its exit. The script's process list leaves a zombie out of what is
+        running. Every wait for an end reads a zombie as gone."""
+        z = self.zombie()
+        waits = {"running": running, "Base.pid_there": getattr(Base, "pid_there", None)}
+        self.assertEqual([n for n, f in waits.items() if f is not None and f(z)], [],
+                         f"a wait for an end reads pid {z}, a zombie, as still there")
+        src = fread(os.path.abspath(__file__))
+        self.assertEqual(sorted(set(re.findall(r"until\(lambda: not ([A-Za-z_.]*(?:there|running))\(", src))),
+                         ["running"], "every wait for a process to end asks running()")
+
+    def test_G1_39_a_process_whose_state_cannot_be_read_fails_the_wait_and_never_passes_it(self):
+        """G1.39 (T251): three answers, never two. No such process (ENOENT, or ESRCH from a process that ended
+        during the read) is gone; any other failed read is neither gone nor running: the wait fails at once and
+        names the pid and the error."""
+        from unittest import mock
+        here = sys.modules[running.__module__]
+        me = os.getpid()
+        for err, gone in ((errno.ENOENT, True), (errno.ESRCH, True), (errno.EACCES, None), (errno.EIO, None)):
+            with self.subTest(err=errno.errorcode[err]):
+                with mock.patch.object(here, "open", create=True, side_effect=OSError(err, os.strerror(err))):
+                    if gone:
+                        self.assertIs(running(me), False)
+                    else:
+                        with self.assertRaises(AssertionError) as cm:
+                            self.until(lambda: not running(me), "an unreadable process to end", wait=2)
+                        self.assertIn(f"pid {me}", str(cm.exception))
+                        self.assertIn(errno.errorcode[err], str(cm.exception))
+                        self.assertNotIn("waited", str(cm.exception), "the wait ran out instead of failing at once")
+
+    def test_G1_39_a_running_process_reads_as_running_and_a_reaped_one_as_gone(self):
+        """G1.39 (T251): the two plain answers, read from /proc as they are."""
+        p = subprocess.Popen(["/bin/sleep", "30"])
+        try:
+            self.assertIs(running(p.pid), True)
+        finally:
+            p.kill()
+            p.wait()
+        self.assertIs(running(p.pid), False)
 
     def test_G2_91_on_a_mac_no_environment_value_is_read_from_a_commands_arguments(self):
         """G2.91 (T245), ruled 2026-12-11 for 0.1.12, read in the code while building G1.39 (no machine has shown it):
@@ -1772,7 +1837,7 @@ class Record(Base):
         try:
             first = held()[-1]["pid"]
             self.kill(first)
-            self.until(lambda: not self.pid_there(first), "beta's Claude to end")
+            self.until(lambda: not running(first), "beta's Claude to end")
             n = len(held())
             self.assertEqual(self.tmux(other, "new-session", "-d", "-s", "kid", "-c", self.work,
                                        f"CLAUDE_CODE_CHILD_SESSION=1 claude --resume {b}")[0], 0)
@@ -1784,7 +1849,7 @@ class Record(Base):
             self.assertEqual(len(held()), n, f"a second copy of a session that runs with the child marker:\n{out}")
             self.assertIn("skip  Beta Lane: already running on this machine", out)
         finally:
-            if kid and self.pid_there(kid):
+            if kid and running(kid):
                 self.kill(kid)
             self.reboot()
 
@@ -1865,7 +1930,7 @@ class Record(Base):
             pid = pid_of(sid)
             self.kill(pid)
             until = time.time() + WAIT
-            while self.pid_there(pid) and time.time() < until:
+            while running(pid) and time.time() < until:
                 time.sleep(0.2)
             rc, out = self.tg("record")
             self.assertEqual(rc, 0, out)
@@ -2022,7 +2087,7 @@ class Record(Base):
             for pid in pids:
                 self.kill(pid)
             until = time.time() + WAIT
-            while any(self.pid_there(x) for x in pids) and time.time() < until:
+            while any(running(x) for x in pids) and time.time() < until:
                 time.sleep(0.2)
 
         def step_after(text, head):     # the line after the census's sentence that begins with head
@@ -4671,10 +4736,10 @@ class Revive(Base):
         # 1. TERM to the shell alone: it waits for Claude Code, which goes on
         self.assertTrue(self.kill(shell))          # by its exact id, shown to be this test's
         time.sleep(1)
-        self.assertTrue(self.pid_there(shell) and self.pid_there(row["pid"]))
+        self.assertTrue(running(shell) and running(row["pid"]))
         # 2. TERM to Claude Code too, as a stop of the scope sends it: the shell ends, no shell is kept, the pane goes
         self.kill(row["pid"])
-        self.until(lambda: not self.pid_there(shell), "the pane's shell to end")
+        self.until(lambda: not running(shell), "the pane's shell to end")
         self.until(lambda: self.tmux(self.sock, "has-session", "-t", "=alpha")[0] != 0, "its tmux session to go")
         cen = self.tg("census")[1]
         self.assertIn("Alpha Lane", cen.split("\nDOWN")[1], cen)
@@ -4685,7 +4750,7 @@ class Revive(Base):
         shell = int(self.pane("pane_pid"))
         self.kill(row["pid"])
         self.until(lambda: self.pane("pane_current_command") == "bash", "the shell kept in its place")
-        self.assertTrue(self.pid_there(shell))
+        self.assertTrue(running(shell))
 
     def test_G2_71_a_lock_left_by_a_revive_names_only_the_cause_it_can_tell_and_a_stopped_boot_run_says_so(self):
         # T155: seen 2026-11-26, a last logout ended the boot run before its count; the next revive took its lock over
@@ -6829,7 +6894,7 @@ class Revive(Base):
             # that was this server's only session if nothing else is there: tmux then ends the server, and a start
             # that reaches it while it ends fails (seen once in a whole run, and by hand on tmux 3.4)
             if not self.tmux(self.sock, "list-sessions", "-F", "#{session_id}")[1].strip():
-                self.until(lambda: not self.pid_there(int(server)), "the tmux server of the plant's asking to end")
+                self.until(lambda: not running(int(server)), "the tmux server of the plant's asking to end")
         return name.replace("#", "##") if self.reads_names else name
 
     def a_hash_in_each_place(self):
