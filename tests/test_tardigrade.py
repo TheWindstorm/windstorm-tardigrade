@@ -2708,6 +2708,124 @@ class Revive(Base):
         self.back(sid, "a waiting screen under a shell that stays")
         self.assertEqual(cmdline_of(int(self.pane("pane_pid"))).split()[:2], ["bash", "-ic"], "and so is the start shell")
 
+    # ----- G5.72 (T247): a waiting screen is never the end of its session's road
+    def screen_text(self, session="alpha"):
+        return self.tmux(self.sock, "capture-pane", "-p", "-J", "-t", f"={session}:")[1]     # -J: a wrapped line whole
+
+    def unmarked_screen(self):
+        """T247, seen on a real Mac running 0.1.9: the revive made Alpha Lane's waiting screen and stopped, and the mark
+        that tells a revive the screen is its own was not on the screen's tmux session (0.1.9 set it in a second tmux
+        call). Here the revive stops at its planted point right after the screen, and the mark is taken off as 0.1.9
+        left it. Beta Lane runs (started by hand), so a record pass is an ordinary one. -> Alpha Lane's id"""
+        sid = self.one_up_one_down()
+        self.other_up()
+        n = len(self.launches())
+        rc, out = self.tg("revive", TARDIGRADE_FAKE_STOP_AT="screen_made:1")
+        self.assertEqual(rc, 137, f"the planted stop was not reached: {out}")
+        self.assertEqual(self.tmux(self.sock, "set-option", "-u", "-t", "=alpha:", "@tardigrade_waiting")[0], 0)
+        self.assertEqual(self.mark(mark="@tardigrade_waiting"), "", "no mark, as 0.1.9 left the screen")
+        self.assertEqual(cmdline_of(int(self.pane("pane_pid"))).split()[-2:], ["wait", sid],
+                         "the pane's own process is the waiting screen")
+        self.until(lambda: "has stopped" in self.screen_text(), "the screen says its restore has stopped")
+        self.assertEqual(len(self.launches()), n, "nothing was started")
+        return sid
+
+    def to_down_list(self, sid):
+        """the record as 0.1.9's left it: the session moved to the down list, its waiting screen still standing"""
+        path = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        t = jload(path)
+        row = [r for r in t["lanes"] if r["session_id"] == sid]
+        self.assertEqual(len(row), 1, t)
+        t["lanes"] = [r for r in t["lanes"] if r["session_id"] != sid]
+        t["down"] = t["down"] + [dict({k: v for k, v in row[0].items() if not k.startswith(("lost", "not_started"))},
+                                      down_since=int(time.time()))]
+        jdump(t, path)
+        self.assertEqual((self.names(), self.names("down")), (["Beta Lane"], ["Alpha Lane"]))
+
+    def started_once_in_its_screen(self, sid, n, case, out):
+        """the session started exactly once, in the tmux session that held its screen, whose pane now runs it; no
+        waiting-screen mark, no other tmux session; the census counts it running and names no stopped screen"""
+        new = self.wait_launches(n + 1, said=f"{case}: {out}")[-1]
+        self.assertEqual(new["argv"][new["argv"].index("--resume") + 1], sid, f"{case}: {out}")
+        time.sleep(3)
+        self.assertEqual(len(self.launches()), n + 1, f"{case}: started once: {out}")
+        self.assertEqual(sorted(self.tmux(self.sock, "list-panes", "-a", "-F", "#{session_name}")[1].split()),
+                         ["alpha", "beta"], case)
+        self.assertNotIn(" wait ", " " + cmdline_of(int(self.pane("pane_pid"))) + " ", f"{case}: the screen is gone")
+        self.assertEqual(self.mark(mark="@tardigrade_waiting"), "", case)
+        d = json.loads(self.tg("census", "--json")[1])
+        self.assertEqual((d["waiting_stopped"], sorted(r["name"] for r in d["sessions"]["down"])), (0, []), case)
+
+    def test_G5_72_a_waiting_screen_with_no_mark_is_known_by_its_process_and_its_printed_step_brings_it_back(self):
+        """T247 (G5.72): (a) a screen with no mark is known as the screen of the session its program waits for, read
+        from the pane's process: the census names it under WAITING, STOPPED with one next step, and a record pass
+        keeps the session on the list a revive reads; (c) on the down list, as 0.1.9's record left it, the census
+        still names it, and the step the screen prints, run word for word through /bin/sh, starts the session once,
+        in that tmux session. At 0.1.9 a plain `tardigrade revive` started nothing and the screen stood two days."""
+        sid = self.unmarked_screen()
+        d = json.loads(self.tg("census", "--json")[1])
+        self.assertEqual([r["name"] for r in d["sessions"]["waiting_stopped"]], ["Alpha Lane"],
+                         f"(a) the census knows the screen by its process: {d['sessions']}")
+        out = self.tg("census")[1]
+        block = out[out.index("WAITING, STOPPED"):] if "WAITING, STOPPED" in out else ""
+        self.assertIn("Alpha Lane", block.split("\n\n")[0], out)
+        self.assertNotIn("is in the way", out, "(a) its own screen is never someone's tmux session in the way")
+        rc, said = self.tg("record")
+        self.assertEqual((rc, self.names(), self.names("down")), (0, ["Alpha Lane", "Beta Lane"], []),
+                         f"(a) a record never moves to the down list a session whose screen stands: {said}")
+        # (c) the record as 0.1.9's left it
+        self.to_down_list(sid)
+        d = json.loads(self.tg("census", "--json")[1])
+        self.assertEqual([r["name"] for r in d["sessions"]["waiting_stopped"]], ["Alpha Lane"],
+                         f"(c) on the down list, its standing screen is named: {d['sessions']}")
+        screen = self.screen_text()
+        lines = [x.strip() for x in screen.splitlines()]
+        at = [i for i, x in enumerate(lines) if x.startswith("To go on, run:")]
+        self.assertEqual(len(at), 1, screen)
+        step = lines[at[0]][len("To go on, run:"):].strip() or lines[at[0] + 1]
+        n = len(self.launches())
+        r = subprocess.run(["/bin/sh", "-c", step], capture_output=True, text=True, timeout=240, env=self.env)
+        self.assertEqual(r.returncode, 0, f"(c) the screen's step, word for word: {step!r}: {r.stdout + r.stderr}")
+        self.started_once_in_its_screen(sid, n, "(c) the screen's step", r.stdout + r.stderr)
+
+    def test_G5_72_revive_only_starts_a_session_whose_unmarked_screen_stands_on_the_down_list_in_that_place(self):
+        """T247 (G5.72), part (b): `revive --only NAME` reads the down list (0.1.9's did not), and starts the session
+        once, in the tmux session its screen holds, though that screen carries no mark"""
+        sid = self.unmarked_screen()
+        self.to_down_list(sid)
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--only", "Alpha Lane")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("busy", out, "its own waiting screen is never someone's busy program")
+        self.started_once_in_its_screen(sid, n, "revive --only", out)
+
+    def test_G5_72_a_pane_that_runs_another_program_of_the_same_name_is_never_taken_for_a_screen(self):
+        """T247 (G5.72): only Tardigrade's own waiting program is a screen. A program of the same file name at
+        another path, run with the same words (`wait` and the session's id), in the session's own tmux session, is
+        someone's program: no revive ends it or starts the session beside it, and the census never calls it a
+        waiting screen"""
+        sid = self.one_up_one_down()
+        self.other_up()
+        other = os.path.join(self.home, "elsewhere")
+        os.makedirs(other)
+        fake = os.path.join(other, "tardigrade.py")
+        with open(fake, "w", encoding="utf-8") as f:
+            f.write("import time\nwhile True:\n    time.sleep(1)\n")
+        self.assertEqual(self.tmux(self.sock, "new-session", "-d", "-s", "alpha", "-c", other,
+                                   f"exec {shlex.quote(sys.executable)} -I {shlex.quote(fake)} wait {sid}")[0], 0)
+        pid = self.pane("pane_pid")
+        self.until(lambda: cmdline_of(int(pid)).split()[-3:] == [fake, "wait", sid], "the other program runs")
+        d = json.loads(self.tg("census", "--json")[1])
+        self.assertEqual((d["waiting_stopped"], d["coming_back"]), (0, 0), d["sessions"])
+        n = len(self.launches())
+        rc, out = self.tg("revive")
+        time.sleep(3)
+        self.assertEqual(len(self.launches()), n, f"nothing started beside it: {out}")
+        self.assertEqual((self.pane("pane_pid"), running(int(pid))), (pid, True), f"it was not ended: {out}")
+        self.assertEqual(cmdline_of(int(pid)).split()[-3:], [fake, "wait", sid])
+        self.assertIn("Alpha Lane", out)
+        self.kill(int(pid))                                 # this test's own program, by its pid
+
     def another_program(self, conf, rc):
         """T88, case 2: the shell's start files put another program into the pane. The give-up line names it; a
         revive that meets it before the step does not touch it, names it and counts the session as not started,
@@ -13313,7 +13431,7 @@ end(0)
                     self.assertTrue(line.endswith(said), line)
         self.assertGreater(n, 30)
         for text in texts[:1]:      # each hint by its own words, so that a word of it that changes is seen here
-            for words in ("Run `tardigrade revive` to bring them back.", "`tardigrade revive` brings them back.",
+            for words in ("To bring them back, run the command on the next line.", "`tardigrade revive` brings them back.",
                           "To bring one back: `tardigrade revive --only NAME`", "`tardigrade revive` tries them again.",
                           "have it answered after a restart: tardigrade trust on", "A restart now brings back the sessions",
                           "then `tardigrade revive --only NAME` attaches one.", "and a revive starts it that way.",
@@ -14682,7 +14800,12 @@ class Windows(Base):
         self.assertIn("Gamma Lane", [r["name"] for r in d["sessions"]["waiting_stopped"]])
         out = self.tg("census")[1]
         self.assertIn("WAITING, STOPPED: a waiting screen holds its place, but no restore is running", out)
-        self.assertIn("Run `tardigrade revive`", out)
+        lines = out.splitlines()
+        at = [i for i, x in enumerate(lines) if x.startswith("WAITING, STOPPED")]
+        self.assertTrue(lines[at[0]].endswith("To bring them back, run the command on the next line."), out)
+        # G5.72 (T247): the step is the real line, one a shell runs as printed
+        self.assertTrue(lines[at[0] + 1].startswith(shlex.quote(sys.executable) + " -I ")
+                        and lines[at[0] + 1].endswith(" revive"), out)
 
     def test_G4_8_revive_only_says_what_it_did_about_the_tab(self):
         herdr = self.script("herdr", fread(FAKE_HERDR))
@@ -16211,11 +16334,12 @@ class Invariants(unittest.TestCase):
     def test_INV1_it_never_ends_a_session(self):
         for word in ("kill-pane", "kill-window", "SIGKILL", "pkill", "killall"):
             self.assertNotIn(word, self.src, word)
-        # the tmux sessions it ends are its own: its waiting screen, from one function, after checking the mark
+        # the tmux sessions it ends are its own: its waiting screen, from one function, after checking that the pane runs
+        # our waiting program for that session (G5.72)
         self.assertEqual(self.src.count("kill-session"), 1)
         end = self.src[self.src.index("def end_waiting_screen("):self.src.index("def write_progress(")]
         self.assertIn("kill-session", end)
-        self.assertLess(end.index("if is_waiting(sock, name):"), end.index("kill-session"))
+        self.assertLess(end.index("if is_waiting(sock, name, sid):"), end.index("kill-session"))
         import re
         # T200 (G5.60): the one tmux server it ends is the one it started to ask tmux how it takes a name: on a socket
         # in a folder it made new, from one function, by that socket alone; never a person's socket

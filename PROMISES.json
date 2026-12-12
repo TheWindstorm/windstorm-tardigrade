@@ -3525,6 +3525,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "T247",
+   "seen": "2026-12-11, read only on a real Mac running the released 0.1.9: one session stood about two days at Tardigrade's own screen \"The restore that was bringing it back has stopped. To go on, run: tardigrade revive\", with nobody told. At the boot run the revive made the session's waiting screen, but the mark on its tmux session that tells a revive the screen is its own was not on it (read: unset); 0.1.9 set it in a second tmux call after making the screen, and why that call did not take is not in the log. Every later try read the screen as someone's busy program (\"its tmux session is busy (Python); not touching it\"); after 23 tries the run gave up. The screen ignores Ctrl+C, terminate and hangup, so it stood. The record then moved the session to the down list, which a plain `tardigrade revive` does not read, so the screen's own advice started nothing (0.1.9's `revive --only` did not read that list either). 0.1.11 makes the screen and its mark in one tmux call, but a screen left without its mark by an older version is still not known as Tardigrade's: the census and revive tell a screen by its mark alone.",
+   "promise": "A waiting screen is never the end of its session's road. A tmux pane that runs Tardigrade's own waiting program is known as the screen of the session whose id that program waits for, read from the pane's process, whether or not its tmux session carries Tardigrade's mark. The census names it: whose screen it is, that its restore stopped, and one next step that works. The record never moves to the down list a session whose waiting screen stands (it never started). `tardigrade revive`, run word for word as the screen prints it, starts that session once, in that place; `revive --only` does too. Nothing else in such a pane is ever ended, and a pane whose program cannot be read is not taken for a screen. Tests: a screen made as 0.1.9 made it, with no mark, its session moved to the down list by a record: the census names it; the screen's printed step, run through /bin/sh, starts the session exactly once in that tmux session; a pane running any other program of the same name is left alone.",
+   "codon": "G5.72",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G5_72_a_waiting_screen_with_no_mark_is_known_by_its_process_and_its_printed_step_brings_it_back",
+   "proven": "",
+   "issue": 281,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T249",
    "seen": "2026-12-11, two walks on the lab's Windows laptops over ssh: a PowerShell line of the shape powershell -c iex ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String(...))) was refused at launch with only \"exec request failed on channel 0\", 3 of 3, while the same command sent plain ran 5 of 5. The lab's Windows laptops' keeper read Defender's own log: stock Microsoft Defender blocked each launch on a machine-learning verdict (Trojan:Win32/Commando.B!ml) about that command line. It judges content, so some lines of that shape pass and the next one may not. Released Tardigrade builds no PowerShell line today; its Windows version will build the lines its scheduled tasks and its starts run, and a person's Tardigrade blocked there would stop with no words of its own.",
    "promise": "In the Windows version no command line Tardigrade builds runs decoded text (no iex of decoded text, no base64-wrapped PowerShell); each runs a plain command, or a file with -File. Tests: every command line the Windows version builds (setup's scheduled tasks, revive's starts, census's reads) is read by a test that fails on iex, Invoke-Expression, -EncodedCommand, FromBase64String or any base64 argument to PowerShell; the test fails on a line made of that shape. Proof: a walk in a stock-Defender seat of the lab's Windows laptops runs setup, census and a revive, counted as blocked or not from Defender's own log; CI's windows-2025 stands in only where its Defender is read as on.",

@@ -3312,6 +3312,14 @@ def _record():
                     "now; where none runs, `tardigrade let-go` moves every recorded session there.")
             r = dict(r, not_started_since=failed[sid][0], not_started_why=failed[sid][1])
         not_started.append(r)
+    # G5.72 (T247): a session whose own waiting screen stands never started; its screen tells the person to run a
+    # revive. It stays on the list a revive reads, as it is, however long the screen stands; `record --force` and
+    # let-go are the person's word and go on as before
+    for r in list(gone):
+        if not force and not exits[r["session_id"]] and not print_run(r) and r.get("tmux_session") and is_waiting(
+                r["tmux_socket"], r["tmux_session"], r["session_id"]):
+            gone.remove(r)
+            not_started.append(r)
     fresh = [r for r in gone if not r.get("lost_since") and not exits[r["session_id"]]]
     untold = isinstance(here, str)      # G2.89 (T234): whether this boot's revive ran could not be told
     crash = not force and not untold and len(fresh) >= 3 and len(fresh) * 2 > len(old["lanes"])
@@ -4295,7 +4303,7 @@ def start_lane(r, created):
 def start_lane_now(r, created):
     sock, name = r["tmux_socket"], r["tmux_session"]
     cwd = r["cwd"] if os.path.isdir(r["cwd"]) else HOME
-    if (sock, name) in created and has_session(sock, name) and not is_waiting(sock, name):
+    if (sock, name) in created and has_session(sock, name) and not is_waiting(sock, name, r["session_id"]):
         planted_hold("retry_respawn")        # G5.19 (T198's test), tests only: the pane is read after the hold
         # a retry, or (G5.19) a place an earlier run made: it is started in only where it holds a shell with nothing
         # under it (claude ended), or a pane whose program has ended and that tmux keeps (remain-on-exit). Read
@@ -4313,7 +4321,7 @@ def start_lane_now(r, created):
             return False
     cmd = launch_cmd(r)
     if (sock, name) in created and has_session(sock, name):
-        if is_waiting(sock, name):
+        if is_waiting(sock, name, r["session_id"]):
             # its turn: Claude replaces the waiting screen in the same pane, through the same start file.
             # The pane gets a new terminal, so nothing typed at the waiting screen reaches Claude.
             # tmux gives a respawned pane the PATH of the client that asks (tmux 3.4): ask with the clean
@@ -4344,14 +4352,30 @@ def progress_path():
     return os.path.join(STATE, "progress.json")
 
 
-def is_waiting(sock, name):
+def is_waiting(sock, name, sid=None):
     """Does this tmux session hold one of our waiting screens? The mark is a tmux option on the session
-    (never its name), and the pane must still run the waiting program, not Claude and not a shell."""
+    (never its name), and the pane must still run the waiting program, not Claude and not a shell.
+    G5.72 (T247): a screen with no mark (an older version set it in a second tmux call, which did not always take) is
+    ours where the pane's own process is this tool's waiting program for sid, the session whose row is read."""
     if tmux(sock, "show-options", "-qv", "-t", tgt(sock, name) + ":", WAIT_MARK, timeout=6)[1].strip() != "1":
-        return False
+        return sid is not None and screen_waits_for(sock, name) == str(sid)
     out = tmux(sock, "display", "-p", "-t", tgt(sock, name) + ":", "#{pane_pid}", timeout=6)[1].strip()
     a = argv_of(int(out)) if out.isdigit() else []
     return len(a) >= 3 and a[-2] == "wait" and any(x.endswith("tardigrade.py") for x in a)
+
+
+def screen_waits_for(sock, name):
+    """G5.72 (T247): the session id the pane of this tmux session waits for, where the pane's own process is this
+    tool's waiting program: this file or the installed copy, run with `wait` and one id. None for any other program
+    (one of the same file name elsewhere too), for a pane whose program has ended, and where it cannot be read."""
+    out = tmux(sock, "display", "-p", "-t", tgt(sock, name) + ":", "#{pane_dead} #{pane_pid}", timeout=6)[1].split()
+    if len(out) != 2 or out[0] != "0" or not out[1].isdigit():
+        return None
+    a = argv_of(int(out[1]))
+    if len(a) < 4 or a[-2] != "wait" or not a[-1]:
+        return None
+    ours = {os.path.realpath(os.path.abspath(__file__)), os.path.realpath(os.path.join(INSTALL_DIR, "tardigrade.py"))}
+    return a[-1] if os.path.isabs(a[-3]) and os.path.realpath(a[-3]) in ours else None
 
 
 def ours_not_started(r):
@@ -4433,7 +4457,7 @@ def down_why(r, tried, kept=""):
     what tmux would answer now is not read here (asking makes a tmux session, and a census only reads)."""
     sock, name = r["tmux_socket"], r["tmux_session"]
     if has_session(sock, name):
-        if is_waiting(sock, name):
+        if is_waiting(sock, name, r["session_id"]):
             return "", ""
         ours = ours_not_started(r)
         mark = tmux(sock, "show-options", "-qv", "-t", tgt(sock, name) + ":", OURS_MARK, timeout=6)[1].strip()
@@ -4454,7 +4478,7 @@ def show_waiting(todo, created):
     for r in todo:
         sock, name = r["tmux_socket"], r["tmux_session"]
         if has_session(sock, name):
-            if is_waiting(sock, name):     # left by a run that stopped half way: ours, to be used again
+            if is_waiting(sock, name, r["session_id"]):     # left by a run that stopped half way: ours, to be used again
                 created.add((sock, name))
             continue
         cwd = r["cwd"] if os.path.isdir(r["cwd"]) else HOME
@@ -4601,7 +4625,7 @@ def not_back_text(r):
                 + (", and then its tmux session ended" if gone else ", and then the shell kept in its place ended too")
                 + ". Next step: `tardigrade revive --dry-run` shows the line that starts it; run that line in a "
                 f"terminal to read what it says, cure what it names, {again}.")
-    if is_waiting(sock, name):
+    if is_waiting(sock, name, r["session_id"]):
         return ""
     if not mark:
         cur = pane_holds(r)
@@ -4637,7 +4661,7 @@ def holds_text(r):
     """what a session's tmux session holds now, said plainly for the log"""
     if not has_session(r["tmux_socket"], r["tmux_session"]):
         return "is gone"
-    if is_waiting(r["tmux_socket"], r["tmux_session"]):
+    if is_waiting(r["tmux_socket"], r["tmux_session"], r["session_id"]):
         return "still holds its waiting screen, which now says the restore stopped and to run `tardigrade revive`"
     cur = pane_holds(r)
     if cur is None:
@@ -4645,10 +4669,10 @@ def holds_text(r):
     return "holds a shell" if not cur or cur in SHELLS else f"holds another program ({cur})"
 
 
-def end_waiting_screen(sock, name):
+def end_waiting_screen(sock, name, sid):
     """INV1's one exception for a tmux session: our own waiting screen, when its session turned out to be
-    running somewhere else. Only a session that carries the mark and still runs the waiting program."""
-    if is_waiting(sock, name):
+    running somewhere else. Only a session that holds our waiting program for that session (G5.72)."""
+    if is_waiting(sock, name, sid):
         tmux(sock, "kill-session", "-t", tgt(sock, name))
 
 
@@ -4702,8 +4726,9 @@ def wait_screen():
                       "  It will appear here by itself. Please do not start it by hand:",
                       "  two copies of one session would both act."]
         else:
+            # G5.72 (T247): the line a shell runs as printed (a bare `tardigrade revive` is "not found" there)
             lines += ["  The restore that was bringing it back has stopped.",
-                      "  To go on, run:  tardigrade revive"]
+                      "  To go on, run:", "  " + own_line("revive")]
         lines += ["", "  (This screen takes no input.)"]
         try:
             os.write(sys.stdout.fileno(), ("\x1b[2J\x1b[H" + "\r\n".join(safe(x) for x in lines) + "\r\n").encode())
@@ -5413,6 +5438,43 @@ def down_not_looked_at(held):
             and not print_run(r)]
 
 
+def put_back(r, said):
+    """A row of the down list that is wanted again goes back on the list a revive reads, marked as one a revive is to
+    start, so that a start that fails keeps it there (G1.20). -> that row, or None where it was not moved (said)"""
+    nm = display(r)
+    row = {k: v for k, v in r.items() if k not in ("down_since", "ended", "ended_at")}
+    row["not_started_since"] = int(time.time())
+    if not DRY:
+        # G1.27 (T168): the revive's lock is held already; the record lock second, from read to write
+        fd, why = record_lock()
+        if why == "held":
+            log(f"{said}: {nm} was not moved back from the down list, because another write of "
+                f"the record held its lock for {RECORD_LOCK_WAIT_S} s; nothing was started. Run it again.")
+            return None
+        if why:
+            log(f"{said}: {why}; moving {nm} back without it, as before the lock (a write of the "
+                "record made at the same moment may cross this one)")
+            WRITE_LET[0] = True
+        try:
+            t = read_table()
+            planted_pause("only_read")
+            t["down"] = [x for x in t["down"] if x["session_id"] != r["session_id"]]
+            t["lanes"] = [x for x in t["lanes"] if x["session_id"] != r["session_id"]] + [row]
+            write_table(t)
+        finally:
+            record_unlock(fd)
+    return row
+
+
+def standing_screens():
+    """G5.72 (T247): the rows of the down list (an older record moved them there) whose own waiting screen stands:
+    they never started, and their screen tells the person to run a revive. Never one its owner ended, a print-mode
+    run, or one in a folder left alone."""
+    return [r for r in read_table()["down"] if r.get("ended") not in ("exit", "print-run") and not print_run(r)
+            and not in_skip_folder(r.get("cwd", "")) and r.get("tmux_session")
+            and is_waiting(r["tmux_socket"], r["tmux_session"], r["session_id"])]
+
+
 def say_unlooked(rows):
     if rows:
         log(f"revive: {len(rows)} session(s) on the down list were not looked at (ended before the last record). "
@@ -5438,6 +5500,14 @@ def _revive(boot):
             write_json(os.path.join(STATE, "last-revive.json"), report)
             on_done(report)
         return 1
+    if "--only" not in ARGS:
+        for r in standing_screens():
+            row = put_back(r, "revive")
+            if row is None:
+                return 1
+            rows = [x for x in rows if x["session_id"] != r["session_id"]] + [row]
+            log(f"revive: {display(r)} was on the down list while its waiting screen stood (it never started)"
+                + ("; a dry run leaves it there" if DRY else "; it is on the list a revive reads again"))
     want = ""
     if "--only" in ARGS and ARGS.index("--only") + 1 < len(ARGS):
         want = ARGS[ARGS.index("--only") + 1]
@@ -5463,30 +5533,11 @@ def _revive(boot):
                         + (f" at {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['ended_at']))}" if r.get("ended_at") else "")
                         + f". To bring it back anyway: revive --only {r['session_id']}")
                     return 1
-                # the person named it: it is wanted again. It goes back on the list a revive reads, marked as one a
-                # revive is to start, so that a start that fails keeps it there (G1.20).
-                row = {k: v for k, v in r.items() if k not in ("down_since", "ended", "ended_at")}
-                row["not_started_since"] = int(time.time())
+                # the person named it: it is wanted again
+                row = put_back(r, "revive --only")
+                if row is None:
+                    return 1
                 rows = [row]
-                if not DRY:
-                    # G1.27 (T168): the revive's lock is held already; the record lock second, from read to write
-                    fd, why = record_lock()
-                    if why == "held":
-                        log(f"revive --only: {nm} was not moved back from the down list, because another write of "
-                            f"the record held its lock for {RECORD_LOCK_WAIT_S} s; nothing was started. Run it again.")
-                        return 1
-                    if why:
-                        log(f"revive --only: {why}; moving {nm} back without it, as before the lock (a write of the "
-                            "record made at the same moment may cross this one)")
-                        WRITE_LET[0] = True
-                    try:
-                        t = read_table()
-                        planted_pause("only_read")
-                        t["down"] = [x for x in t["down"] if x["session_id"] != r["session_id"]]
-                        t["lanes"] = [x for x in t["lanes"] if x["session_id"] != r["session_id"]] + [row]
-                        write_table(t)
-                    finally:
-                        record_unlock(fd)
                 log(f"revive --only: {nm} was on the down list" + (" (ended by its owner)" if r.get("ended") == "exit" else "")
                     + ("; a dry run leaves it there" if DRY else "; it is on the list a revive reads again"))
         if not rows:
@@ -5607,7 +5658,7 @@ def _revive(boot):
                 return 1
             continue
         if has_session(r["tmux_socket"], r["tmux_session"]) and not as_if_down and not is_waiting(
-                r["tmux_socket"], r["tmux_session"]):
+                r["tmux_socket"], r["tmux_session"], r["session_id"]):
             # G5.19 (T88): a tmux session of that name is there. One read, three answers. It is never counted as
             # "already running": the session is not running.
             ours = ours_not_started(r)
@@ -5670,7 +5721,7 @@ def _revive(boot):
     def end_due(all_now=False):
         for e in list(ending):
             if all_now or time.time() >= e[2]:
-                end_waiting_screen(e[0], e[1])
+                end_waiting_screen(e[0], e[1], e[3])
                 ending.remove(e)
     deadline = time.time() + float(CFG["retry_min"]) * 60
     watch_s = (float(CFG["watch_min"]) if boot else min(float(CFG["watch_min"]), 3)) * 60
@@ -5846,8 +5897,8 @@ def _revive(boot):
                     del pending[sid]
                     prog["sessions"][sid].update(state="elsewhere", where=there)
                     write_progress(prog)
-                    if is_waiting(r["tmux_socket"], r["tmux_session"]):
-                        ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10)))
+                    if is_waiting(r["tmux_socket"], r["tmux_session"], sid):
+                        ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10), sid))
                     continue
                 far = folder_state(r)
                 if far:
@@ -5859,8 +5910,8 @@ def _revive(boot):
                     del pending[sid]
                     prog["sessions"][sid].update(state="not_started")
                     write_progress(prog)
-                    if is_waiting(r["tmux_socket"], r["tmux_session"]):
-                        ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10)))
+                    if is_waiting(r["tmux_socket"], r["tmux_session"], sid):
+                        ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10), sid))
                     continue
                 gone_dark = unmatched(unread_claudes(P))
                 if gone_dark:
@@ -5872,8 +5923,8 @@ def _revive(boot):
                     del pending[sid]
                     prog["sessions"][sid].update(state="cannot_tell")
                     write_progress(prog)
-                    if is_waiting(r["tmux_socket"], r["tmux_session"]):
-                        ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10)))
+                    if is_waiting(r["tmux_socket"], r["tmux_session"], sid):
+                        ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10), sid))
                     continue
                 if (r["tmux_socket"], r["tmux_session"]) in created and not has_session(
                         r["tmux_socket"], r["tmux_session"]):
@@ -6328,7 +6379,7 @@ def census_data():
     down = [dict(r, ended="exit") if exited_at(r) else dict(r, ended="print-run") if print_run(r) else r
             for r in table["lanes"] if r["session_id"] not in live_ids and not in_skip_folder(r.get("cwd", ""))
             and r["session_id"] not in held_now]
-    coming = [r for r in down if r.get("tmux_session") and is_waiting(r["tmux_socket"], r["tmux_session"])]
+    coming = [r for r in down if r.get("tmux_session") and is_waiting(r["tmux_socket"], r["tmux_session"], r["session_id"])]
     down = [r for r in down if r not in coming]
     # G1.17 (T54): a row that may be a running Claude whose session file could not be read is not said to be down
     cannot_tell = cannot_tell_rows(UNREAD_NOW, [r for r in down if not r.get("ended")])
@@ -6337,10 +6388,16 @@ def census_data():
     # down: it has a section of its own
     untold = [r for r in down if r.get("untold_since") and not r.get("ended")]
     down = [r for r in down if r not in untold]
+    listed = [r for r in table["down"] if r["session_id"] not in live_ids and not in_skip_folder(r.get("cwd", ""))]
+    # G5.72 (T247): a session on the down list (an older record moved it there) whose own waiting screen stands never
+    # started: it is named by its screen, with the step that starts it, never as down
+    standing = [r for r in listed if r.get("tmux_session") and r.get("ended") not in ("exit", "print-run")
+                and is_waiting(r["tmux_socket"], r["tmux_session"], r["session_id"])]
+    coming += standing
     going = restore_now()
     stopped = [] if going else coming        # a waiting screen left by a restore that is no longer running
     coming = coming if going else []
-    down += [r for r in table["down"] if r["session_id"] not in live_ids and not in_skip_folder(r.get("cwd", ""))]
+    down += [r for r in listed if r not in standing]
     # G3.16: a session started new under a new id (Claude Code had no conversation for it) runs in its old tmux
     # session, under its old name. Its old id is not down: the lane is up, and the next record takes the new id.
     taken = {(r.get("tmux_socket"), r.get("tmux_session")): r for r in mine if r.get("tmux_session")}
@@ -6697,7 +6754,8 @@ def census_lines():
     stopped = d["sessions"]["waiting_stopped"]
     if stopped:
         print(f"\nWAITING, STOPPED: a waiting screen holds its place, but no restore is running ({len(stopped)})."
-              " Run `tardigrade revive` to bring them back.")
+              " To bring them back, run the command on the next line.")
+        print(own_line("revive"))       # G5.72 (T247): the real line, one a shell runs as printed
         for r in sorted(stopped, key=lambda x: display(x).lower()):
             print(f"  {display(r):<34} tmux {os.path.basename(r['tmux_socket'])}:{r['tmux_session']}")
     coming = d["sessions"]["coming_back"]
