@@ -10885,6 +10885,59 @@ end(0)
                       "sudo apt install git, typed in a terminal of your own.", need)
         self.assertIn("The one-file road below clones with it too.", need)
 
+    def test_G5_74_on_windows_the_readme_and_the_skill_lead_with_py_3_and_set_the_install_manager_off_first(self):
+        """T250, seen 2026-12-12 at a Windows 11 Pro desktop logon: python.org 3.14.11's Install Now with its defaults left
+        python.exe off PATH and put py on the user PATH; the README's own line, python -I, ended in the Store's stand-in
+        (exit 9009), and its 9009 step (install from python.org, a new terminal, the aliases) cannot help after that
+        install; py -3 -I reached the Windows words. The row: every py or python line sets
+        PYTHON_MANAGER_AUTOMATIC_INSTALL=0 first, in the form of the shell that runs it, and a prefix only on a line
+        marked Git Bash's. So both places lead with py -3 -I, name python -I only for a Python on PATH, and the 9009
+        step names py -3 -I first and the aliases only for a Python on PATH."""
+        line = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
+        self.assertEqual(len(line), 1, "one Windows line in the README")
+        win = " ".join(line[0].split("\n\n")[0].split())
+        ps = "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\\scripts\\tardigrade.py setup`"
+        self.assertIn(ps, win)
+        in_order = ("the Python launcher `py -3`, not `python3`", ps,
+                    "puts only `py` on your PATH, not `python`",
+                    "Only for a Python you put on PATH yourself (the installer's \"Add python.exe to PATH\" box) does the "
+                    "same line with `python -I` in place of `py -3 -I` work too.",
+                    "exits 9009", "run the `py -3 -I` line above.",
+                    "If `py` is not found either, install Python 3.9 or newer from python.org and open a new terminal.",
+                    "If a Python is on your PATH and `python` still says that, switch off the python entries",
+                    "App execution aliases")
+        at = [win.find(s) for s in in_order]
+        self.assertNotIn(-1, at, [s for s, i in zip(in_order, at) if i < 0])
+        self.assertEqual(at, sorted(at))
+        spans = [s for s in win.split("`")[1::2] if "tardigrade.py" in s]
+        self.assertEqual(spans, [ps.strip("`")])                     # the one whole line given, setting first
+        self.assertNotIn("PYTHON_MANAGER_AUTOMATIC_INSTALL=0", win)  # a person's PowerShell line takes no prefix
+        skill = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
+        in_order = ("On Windows run it with the Python launcher, `py -3 -I`, never `python3`",
+                    "puts only `py` on PATH, so use `python -I` there only for a Python on PATH.",
+                    "Set PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first",
+                    "in Git Bash (Claude Code's Bash tool on Windows) `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I ...`",
+                    "in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...`")
+        at = [skill.find(s) for s in in_order]
+        self.assertNotIn(-1, at, [s for s, i in zip(in_order, at) if i < 0])
+        self.assertEqual(at, sorted(at))
+        self.assertNotIn("`python -I` (or `py -3 -I`)", skill)
+        tg = self.load_tool()                                        # the too-old words, the floor check's own step
+        for old in ((3, 8, 18), (2, 7, 18)):
+            said = tg.too_old(old, windows=True)
+            step = said[said.index("Next step:"):]
+            in_order = ("start it with a Python that is 3.9 or newer, by the Python launcher `py -3`;",
+                        "in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version` says which one it finds",
+                        "(`python --version` only for a Python on PATH, with the same setting first).")
+            at = [step.find(s) for s in in_order]
+            self.assertNotIn(-1, at, step)
+            self.assertEqual(at, sorted(at))
+            self.assertEqual([s for s in step.split("`")[1::2] if "--version" in s],
+                             ["$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version", "python --version"])
+            self.assertNotIn("PYTHON_MANAGER_AUTOMATIC_INSTALL=0", step)
+            self.assertIn("start it with a python3 that is 3.9 or newer (`python3 --version` says which one a command "
+                          "line finds).", tg.too_old(old, windows=False))
+
     def test_G5_63_the_skills_frontmatter_reads_in_strict_yaml_with_its_single_quotes_whole(self):
         """Seen 2026-12-06 in the workflow's skill-spec job on the 0.1.11 build (5d2c728): the description, in single
         quotes, held "a person's" with its apostrophe not doubled, and a strict YAML reader stopped there. This suite
@@ -10966,18 +11019,18 @@ end(0)
         line = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
         self.assertEqual(len(line), 1, "one Windows line in the README")
         win = " ".join(line[0].split("\n\n")[0].split())         # the line ends at the blank line after the list
-        for said in ("`python -I windstorm-tardigrade\\scripts\\tardigrade.py setup`", "`py -3`", "not `python3`",
+        for said in ("py -3 -I windstorm-tardigrade\\scripts\\tardigrade.py setup`", "`py -3`", "not `python3`",
                      '"Python was not found"', "9009", "Python 3.9 or newer from python.org", "App execution aliases"):
             self.assertIn(said, win)
         for never in ("ms-windows-store:", "Microsoft Store app", "winget install"):
             self.assertNotIn(never, flat)
         skill = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
-        self.assertIn("On Windows run it with `python -I` (or `py -3 -I`), never `python3`", skill)
+        self.assertIn("On Windows run it with the Python launcher, `py -3 -I`, never `python3`", skill)
         self.assertIn('"Python was not found"', skill)
         tg = self.load_tool()
         for old in ((3, 8, 18), (2, 7, 18)):
             on_windows, elsewhere = tg.too_old(old, windows=True), tg.too_old(old, windows=False)
-            self.assertIn("start it with a python that is 3.9 or newer (`python --version` says", on_windows)
+            self.assertIn("start it with a Python that is 3.9 or newer, by the Python launcher `py -3`", on_windows)
             self.assertNotIn("python3", on_windows.replace(sys.executable, ""))      # the path found is the one exception
             self.assertIn("start it with a python3 that is 3.9 or newer (`python3 --version` says", elsewhere)
             self.assertEqual(tg.too_old(old), tg.too_old(old, windows=sys.platform.startswith("win")))

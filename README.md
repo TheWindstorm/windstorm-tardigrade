@@ -860,7 +860,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 357 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 358 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -878,11 +878,15 @@ Not yet proven:
 - **A session pinned to an account by a wrapper** and **a start command of your own**: proven with stand-ins, and
   by a read-only dry run on a machine that uses them, not through a reboot.
 - **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself every command
-  stops at once, says so and makes nothing, when it is started with `python` (or `py -3` where the Python launcher
-  is), not `python3`: `python -I windstorm-tardigrade\scripts\tardigrade.py setup`. If that prints "Python was not
-  found" and exits 9009, it reached Windows' own stand-in for Python, not Python: install Python 3.9 or newer from
-  python.org and open a new terminal. If Python is installed and it still says that, switch off the python entries
-  under Settings, Apps, Advanced app settings, App execution aliases.
+  stops at once, says so and makes nothing, when it is started with the Python launcher `py -3`, not `python3`. In
+  PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\scripts\tardigrade.py setup`.
+  The setting comes first so that python.org's install manager installs no Python by itself. python.org's installer
+  with its defaults (Install Now) puts only `py` on your PATH, not `python`. Only for a Python you put on PATH yourself
+  (the installer's "Add python.exe to PATH" box) does the same line with `python -I` in place of `py -3 -I` work too.
+  If a line prints "Python was not found" and exits 9009, it reached Windows' own stand-in for Python, not Python: run
+  the `py -3 -I` line above. If `py` is not found either, install Python 3.9 or newer from python.org and open a new
+  terminal. If a Python is on your PATH and `python` still says that, switch off the python entries under Settings,
+  Apps, Advanced app settings, App execution aliases.
 
 Things the real machines taught us, which the tests now hold: Claude Code asks "do you trust this folder?" on every
 start of a session in the home folder, even with permission checks off; a session on an account at its limit comes

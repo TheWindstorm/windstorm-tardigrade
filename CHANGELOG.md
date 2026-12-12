@@ -23,6 +23,15 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **On Windows the README and the skill lead with `py -3 -I`, with the install manager's setting first (T250).**
+  python.org's installer with its defaults (Install Now) puts only `py` on the PATH, so the README's own line,
+  `python -I`, reached Windows' stand-in for Python ("Python was not found", exit 9009), and its step for that
+  (install from python.org, open a new terminal, switch off the aliases) could not help. Now both lead with
+  `py -3 -I`, name `python -I` only for a Python on PATH, and set PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first, so
+  python.org's install manager installs no Python by itself: the README in PowerShell's form, the skill in Git
+  Bash's and PowerShell's, each shell named. The words for a Python older than 3.9 on Windows give the same:
+  `py -3 --version` with the setting, `python --version` only for a Python on PATH. Seen on a Windows 11 Pro desktop.
+
 - **The census, the record and `let-go` read whether a boot run will come from the boot service, the record timer and
   the installed copy (on a Mac, both launchd jobs), never from the setting `auto_revive` alone (T232, #245).** That
   setting is setup's own mark that it installed the boot service, and the boot run never reads it. Where a settings
