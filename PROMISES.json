@@ -3643,8 +3643,8 @@
   },
   {
    "id": "T256",
-   "seen": "2026-12-12, a read across nine machines of ours: versions of the family's skills stood behind their released ones for days on several machines, and no skill said that a newer release of it existed. Kind REPORT.",
-   "promise": "When the catalog pin Claude Code holds names a newer Tardigrade than this script, the census's second line says so: \"A newer Tardigrade is out: 0.1.N (this is 0.1.M). Update it in Claude Code, then the copy follows it.\" The boot run's log line and `report` say it too. It is read from the catalog's own pinned plugin manifest on disk, never from a branch or the network, and it changes nothing. Tests: a catalog naming a newer version gives the line; the same or an older version, no catalog, and a manifest that does not read give no line and no error.",
+   "seen": "2026-12-12, a read across nine machines of ours: versions of the family's skills stood behind their released ones for days on several machines, and no skill said that a newer release of it existed. Kind REPORT. Folded in, 2026-12-13, by the maintainer's word: row T248 (issue #283; its draft pull request #284 closed unmerged), seen 2026-12-11 in a read-only read of several machines: on two Linux accounts the plugin had moved to 0.1.11 while the installed copy stayed 0.1.10.4, and nothing reached the person to run setup again. The id T248 is not used again.",
+   "promise": "When the catalog pin Claude Code holds names a newer Tardigrade than this script, the census's second line says so: \"A newer Tardigrade is out: 0.1.N (this is 0.1.M). Update it in Claude Code, then the copy follows it.\" That last sentence is said only in a version where row T254 (the copy follows its plugin) is built; in a version where it is not, the line ends \"Update it in Claude Code, then run setup.\" T256's test reads T254's row and holds the line to the sentence that is true in that version, and if T254 is moved past the version T256 ships in, the sentence moves in the same commit. The boot run's log line and `report` say it too. It is read from the catalog's own pinned plugin manifest on disk, never from a branch or the network, and it changes nothing. Beside that line, the census and every revive's log, the boot run's and a typed one's, name an installed copy whose version differs from its plugin, as each row Claude Code keeps for the plugin says, with both versions and the one step, setup; where Claude Code's list of plugins cannot be read, they say that whether the two match is not known, never that they match (the census and the boot run say this since 0.1.11, rows T60 and T99; a typed revive's log is new). Tests: a catalog naming a newer version gives the line; the same or an older version, no catalog, and a manifest that does not read give no line and no error; a typed revive whose plugin differs from the copy logs the plugin line, one whose plugin is the same logs none, and one whose list of plugins cannot be read logs that it is not known.",
    "codon": "G3.63",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
@@ -3660,6 +3660,10 @@
   {
    "heard": "2026-11-21, the first real reboot of a shared machine with 98 sessions, as seen by the agent that runs that machine: two services of one of the machine's users both carried the same network tunnel, and the second looped on a failure to bind its port.",
    "why": "Two services fighting over one thing is the machine's own configuration. Tardigrade will list a user's units that a reboot changes (G3.11); it does not judge whether two of them conflict."
+  },
+  {
+   "heard": "2026-12-11, row T248 (folded into T256 on 2026-12-13): \"Where no plugin is cached nothing is said\", with a test \"none cached\".",
+   "why": "It would undo a line shipped in 0.1.11 (row T60): a copy set up from the plugin whose row Claude Code removed is told so, with the line that takes it off. A copy that runs with no plugin at all is row T255."
   }
  ]
 }
