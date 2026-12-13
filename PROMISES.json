@@ -3611,6 +3611,49 @@
    "moved_why": "",
    "moved_by_person": "",
    "proof_owed": ""
+  },
+  {
+   "id": "T254",
+   "seen": "2026-12-12, a read across nine machines of ours: Claude Code held the Tardigrade plugin 0.1.11 while the copy setup installed, which the boot service and the record timer run, was 0.1.10.3 on a Linux server (production) and 0.1.10.4 on a Linux laptop and on a Linux desktop. Only a hand run of setup moves the copy. The census says so in one line (\"The Claude Code plugin is version 0.1.11; the copy that runs at boot is version 0.1.10.4. Run setup again from the plugin to bring the copy up to it.\") and the boot run logs it, but nothing reaches a person who does not run the census. Kind REPORT.",
+   "promise": "The installed copy follows the plugin. At the record timer's next run after Claude Code holds a newer Tardigrade plugin, the copy puts that version in place as setup does, with setup's own reads, and logs it; the new copy is written whole to a temporary file beside it and renamed over it, so a boot or a revive that runs meanwhile runs the old copy or the new one, never half of one. Where it cannot (a refused write, a unit that changed and needs the person, the plugin held twice at different versions, a plugin older than the copy), it says so where a person sees it without running the census: what holds it, since when, and the one step. It never moves a computer back to an older version. On a production machine it changes nothing and says the step for its keeper. Tests: a newer plugin is followed at the next timer run; an older one, a refused write and two rows of different versions each change nothing and say why; a copy being replaced while a revive runs leaves the old copy or the new one whole, never a half-written one, for the next boot.",
+   "codon": "G3.61",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 304,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T255",
+   "seen": "2026-12-12, read on a Linux machine where Claude Code held no Tardigrade plugin: an installed copy of version 0.1.10.1 ran its record timer every 5 minutes and had its boot service enabled; its settings named no setup_from. Its own census, run by its path, says nothing of a plugin or of its age (the plugin line is given only for a copy set up from the plugin's folder), and no skill names it. Only the service manager's own list shows it. Kind REPORT. That machine has since had the plugin installed.",
+   "promise": "A copy that runs with no Tardigrade plugin beside it says so once a day where a person sees it: that it runs alone at version N, the line that takes it off (`uninstall`), and the line that installs the plugin it follows.",
+   "codon": "G3.62",
+   "filed": "By the maintainer's word, 2026-12-12: waits for a real report. Seen once, on a machine that has since had the plugin installed.",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 305,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T256",
+   "seen": "2026-12-12, a read across nine machines of ours: versions of the family's skills stood behind their released ones for days on several machines, and no skill said that a newer release of it existed. Kind REPORT.",
+   "promise": "When the catalog pin Claude Code holds names a newer Tardigrade than this script, the census's second line says so: \"A newer Tardigrade is out: 0.1.N (this is 0.1.M). Update it in Claude Code, then the copy follows it.\" The boot run's log line and `report` say it too. It is read from the catalog's own pinned plugin manifest on disk, never from a branch or the network, and it changes nothing. Tests: a catalog naming a newer version gives the line; the same or an older version, no catalog, and a manifest that does not read give no line and no error.",
+   "codon": "G3.63",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 306,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
