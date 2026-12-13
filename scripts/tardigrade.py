@@ -5838,9 +5838,41 @@ def _revive(boot):
             pace()                     # the load gate holds for this start as for every other
             if start_lane(r, created):
                 inflight[sid] = (r, time.time())
+                planted_pause("new_start_in_flight")      # G2.93 (T258), tests only: the watch ends meanwhile
             else:
                 log(f"  {nm}: its new start failed; its tmux session {holds_text(r)}")
                 report["failed"].append(nm)
+
+    def start_failed(sid, r):
+        """G2.93 (T258): a start not up at its look. A session started new after the run had counted it up (G2.43) had
+        left the starts still to try when it came up; it goes back on them, so it is tried again like any failed start,
+        and once the tries are over it is given up here, with its next step, as at their end. It once fell into no
+        list at all: a KeyError here ended the whole run, and every other session's watch and note with it."""
+        pending.setdefault(sid, [r, 0])[1] += 1
+        if tries_done:
+            give_up(sid, r, pending[sid][1])
+            write_progress(prog)
+        else:
+            log(f"  {display(r)}: not running yet (attempt {pending[sid][1]}); will retry")
+
+    def give_up(sid, r, n):
+        # a session not started for the # in its tmux name (T119) was never started: the why of a start
+        # that failed (G5.19) is not its why. Its why is the reason its NOT STARTED line gave: kept, so
+        # that the census never shows it with none. Its give-up line does not say it twice (the NOT
+        # STARTED line stands above) and ends with its own next step
+        why = not_asked_why(r) if sid in NOT_ASKED_NOW else not_back_text(r)
+        # its own name: the watching line's flag `said` is not this, and a GAVE UP line once cleared that flag
+        gave_why = "" if sid in NOT_ASKED_NOW else why
+        prog["sessions"].setdefault(sid, {}).update(state="failed", why=why)
+        log(f"  {display(r)}: GAVE UP after {n} attempt(s); its tmux session {holds_text(r)}"
+            + (f": {gave_why}" if gave_why else "")
+            + (f"{' ' if gave_why else '. '}Not started at the last pass: {cannot_tell}" if cannot_tell else "")
+            + (NOT_ASKED_NEXT if sid in NOT_ASKED_NOW else ""))
+        report["failed"].append(display(r))
+        # G2.84 (T209): its id, so that `report` can read later whether it came up after this run ended
+        report.setdefault("failed_ids", []).append({"name": display(r), "session_id": sid})
+        if why:
+            report.setdefault("failed_why", {})[display(r)] = why
 
     def settle(wait_all=False):
         """Look at the starts in flight whose settle time is over. The waits overlap; the decisions do not."""
@@ -5864,8 +5896,7 @@ def _revive(boot):
                 if pid:
                     up(r, pid)
                 else:
-                    pending[sid][1] += 1
-                    log(f"  {display(r)}: not running yet (attempt {pending[sid][1]}); will retry")
+                    start_failed(sid, r)
             # with many sessions the starts take minutes: the ones already up are looked after meanwhile
             if time.time() - w.last_look >= (0 if TESTING else 15):
                 late_ones()
@@ -5955,23 +5986,7 @@ def _revive(boot):
         if not tries_done and (not pending or time.time() >= deadline):
             tries_done = True
             for sid, (r, n) in pending.items():
-                # a session not started for the # in its tmux name (T119) was never started: the why of a start
-                # that failed (G5.19) is not its why. Its why is the reason its NOT STARTED line gave: kept, so
-                # that the census never shows it with none. Its give-up line does not say it twice (the NOT
-                # STARTED line stands above) and ends with its own next step
-                why = not_asked_why(r) if sid in NOT_ASKED_NOW else not_back_text(r)
-                # its own name: the watching line's flag `said` is not this, and a GAVE UP line once cleared that flag
-                gave_why = "" if sid in NOT_ASKED_NOW else why
-                prog["sessions"].setdefault(sid, {}).update(state="failed", why=why)
-                log(f"  {display(r)}: GAVE UP after {n} attempt(s); its tmux session {holds_text(r)}"
-                    + (f": {gave_why}" if gave_why else "")
-                    + (f"{' ' if gave_why else '. '}Not started at the last pass: {cannot_tell}" if cannot_tell else "")
-                    + (NOT_ASKED_NEXT if sid in NOT_ASKED_NOW else ""))
-                report["failed"].append(display(r))
-                # G2.84 (T209): its id, so that `report` can read later whether it came up after this run ended
-                report.setdefault("failed_ids", []).append({"name": display(r), "session_id": sid})
-                if why:
-                    report.setdefault("failed_why", {})[display(r)] = why
+                give_up(sid, r, n)
             if pending:
                 write_progress(prog)
             report.update(at=int(time.time()), boot=boot_id(), on_record=len(rows), began=prog["began"],
@@ -6018,6 +6033,10 @@ def _revive(boot):
                 + (f" (failed starts are tried again for up to {up_to_min(tries_s)} min of that)" if tries_s else ""))
             said = True
         time.sleep(1 if TESTING else 10)
+    if inflight:
+        # G2.93 (T258): a start still in flight when the watch ends (a session started new late in it) is looked at
+        # once more before the count: up, it is counted; not up, it is given up with its next step, never in no list
+        settle(wait_all=True)
     end_due(all_now=True)
     down_during = {}
 
@@ -6925,6 +6944,8 @@ def report_cmd():
     # it runs now (said so, not a need); it does not (failed to start, as before); the read failed (kept as a need,
     # with that). A report an older version wrote keeps no ids: its names are said as they were.
     live_now = {r["session_id"] for k in ("hidden", "with_window") for r in (d.get("sessions") or {}).get(k, [])}
+    # G2.93 (T258): a session given up whose new start came up later runs under a new id in its own place
+    live_now |= {x["was"] for x in d.get("replaced") or [] if x.get("was")}
     ids = {}
     for x in rep.get("failed_ids") or []:
         if isinstance(x, dict) and x.get("session_id"):
