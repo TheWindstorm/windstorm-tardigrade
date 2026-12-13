@@ -3627,6 +3627,49 @@
    "proof_owed": ""
   },
   {
+   "id": "T254",
+   "seen": "2026-12-12, a read across nine machines of ours: Claude Code held the Tardigrade plugin 0.1.11 while the copy setup installed, which the boot service and the record timer run, was 0.1.10.3 on a Linux server (production) and 0.1.10.4 on a Linux laptop and on a Linux desktop. Only a hand run of setup moves the copy. The census says so in one line (\"The Claude Code plugin is version 0.1.11; the copy that runs at boot is version 0.1.10.4. Run setup again from the plugin to bring the copy up to it.\") and the boot run logs it, but nothing reaches a person who does not run the census. Kind REPORT.",
+   "promise": "The installed copy follows the plugin. At the record timer's next run after Claude Code holds a newer Tardigrade plugin, the copy puts that version in place as setup does, with setup's own reads, and logs it; the new copy is written whole to a temporary file beside it and renamed over it, so a boot or a revive that runs meanwhile runs the old copy or the new one, never half of one. Where it cannot (a refused write, a unit that changed and needs the person, the plugin held twice at different versions, a plugin older than the copy), it says so where a person sees it without running the census: what holds it, since when, and the one step. It never moves a computer back to an older version. On a production machine it changes nothing and says the step for its keeper. Tests: a newer plugin is followed at the next timer run; an older one, a refused write and two rows of different versions each change nothing and say why; a copy being replaced while a revive runs leaves the old copy or the new one whole, never a half-written one, for the next boot.",
+   "codon": "G3.61",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 304,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T255",
+   "seen": "2026-12-12, read on a Linux machine where Claude Code held no Tardigrade plugin: an installed copy of version 0.1.10.1 ran its record timer every 5 minutes and had its boot service enabled; its settings named no setup_from. Its own census, run by its path, says nothing of a plugin or of its age (the plugin line is given only for a copy set up from the plugin's folder), and no skill names it. Only the service manager's own list shows it. Kind REPORT. That machine has since had the plugin installed.",
+   "promise": "A copy that runs with no Tardigrade plugin beside it says so once a day where a person sees it: that it runs alone at version N, the line that takes it off (`uninstall`), and the line that installs the plugin it follows.",
+   "codon": "G3.62",
+   "filed": "By the maintainer's word, 2026-12-12: waits for a real report. Seen once, on a machine that has since had the plugin installed.",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 305,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T256",
+   "seen": "2026-12-12, a read across nine machines of ours: versions of the family's skills stood behind their released ones for days on several machines, and no skill said that a newer release of it existed. Kind REPORT. Folded in, 2026-12-13, by the maintainer's word: row T248 (issue #283; its draft pull request #284 closed unmerged), seen 2026-12-11 in a read-only read of several machines: on two Linux accounts the plugin had moved to 0.1.11 while the installed copy stayed 0.1.10.4, and nothing reached the person to run setup again. The id T248 is not used again.",
+   "promise": "When the catalog pin Claude Code holds names a newer Tardigrade than this script, the census's second line says so: \"A newer Tardigrade is out: 0.1.N (this is 0.1.M). Update it in Claude Code, then the copy follows it.\" That last sentence is said only in a version where row T254 (the copy follows its plugin) is built; in a version where it is not, the line ends \"Update it in Claude Code, then run setup.\" T256's test reads T254's row and holds the line to the sentence that is true in that version, and if T254 is moved past the version T256 ships in, the sentence moves in the same commit. The boot run's log line and `report` say it too. It is read from the catalog's own pinned plugin manifest on disk, never from a branch or the network, and it changes nothing. Beside that line, the census and every revive's log, the boot run's and a typed one's, name an installed copy whose version differs from its plugin, as each row Claude Code keeps for the plugin says, with both versions and the one step, setup; where Claude Code's list of plugins cannot be read, they say that whether the two match is not known, never that they match (the census and the boot run say this since 0.1.11, rows T60 and T99; a typed revive's log is new). Tests: a catalog naming a newer version gives the line; the same or an older version, no catalog, and a manifest that does not read give no line and no error; a typed revive whose plugin differs from the copy logs the plugin line, one whose plugin is the same logs none, and one whose list of plugins cannot be read logs that it is not known.",
+   "codon": "G3.63",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 306,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T258",
    "seen": "2026-12-13, in stand-in trials in the suite's test world (Python 3.9), on main (872bfb2) and on the branch of T218, before any fix. A session whose resume came up and said \"No conversation found\" only after the run had counted it up (G2.43; first seen on a Mac whose start fetched a login) was started new, and the new start was not up at its settle look (the stand-in's late \"no conversation\", and a start command that failed every start without --resume). The revive ended in a Python error right after \"Alpha Lane: Claude Code has no conversation for it (it said so only after it was counted up). Starting it new, with the same name, folder and flags.\": a KeyError on the line that counts the session's attempts (`pending[sid][1] += 1`, in settle), exit 1. No count line, no GAVE UP line, no last-revive.json written at the run's end. The lines that take that road are in every release since 0.1.8 (no_conversation_late came in 0.1.8). Not seen: a real Claude Code session or a real machine. Kind RUNS.",
    "promise": "A session started new because its resume said \"no conversation\" only after it was counted up, whose new start does not come up, is tried again like any failed start until retry_min, and at the end has a GAVE UP line with its next step; a new start still in flight when the watch ends is looked at once more before the run ends. The run goes on, and every other session's watch, wake-up note, count line and last-revive.json come as in a run without it. Where the new start comes up late, after its GAVE UP, `report` does not call it failed to start. Tests, red on the code before, with the stand-in's late \"no conversation\" and a new start that fails: the run ends with its count line and the session named GAVE UP, with no Python error, and the other session loaded with its wake-up note typed; the new start coming up after its GAVE UP, `report` does not say it failed to start; and the watch ending with the new start in flight, it is given up before the run ends.",
@@ -3646,6 +3689,10 @@
   {
    "heard": "2026-11-21, the first real reboot of a shared machine with 98 sessions, as seen by the agent that runs that machine: two services of one of the machine's users both carried the same network tunnel, and the second looped on a failure to bind its port.",
    "why": "Two services fighting over one thing is the machine's own configuration. Tardigrade will list a user's units that a reboot changes (G3.11); it does not judge whether two of them conflict."
+  },
+  {
+   "heard": "2026-12-11, row T248 (folded into T256 on 2026-12-13): \"Where no plugin is cached nothing is said\", with a test \"none cached\".",
+   "why": "It would undo a line shipped in 0.1.11 (row T60): a copy set up from the plugin whose row Claude Code removed is told so, with the line that takes it off. A copy that runs with no plugin at all is row T255."
   }
  ]
 }
