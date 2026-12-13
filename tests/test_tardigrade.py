@@ -6095,6 +6095,59 @@ class Revive(Base):
         rep = jload(self.state("last-revive.json"))
         self.assertEqual((rep["noted"], rep["note_not_typed"], rep["loaded"]), ([], ["Alpha Lane"], ["Alpha Lane"]))
 
+    def test_G3_54_the_skill_names_report_for_a_note_not_typed_and_the_census_only_while_the_screen_holds_it(self):
+        """T222: the skill told the agent that a session which comes back to a question gets no message and that "the
+        log and the census name it". The census names such a session only while Claude Code reports it waiting; once
+        the question or list is gone it says nothing of the note, and an agent that trusted the skill read that silence
+        as nothing to say. The skill now names the log and `report`, and the census only while the screen holds it.
+        A revived session comes back to a choice list while Claude Code reports it waiting: `report` lists it as
+        loaded with its note not typed, and the census names it waiting; once the list is gone (idle) the census no
+        longer names it, and `report` still does."""
+        skill = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
+        self.assertIn("A session that comes back to a question gets no message; the log and `tardigrade report` name "
+                      "it. The census names that session only while the question or the list is on its screen, as "
+                      "waiting; once it is gone, the census says nothing of the note: read `report`.", skill)
+        self.assertNotIn("the log and the census name it", skill.lower())
+        self.recorded_then_rebooted()
+        open(os.path.join(self.home, "choicelist"), "w").close()
+        with open(os.path.join(self.home, "status"), "w") as f:
+            f.write("waiting")
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
+        self.wait_launches(n + 1)
+        self.assertEqual(self.typed(), [], out)
+        rep = jload(self.state("last-revive.json"))
+        self.assertEqual((rep["note_not_typed"], rep["loaded"]), (["Alpha Lane"], ["Alpha Lane"]))
+        import re
+        def report():
+            text = self.tg("report")[1]
+            self.assertRegex(text, r"loaded, note not typed\W[^\n]*Alpha Lane|loaded, note not typed:?\s*\n\s*Alpha Lane")
+        report()
+        census = self.tg("census")[1]
+        self.assertIn("Waiting for you: 1 (a question or a dialog is open in the session)", census)
+        self.assertRegex(census, r"Alpha Lane\s+waiting\s")
+        # the list is answered: Claude Code reports the session idle again, and nothing is left on the screen to read
+        sd = os.path.join(self.home, ".claude", "sessions")
+        def alive(pid):
+            try:
+                os.kill(int(pid), 0)
+                return True
+            except (OSError, ValueError):
+                return False
+        # the file of the session from before the reboot stays; the revived one is the file whose process runs
+        mine = [os.path.join(sd, x) for x in os.listdir(sd)
+                if jload(os.path.join(sd, x)).get("name") == "Alpha Lane" and alive(x[:-len(".json")])]
+        self.assertEqual(len(mine), 1, os.listdir(sd))
+        j = jload(mine[0])
+        j["status"] = "idle"
+        with open(mine[0], "w") as f:
+            json.dump(j, f)
+        census = self.tg("census")[1]
+        self.assertNotIn("Waiting for you", census)
+        self.assertNotRegex(census, r"Alpha Lane\s+waiting\s")
+        self.assertNotIn("note", census.lower().replace("notes", ""))
+        report()
+
     def test_G2_21_dry_run_all_shows_every_start_line_and_starts_nothing(self):
         sid = self.start_lane("alpha", "Alpha Lane")
         self.tg("record", "--force")

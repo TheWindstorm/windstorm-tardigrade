@@ -3201,7 +3201,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G3_54_the_skill_names_report_for_a_note_not_typed_and_the_census_only_while_the_screen_holds_it",
    "proven": "",
    "issue": 230,
    "moved_why": "",
