@@ -6114,6 +6114,41 @@ class Revive(Base):
         self.assertFalse(os.path.exists(self.state("launch")))       # not even a start file is written
         self.assertNotIn("cd -- ", fread(self.state("tardigrade.log")))     # and its text is not in the log
 
+    def test_G2_86_the_watching_line_names_the_longest_the_run_can_take_and_the_run_keeps_it(self):
+        """T218: the line said "watching 1 session(s) until loaded, for up to 15 min" while a start that failed was
+        still tried for retry_min, and the boot run looked for 25 minutes (seen 2026-12-08 on a stock Ubuntu 24.04
+        virtual machine, the 0.1.11 release candidate and 0.1.10.4 alike). A session comes up and never loads; another
+        one's start fails at once, every time: the run's real time from that line to its last line is read against
+        the limit the line printed."""
+        self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        # no wake-up note: notes stretch the watch to their own turns (30 s and more here), which would hide the tries
+        self.cfg({"retry_min": 0.5, "retry_gap_s": 1, "watch_min": 0.05, "wake": "idle"})
+        with open(os.path.join(self.home, "failsid"), "w") as f:
+            f.write(b)
+        with open(os.path.join(self.home, "slow"), "w") as f:
+            f.write("600")                      # up, and never loaded while the run looks
+        rc, out = self.tg("revive")
+        os.remove(os.path.join(self.home, "failsid"))
+        os.remove(os.path.join(self.home, "slow"))
+        self.assertIn("Beta Lane: GAVE UP after", out)
+        said = [x for x in out.splitlines() if " watching " in x and "until loaded" in x]
+        self.assertEqual(len(said), 1, out)
+        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S* watching 1 session\(s\) until loaded, for up to ([\d.]+) min"
+                     r"(?: \(failed starts are tried again for up to ([\d.]+) min of that\))?$", said[0])
+        self.assertTrue(m, said[0])
+        stamps = [re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", x) for x in out.splitlines()]
+        last = [x.group(1) for x in stamps if x][-1]
+        t = lambda x: time.mktime(time.strptime(x, "%Y-%m-%dT%H:%M:%S"))
+        took = t(last) - t(m.group(1))
+        # the run's last lines (the count, the exit line) follow the end of the look within a few seconds
+        self.assertLessEqual(took, float(m.group(2)) * 60 + 5, out)
+        self.assertGreaterEqual(took, 20, out)       # the tries do go on for retry_min: the limit is not met by luck
+        self.assertTrue(m.group(3), said[0])          # the line names the tries that are part of it
+        self.assertGreaterEqual(float(m.group(3)) * 60, 25, said[0])
+
     def test_G2_22_a_start_that_fails_is_tried_again_in_the_same_tmux_session(self):
         sid = self.recorded_then_rebooted()
         with open(os.path.join(self.home, "failonce"), "w") as f:
