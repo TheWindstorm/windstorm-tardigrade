@@ -793,7 +793,8 @@
    "proven": "2026-11-23, on a stock VM of ours (Ubuntu 24.04, tmux 3.4, Claude Code 2.1.330 native, not logged in, so the sessions sat at the folder-trust screen and never took a turn), candidate eb1a8e5 installed by its own setup (the script at 2e42185 differs from it only in report's header). The record's own tmux server (three sessions, in tmux sessions hand-a, lab-b and lab-c) was wedged for real with SIGSTOP at 12:10:49 AM ET and held so for a real hour. Every record timer pass logged \"record: skipped (the tmux server at /tmp/tmux-1000/default did not list its panes (no answer within 6 s)); the record is kept as it was\" (12 passes); at every 5-minute look lanes.json was byte-identical to the record at the wedge (sha256 b40bf374d9968e84) and record-skipped.json kept its first time. After the hour, census, with the server still wedged: \"Cannot tell which sessions run or which are down ...\" and \"RECORD NOT WRITTEN since 2026-11-23 05:10 (65 min): the tmux server at /tmp/tmux-1000/default did not list its panes (no answer within 6 s). A restart now brings back the sessions recorded before then.\"; --json held only cannot_tell, record_not_written and uptime_s. After SIGCONT at 1:16:30 AM ET the next record wrote \"3 session(s), 0 down\", record-skipped.json was gone, and the three sessions kept their places (tmux hand-a, lab-b, lab-c); census counted 3 running, 0 down.",
    "issue": 60,
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "note": "Seen again 2026-12-13, natural and unsteered, on a Linux machine of ours (not a stock one) running 0.1.11 with about 104 sessions in one tmux server: that server gave no answer for about 41 minutes, and nothing was restarted. The record timer logged \"record: skipped (the tmux server at <socket> did not list its panes (no answer within 6 s)); the record is kept as it was\" 8 times, at 04:30:14, 04:35:14, 04:40:14, 04:45:15, 04:50:16, 04:55:16, 05:00:16 and 05:05:16 (-0500), and at 05:10:11 wrote \"104 session(s), 1 down\" again, the count it had written at 04:25:10. No session was newly called down. The proven line above is unchanged."
   },
   {
    "id": "T56",
@@ -3680,6 +3681,21 @@
    "test": "test_G2_93_a_session_started_new_whose_new_start_does_not_come_up_is_given_up_and_the_run_goes_on",
    "proven": "",
    "issue": 311,
+   "moved_why": "",
+   "moved_by_person": "",
+   "proof_owed": ""
+  },
+  {
+   "id": "T259",
+   "seen": "2026-12-13, read in the code of 0.1.11 and of main (75e6012) after the natural freeze in T55's note: a tmux server that gave no answer for 41 minutes. In that state three lines give a step that asks the same server. revive, after retry_min of failed reads: \"Check what runs with your terminal multiplexer (tmux ls) before starting anything by hand, then run revive again.\" census's cannot-tell line: \"Check with your terminal multiplexer (tmux ls), then run census again.\" The skill: \"let them look with `tmux ls`\". tmux ls does not answer either, so the one step given cannot work in the state that prints it; a person who gets nothing from it may take the sessions for gone and start them by hand, two copies, and revive's \"before starting anything by hand\" lets a hand start follow it. No test holds revive with tmux not answering: the tests of its failed first read break the process list only. Not seen: a person or an agent typing census or revive during such a freeze. Kind FALSE: a next step that cannot work in exactly the state that prints it.",
+   "promise": "Where tmux is what did not answer, census, revive and the skill say what happened, with its limit (\"tmux did not answer within 6 s; it may be busy\"), say that nothing was started and that no session is called down, and give one step that does not call tmux: run `census` again in a minute. No line of census, revive or the skill names a step that calls tmux while tmux is what did not answer, and none says to start a session by hand before census can read.",
+   "codon": "G3.64",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 313,
    "moved_why": "",
    "moved_by_person": "",
    "proof_owed": ""
