@@ -3611,6 +3611,21 @@
    "moved_why": "",
    "moved_by_person": "",
    "proof_owed": ""
+  },
+  {
+   "id": "T258",
+   "seen": "2026-12-13, in stand-in trials in the suite's test world (Python 3.9), on main (872bfb2) and on the branch of T218, before any fix. A session whose resume came up and said \"No conversation found\" only after the run had counted it up (G2.43; first seen on a Mac whose start fetched a login) was started new, and the new start was not up at its settle look (the stand-in's late \"no conversation\", and a start command that failed every start without --resume). The revive ended in a Python error right after \"Alpha Lane: Claude Code has no conversation for it (it said so only after it was counted up). Starting it new, with the same name, folder and flags.\": a KeyError on the line that counts the session's attempts (`pending[sid][1] += 1`, in settle), exit 1. No count line, no GAVE UP line, no last-revive.json written at the run's end. The lines that take that road are in every release since 0.1.8 (no_conversation_late came in 0.1.8). Not seen: a real Claude Code session or a real machine. Kind RUNS.",
+   "promise": "A session started new because its resume said \"no conversation\" only after it was counted up, whose new start does not come up, is tried again like any failed start until retry_min, and at the end has a GAVE UP line with its next step; a new start still in flight when the watch ends is looked at once more before the run ends. The run goes on, and every other session's watch, wake-up note, count line and last-revive.json come as in a run without it. Where the new start comes up late, after its GAVE UP, `report` does not call it failed to start. Tests, red on the code before, with the stand-in's late \"no conversation\" and a new start that fails: the run ends with its count line and the session named GAVE UP, with no Python error, and the other session loaded with its wake-up note typed; the new start coming up after its GAVE UP, `report` does not say it failed to start; and the watch ending with the new start in flight, it is given up before the run ends.",
+   "codon": "G2.93",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_93_a_session_started_new_whose_new_start_does_not_come_up_is_given_up_and_the_run_goes_on",
+   "proven": "",
+   "issue": 311,
+   "moved_why": "",
+   "moved_by_person": "",
+   "proof_owed": ""
   }
  ],
  "declined": [

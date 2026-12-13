@@ -5810,6 +5810,80 @@ class Revive(Base):
                          (["Alpha Lane"], ["Alpha Lane"], [], []), out)
         self.assertEqual(self.typed(), [])
 
+    def test_G2_93_a_session_started_new_whose_new_start_does_not_come_up_is_given_up_and_the_run_goes_on(self):
+        """T258 (kind RUNS). Seen 2026-12-13 in stand-in trials: a session whose resume said "no
+        conversation" only after the run had counted it up was started new (G2.43), and the new start was not up at its
+        look. The run ended in a Python error (a KeyError in settle): no count line, no GAVE UP line, and the watch and
+        wake-up note of every other session gone. Now that start is tried again like any failed start, then given up
+        with its next step, and the others come as in a run without it."""
+        self.cfg({"settle_s": 2, "retry_min": 0.2, "retry_gap_s": 1,
+                  "claude_command": 'f(){ case "$*" in *--resume*) claude "$@";; *) sleep 1; exit 1;; esac; }; f'})
+        sid_a = self.start_lane("alpha", "Alpha Lane")
+        self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        with open(os.path.join(self.home, "noconvslow"), "w") as f:
+            f.write(sid_a)
+        with open(os.path.join(self.home, "slow"), "w") as f:
+            f.write("12")                  # Beta loads only after Alpha's new start has failed: it is still watched
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
+        self.assertNotIn("Traceback", out)
+        self.assertIn("Alpha Lane: Claude Code has no conversation for it (it said so only after it was counted up)", out)
+        self.assertRegex(out, r"Alpha Lane: GAVE UP after \d+ attempt\(s\); its tmux session ")
+        self.assertIn("Beta Lane: loaded and idle; wake-up note typed", out)
+        self.assertIn("count: started=1 LOADED=1 UP-NOT-LOADED=0 DOWN=0", out)
+        self.assertEqual(rc, 10, out)
+        rep = jload(self.state("last-revive.json"))
+        self.assertEqual((rep["started"], rep["failed"], rep["exit_code"]), (["Beta Lane"], ["Alpha Lane"], 10), out)
+        self.assertIn("counted_at", rep)
+        self.assertEqual([t["text"].startswith("Windstorm Tardigrade: this machine restarted") for t in self.typed()],
+                         [True], out)
+
+    def test_G2_93_a_new_start_that_comes_up_after_its_give_up_is_not_called_failed_to_start(self):
+        """T258: the new start is held until the run has ended, so it is given up first (the tries are over when the
+        late "no conversation" comes), then comes up under a new id in its own place. `report` says it runs now, as
+        G2.84 holds for a start that was not new, and never "failed to start"."""
+        sid_a = self.recorded_then_rebooted()
+        with open(os.path.join(self.home, "noconvslow"), "w") as f:
+            f.write(sid_a)
+        self.script("newlater", '#!/bin/bash\ncase " $* " in *" --resume "*) exec claude "$@";; esac\nfor i in $(seq 600); '
+                    'do grep -qF -- "revive: exit code 10:" %s 2>/dev/null && break; sleep 0.1; done\nexec claude "$@"\n'
+                    % shlex.quote(self.state("tardigrade.log")))
+        self.cfg({"settle_s": 2, "retry_min": 0.03, "retry_gap_s": 60, "claude_command": "newlater"})
+        rc, out = self.tg("revive")
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(rc, 10, out)
+        self.assertRegex(out, r"Alpha Lane: GAVE UP after \d+ attempt\(s\)")
+
+        def hidden():
+            return [r["name"] for r in json.loads(self.tg("census", "--json")[1])["sessions"]["hidden"]]
+        self.until(lambda: hidden() == ["Alpha Lane"], "Alpha Lane's new start runs, after the run that gave it up ended")
+        rc, out = self.tg("report")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("failed to start", out)
+        self.assertIn("\nCame up after this restore had given it up, and runs now:\n    Alpha Lane\n", out)
+        self.assertTrue(out.endswith("\nStill needs a person: nothing.\n"), out)
+
+    def test_G2_93_a_new_start_still_in_flight_when_the_watch_ends_is_looked_at_before_the_run_ends(self):
+        """T258: the run is held right after the new start, past the end of the watch, so the watch ends with that
+        start still in flight. It is looked at once more before the run ends: not up, it is given up with its next
+        step. It once fell into no list: the run ended with exit 0 and nothing said of it."""
+        sid_a = self.recorded_then_rebooted()
+        with open(os.path.join(self.home, "noconvslow"), "w") as f:
+            f.write(sid_a)
+        self.script("newlater", '#!/bin/bash\ncase " $* " in *" --resume "*) exec claude "$@";; esac\nfor i in $(seq 600); '
+                    'do grep -qF -- "revive: exit code 10:" %s 2>/dev/null && break; sleep 0.1; done\nexec claude "$@"\n'
+                    % shlex.quote(self.state("tardigrade.log")))
+        # no wake-up note: the note would stretch the watch past the hold
+        self.cfg({"settle_s": 2, "watch_min": 0.15, "wake": "idle", "claude_command": "newlater"})
+        rc, out = self.tg("revive", TARDIGRADE_FAKE_PAUSE_AT="new_start_in_flight:12")
+        self.assertTrue(os.path.exists(os.path.join(self.home, "paused-new_start_in_flight")), out)
+        self.assertNotIn("Traceback", out)
+        self.assertRegex(out, r"Alpha Lane: GAVE UP after 1 attempt\(s\); its tmux session ")
+        self.assertEqual(rc, 10, out)
+        rep = jload(self.state("last-revive.json"))
+        self.assertEqual((rep["started"], rep["failed"]), ([], ["Alpha Lane"]), out)
+
     def test_G2_44_a_start_that_is_up_a_little_late_is_looked_after_at_once(self):
         # seen on a Mac: the first start after login waited on the network for its login and missed the 8 s look.
         # The late start is held until the log has the line it must come after, never by a clock (at most 60 s):
