@@ -6114,18 +6114,15 @@ class Revive(Base):
         self.assertFalse(os.path.exists(self.state("launch")))       # not even a start file is written
         self.assertNotIn("cd -- ", fread(self.state("tardigrade.log")))     # and its text is not in the log
 
-    def test_G2_86_the_watching_line_names_the_longest_the_run_can_take_and_the_run_keeps_it(self):
-        """T218: the line said "watching 1 session(s) until loaded, for up to 15 min" while a start that failed was
-        still tried for retry_min, and the boot run looked for 25 minutes (seen 2026-12-08 on a stock Ubuntu 24.04
-        virtual machine, the 0.1.11 release candidate and 0.1.10.4 alike). A session comes up and never loads; another
-        one's start fails at once, every time: the run's real time from that line to its last line is read against
-        the limit the line printed."""
+    def watching_limit_kept(self, cfg, at_least):
+        """G2.86: a session comes up and never loads; another one's start fails at once, every time, until retry_min
+        ends: the run's real time from the watching line to its last line is read against the limit the line
+        printed. at_least: seconds the tries go on for, so that the limit is not met by luck"""
         self.start_lane("alpha", "Alpha Lane")
         b = self.start_lane("beta", "Beta Lane")
         self.tg("record", "--force")
         self.reboot()
-        # no wake-up note: notes stretch the watch to their own turns (30 s and more here), which would hide the tries
-        self.cfg({"retry_min": 0.5, "retry_gap_s": 1, "watch_min": 0.05, "wake": "idle"})
+        self.cfg(cfg)
         with open(os.path.join(self.home, "failsid"), "w") as f:
             f.write(b)
         with open(os.path.join(self.home, "slow"), "w") as f:
@@ -6145,9 +6142,79 @@ class Revive(Base):
         took = t(last) - t(m.group(1))
         # the run's last lines (the count, the exit line) follow the end of the look within a few seconds
         self.assertLessEqual(took, float(m.group(2)) * 60 + 5, out)
-        self.assertGreaterEqual(took, 20, out)       # the tries do go on for retry_min: the limit is not met by luck
+        self.assertGreaterEqual(took, at_least, out)    # the tries do go on for retry_min: the limit is not met by luck
         self.assertTrue(m.group(3), said[0])          # the line names the tries that are part of it
-        self.assertGreaterEqual(float(m.group(3)) * 60, 25, said[0])
+        self.assertGreaterEqual(float(m.group(3)) * 60, at_least + 5, said[0])
+
+    def test_G2_86_the_watching_line_names_the_longest_the_run_can_take_and_the_run_keeps_it(self):
+        """T218: the line said "watching 1 session(s) until loaded, for up to 15 min" while a start that failed was
+        still tried for retry_min, and the boot run looked for 25 minutes (seen 2026-12-08 on a stock Ubuntu 24.04
+        virtual machine, the 0.1.11 release candidate and 0.1.10.4 alike). Here with no wake-up note: notes stretch
+        the watch to their own turns (30 s and more in this test world), which would hide the tries."""
+        self.watching_limit_kept({"retry_min": 0.5, "retry_gap_s": 1, "watch_min": 0.05, "wake": "idle"}, 20)
+
+    def test_G2_86_with_the_wake_up_note_as_by_default_the_run_keeps_the_limit_too(self):
+        """T218, with "wake" left as it is by default (the note): the watch is as long as the notes' turns, and the
+        tries here go on longer than that, so the limit printed is still the tries and the watch together."""
+        self.watching_limit_kept({"retry_min": 1.0, "retry_gap_s": 1, "watch_min": 0.05}, 45)
+
+    def test_G2_92_a_give_up_before_any_session_waits_leaves_the_watching_line_in(self):
+        """T257: the give-up line's text was kept in the watching line's own flag, so a start that was given up
+        before any session was seen up and waiting meant no watching line at all in that run, while the run still
+        watched (seen 2026-12-13 in this test world, before the fix)."""
+        self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        self.cfg({"retry_min": 0, "retry_gap_s": 1, "watch_min": 0.1, "wake": "idle"})
+        with open(os.path.join(self.home, "failsid"), "w") as f:
+            f.write(b)
+        with open(os.path.join(self.home, "slow"), "w") as f:
+            f.write("600")                      # up, and never loaded while the run looks
+        rc, out = self.tg("revive")
+        os.remove(os.path.join(self.home, "failsid"))
+        os.remove(os.path.join(self.home, "slow"))
+        lines = out.splitlines()
+        gave = [i for i, x in enumerate(lines) if "Beta Lane: GAVE UP after" in x]
+        said = [i for i, x in enumerate(lines) if " watching 1 session(s) until loaded" in x]
+        self.assertEqual(len(gave), 1, out)
+        self.assertEqual(len(said), 1, out)
+        self.assertGreater(said[0], gave[0], out)       # the case itself: the give-up came first
+        self.assertIn("UP-NOT-LOADED Alpha Lane", out)
+
+    def test_G2_92_a_give_up_after_the_watching_line_does_not_print_it_again(self):
+        """T257: a session not started for the # in its tmux name (T119) gives up with no text of its own, and that
+        empty text cleared the watching line's flag: the line came a second time while another session still
+        waited (seen 2026-12-13 in this test world, before the fix)."""
+        self.cfg({"retry_min": 0.1, "retry_gap_s": 1, "watch_min": 0.2, "wake": "idle"})
+        plan = [("plain", "Plain Lane"), ("lane#Work", "Hash Lane")]
+        os.makedirs(os.path.dirname(self.sock), mode=0o700, exist_ok=True)
+        for s, n in plan:
+            before = len(self.launches())
+            rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", self.name_for_this_tmux(s), "-c", self.work,
+                              f"FAKE_SID={uuid.uuid4()} FAKE_NAME='{n}' claude --model claude-opus-5-5")
+            self.assertEqual(rc, 0, s)
+            self.wait_launches(before + 1)
+        self.tg("record", "--force")
+        self.reboot()
+        # a tmux server of the person's runs, and the tmux program is another version: the # name is not asked (T200)
+        self.assertEqual(self.tmux(self.sock, "new-session", "-d", "-s", "kept", "sleep 600")[0], 0)
+        pane = self.tmux(self.sock, "display", "-p", "-t", "=kept:", "#{pane_pid}")[1]
+        self.addCleanup(lambda: pane.strip().isdigit() and self.kill(int(pane)))
+        self.cfg({"tmux": self.script("tmux-another-version", f"#!{sys.executable}\nimport os, sys\n"
+                                      "if sys.argv[-1:] == ['-V']:\n    print('tmux 9.9')\n    sys.exit(0)\n"
+                                      f"os.execv({TMUX!r}, [{TMUX!r}] + sys.argv[1:])\n")})
+        with open(os.path.join(self.home, "slow"), "w") as f:
+            f.write("600")                      # the plain one is up, and never loaded while the run looks
+        rc, out = self.tg("revive")
+        os.remove(os.path.join(self.home, "slow"))
+        lines = out.splitlines()
+        gave = [i for i, x in enumerate(lines) if "Hash Lane: GAVE UP after" in x]
+        said = [i for i, x in enumerate(lines) if " watching 1 session(s) until loaded" in x]
+        self.assertEqual(len(gave), 1, out)
+        self.assertEqual(len(said), 1, out)
+        self.assertLess(said[0], gave[0], out)          # the case itself: the line came first, the give-up after it
+        self.assertIn("UP-NOT-LOADED Plain Lane", out)
 
     def test_G2_22_a_start_that_fails_is_tried_again_in_the_same_tmux_session(self):
         sid = self.recorded_then_rebooted()
