@@ -2602,14 +2602,14 @@
   {
    "id": "T180",
    "seen": "2026-12-03, a hard power cut 4 min 35 s after the last record: the record file was whole and every session in it came back; whether any session was started between the last record and the cut was not read.",
-   "promise": "The README's limits say the record is written every 5 minutes and at no other time, a shutdown included, so a session started in the last 5 minutes before the machine stops, by a shutdown or without one (a power cut, a crash, a forced reset), is not on the record and does not come back. A test reads that sentence.",
+   "promise": "The README's limits say the record is written every 5 minutes, or when the person types `tardigrade record`, and at no other time, a shutdown included, so a session started in the last 5 minutes before the machine stops, by a shutdown or without one (a power cut, a crash, a forced reset), is not on the record and does not come back. A test reads that sentence.",
    "codon": "G1.28",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G1_28_the_readme_says_a_session_started_since_the_last_record_does_not_come_back",
    "proven": "",
-   "issue": null,
+   "issue": 301,
    "moved_why": "",
    "moved_by_person": ""
   },
