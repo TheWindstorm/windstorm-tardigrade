@@ -127,7 +127,8 @@ lists such sessions (`bypass` in the line). For silent returns, the person sets 
 `~/.config/windstorm-tardigrade/config.json`.
 
 The wake-up message is typed into a session once it is loaded and idle. A session that comes back to a question
-gets no message; the log and the census name it.
+gets no message; the log and `tardigrade report` name it. The census names that session only while the question
+or the list is on its screen, as waiting; once it is gone, the census says nothing of the note: read `report`.
 
 After the starts, `revive` keeps looking for a few minutes and prints a count: LOADED, UP-NOT-LOADED and DOWN.
 Show that line. UP-NOT-LOADED means a question is open on that session's screen: the person opens its window.
