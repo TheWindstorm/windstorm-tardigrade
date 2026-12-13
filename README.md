@@ -16,7 +16,7 @@ It also answers a question that gets harder the more sessions you run: *what is 
 window and the session inside it can keep going for weeks. `census` lists every session, and marks the ones that run
 with no window open.
 
-> **Status: 0.1.11, a pilot.** On 0.1.7 it went through ten real reboots on two machines (a Linux laptop and a Mac),
+> **Status: 0.1.11.1, a pilot.** On 0.1.7 it went through ten real reboots on two machines (a Linux laptop and a Mac),
 > two of them with no clean shutdown, and then a real reboot of a machine with 98 sessions. The first reboots on
 > that version found faults, which is what they were for; after the fixes every session came back every time, all
 > 98 included. That last reboot also showed what was wrong: it took 25 minutes and told nobody what it was doing.
@@ -56,7 +56,7 @@ restart and their return, see below): setup is what refreshes the copy the boot 
 Without the plugin system, it is one file:
 
 ```bash
-git clone --depth 1 --branch v0.1.11 https://github.com/TheWindstorm/windstorm-tardigrade
+git clone --depth 1 --branch v0.1.11.1 https://github.com/TheWindstorm/windstorm-tardigrade
 python3 -I windstorm-tardigrade/scripts/tardigrade.py setup
 ```
 
@@ -617,7 +617,13 @@ Setup tells you this for your machine. It never changes it for you.
 ## Safety
 
 - **Never a second copy.** A session id that any live process of yours holds is never started. Two copies of one
-  session would both act.
+  session would both act. From 0.1.11.1 this is read twice: by revive before it starts a session, and by the
+  session's own start file in its window, right before Claude Code starts. A start that reaches its window late,
+  after the session was started somewhere else by hand, starts nothing, and the window says where the session runs.
+  When that read cannot be made, nothing starts, and the window, revive and census say so, with the next step.
+  A Claude Code of yours whose own session file cannot be read, and that was already running when revive decided
+  the start, keeps no session down: revive judged it then. A Claude Code started by hand without the session's id
+  (`claude -c`, or picked from Claude Code's list) is seen only once it has loaded.
 - **A read that failed is "cannot tell", never "nothing runs".** Each start is decided on a read of the process list
   taken right before it, after any `load_max` wait. If that read fails (`ps` gives an error, or no answer within
   30 s), a restore starts nothing in that pass, says so in its log, and reads again at the next. If the process list
@@ -841,7 +847,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 333 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 344 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

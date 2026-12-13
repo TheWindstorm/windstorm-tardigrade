@@ -106,6 +106,11 @@ def fread(path):
         return f.read()
 
 
+def boot_clock():
+    """seconds since the boot, the clock the tool's look reads on Linux (T261)"""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
 def running(pid):
     """the process is there and not a zombie waiting for its parent to read its exit"""
     try:
@@ -7334,6 +7339,462 @@ class Revive(Base):
                            capture_output=True, text=True, timeout=240)
         self.assertNotEqual(r.returncode, 0, r.stderr[-600:])
         self.assertIn("No space left on device", r.stderr)
+
+
+class Held(Base):
+    """T261 (G2.95): the start file starts Claude Code only where, read at that moment in the pane, no Claude Code of
+    this user holds the session's id. Seen on 0.1.11 (issue 315, its fourth case): a tmux server held still at the
+    call that hands the waiting screen over to Claude Code; the run gave up and said to start the session by hand;
+    a person did so on a second tmux server; the server was let go, the hand-over landed late, and two Claude Codes
+    of one session id ran at once."""
+
+    LOOK = re.compile(r"^_tg_h=\$\(.*?^esac$|^_tg_h=\$\(.*?;; esac$", re.S | re.M)
+
+    def stop_at_first(self, word, srv, fired):
+        """a tmux wrapper set as the config's tmux: it stops the server (SIGSTOP) right before it passes on the first
+        call that carries `word`, and notes each such call"""
+        w = self.script("tmux-stop-at-" + word,
+                        '#!/bin/sh\n'
+                        'for a; do\n'
+                        f'  if [ "$a" = {word} ]; then\n'
+                        f'    echo "$$ $*" >> {fired}\n'
+                        f'    if [ "$(wc -l < {fired})" -eq 1 ]; then kill -STOP {srv}; fi\n'
+                        '  fi\n'
+                        'done\n'
+                        f'exec {TMUX} "$@"\n')
+        self.cfg({"tmux": w})
+
+    def frozen_handover(self, by_hand):
+        """probe 6 of issue 315 as a test: beta down, the server held still at the first respawn-pane, the run
+        gives up; with by_hand, beta is started on a second tmux server as the GAVE UP line says. Then SIGCONT.
+        Returns (beta's id, the most copies seen at once, every count, the revive's output, the hand socket)"""
+        self.cfg({"retry_min": 0.05, "retry_gap_s": 1})
+        self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        srv = int(self.tmux(self.sock, "display", "-p", "#{pid}")[1].strip())
+        bpid = [x["pid"] for x in self.launches() if x["sid"] == b][-1]
+        self.assertTrue(self.kill(bpid))
+        self.until(lambda: not running(bpid), "beta's Claude Code to end")
+        fired = os.path.join(self.home, "respawn-fired")
+        self.stop_at_first("respawn-pane", srv, fired)
+        hand = os.path.join(os.path.dirname(self.sock), "hand")
+        try:
+            rc, out = self.tg("revive")
+            self.assertEqual(len(fread(fired).splitlines()), 1, out)          # the freeze came at the hand-over
+            self.assertIn("Beta Lane: GAVE UP", out)                          # 0.1.11's false line: T260's, not here
+            if by_hand:
+                m = len(self.launches())
+                self.assertEqual(subprocess.run([TMUX, "-S", hand, "new-session", "-d", "-s", "hand-beta", "-c",
+                                                 self.work, f"MY_SETTING=byhand claude --resume {b}"],
+                                                env=self.env).returncode, 0)
+                self.wait_launches(m + 1)
+        finally:
+            self.assertTrue(self.kill(srv, signal.SIGCONT))
+        seen = []
+        end = time.time() + 20
+        while time.time() < end:
+            seen.append(len([x for x in self.launches() if x["sid"] == b and running(x["pid"])]))
+            time.sleep(1)
+        return b, max(seen), seen, out, hand
+
+    def test_G2_95_a_start_that_lands_late_where_the_session_was_started_by_hand_starts_no_second_copy(self):
+        b, most, seen, out, hand = self.frozen_handover(by_hand=True)
+        self.assertEqual(most, 1, f"copies of beta every second for 20 s after SIGCONT: {seen}")
+        live = [x for x in self.launches() if x["sid"] == b and running(x["pid"])]
+        self.assertEqual([x["seen"].get("MY_SETTING") for x in live], ["byhand"])       # the person's copy stays
+        # the late hand-over did land, and its pane says why nothing started there, and where the session runs
+        self.until(lambda: "this session already runs" in self.tmux(self.sock, "capture-pane", "-p", "-t", "beta")[1],
+                   "the late pane's held line", say=lambda: self.tmux(self.sock, "capture-pane", "-p", "-t", "beta")[1])
+        pane = " ".join(self.tmux(self.sock, "capture-pane", "-p", "-J", "-t", "beta")[1].split())
+        self.assertIn("Windstorm Tardigrade: Claude Code was not started here: this session already runs (tmux "
+                      "hand:hand-beta). Nothing was started beside it. This window can be closed.", pane)
+        self.assertNotIn("tmux ", pane.split("This window")[1])                       # its step calls no tmux
+        self.assertRegex(fread(self.state(os.path.join("launch", b + ".mark"))), r"(?m)^ended held \d+$")
+
+    def test_G2_95_the_same_late_start_with_no_hand_start_brings_the_session_back_once(self):
+        # kept green before and after the cure: the late landing brings back a session the person wanted, once
+        b, most, seen, out, _ = self.frozen_handover(by_hand=False)
+        self.assertEqual(most, 1, f"copies of beta every second for 20 s after SIGCONT: {seen}")
+        self.assertEqual(seen[-1], 1, seen)
+        self.assertNotIn("not started here", self.tmux(self.sock, "capture-pane", "-p", "-t", "beta")[1])
+
+    def test_G2_95_the_look_answers_not_held_held_and_cannot_tell_each_by_itself(self):
+        free = str(uuid.uuid4())
+        b = self.start_lane("beta", "Beta Lane")
+        g = self.start_lane("gamma", "Gamma Lane")
+        o = self.start_loose("Old Loose Lane")
+        self.tg("record", "--force")
+        for sid in (g, o):              # down, each on the record: gamma last seen in tmux, the old loose one outside
+            gone = [x["pid"] for x in self.launches() if x["sid"] == sid][-1]
+            self.assertTrue(self.kill(gone))
+            self.until(lambda: not running(gone), "a recorded session to end")
+        # not held: exit 0, nothing printed
+        self.assertEqual(self.tg("held", free), (0, ""))
+        # held: exit 3, where it runs, in one line
+        self.assertEqual(self.tg("held", b), (3, "tmux default:beta\n"))
+        # cannot tell, the process list: read four times, then exit 4 with why
+        self.ps_breaks()
+        self.ps_fail()
+        t0 = time.time()
+        rc, out = self.tg("held", free)
+        self.assertEqual((rc, out), (4, "the process list could not be read (ps ended with code 1)\n"))
+        self.assertEqual(len(fread(os.path.join(self.home, "ps-failed")).splitlines()), 4)
+        self.assertLess(time.time() - t0, 15)
+        self.ps_fail(False)
+        # one failed read and then a good one is an answer, not "cannot tell"
+        self.script("ps", f'#!/bin/sh\nn=$(cat "$HOME/ps-n" 2>/dev/null || echo 0); echo $((n+1)) > "$HOME/ps-n"\n'
+                          f'[ "$n" -ge 1 ] || exit 1\nexec {REAL_PS} "$@"\n')
+        self.assertEqual(self.tg("held", b), (3, "tmux default:beta\n"))
+        os.remove(os.path.join(self.bin, "ps"))
+        # cannot tell, a running Claude Code of this user whose own session file cannot be read and that the record
+        # cannot place (outside tmux, not resumed by id): it may be this very session
+        t_loose = boot_clock()
+        loose = self.start_loose("Loose Lane")
+        t_up = boot_clock()
+        pid = [x["pid"] for x in self.launches() if x["sid"] == loose][-1]
+        sf = os.path.join(self.home, ".claude", "sessions", f"{pid}.json")
+        os.remove(sf)
+        os.mkdir(sf)
+        rc, out = self.tg("held", free)
+        self.assertEqual((rc, out), (4, f"a running Claude Code of yours (process {pid}) could not be read: "
+                                        "IsADirectoryError: Is a directory\n"))
+        self.assertEqual(self.tg("held", b), (3, "tmux default:beta\n"))      # a held id is still an answer
+        # reviewed 2026-12-13: with the moment of the read on which revive decided the start (--since), such a Claude
+        # counts only where it began after that read, or its begin cannot be read, or the session was last seen
+        # outside tmux (revive's own rule, G1.17). One that ran before was judged by revive then: it keeps no
+        # session down, as on 0.1.11, which brings every tmux session back with it running
+        # (the moment is on the clock from the boot, as the tool reads it; "later" is one past the slack)
+        time.sleep(max(0.0, t_up + 2.5 - boot_clock()))
+        later, earlier = f"{boot_clock():.3f}", f"{t_loose - 5:.3f}"
+        self.assertEqual(self.tg("held", g, "--since", later), (0, ""))                       # it ran before
+        self.assertEqual(self.tg("held", g, "--since", earlier)[0], 4)                         # it began after
+        self.assertEqual(self.tg("held", g, "--since", later, TARDIGRADE_FAKE_BEGAN_UNREAD=pid)[0], 4)  # begin unread
+        for moment in ("x", "nan", "inf", f"{boot_clock() + 60:.3f}", f"{time.time():.3f}"):   # not read; still to come
+            # (a moment still to come, a wall-clock one among them, was never a read made before this look)
+            self.assertEqual(self.tg("held", g, "--since", moment)[0], 4, moment)
+        self.assertEqual(self.tg("held", g)[0], 4)                                              # no moment
+        self.assertEqual(self.tg("held", o, "--since", later)[0], 4)              # last seen outside tmux: as revive
+        self.assertEqual(self.tg("held", free, "--since", later)[0], 4)           # no row: nothing says where it was
+        self.assertEqual(self.tg("held", b, "--since", later), (3, "tmux default:beta\n"))   # a held id, whenever
+        # the same unread Claude Code in a recorded session's own tmux place is that session: it places it
+        bpid = [x["pid"] for x in self.launches() if x["sid"] == b][-1]
+        os.rmdir(sf)
+        bsf = os.path.join(self.home, ".claude", "sessions", f"{bpid}.json")
+        os.remove(bsf)
+        os.mkdir(bsf)
+        self.assertEqual(self.tg("held", free), (0, ""))
+        self.assertEqual(self.tg("held", b)[0], 3)
+
+    def test_G2_95_a_wall_clock_set_after_the_decision_changes_no_answer_of_the_look(self):
+        # reviewed 2026-12-13: a computer just started may set its clock once the network is up, and that is when
+        # revive works. The decision's moment and each Claude's begin stand on the clock from the boot (Linux), so a
+        # wall clock set an hour forward or back between the decision and the look changes no answer
+        g = self.start_lane("gamma", "Gamma Lane")
+        self.tg("record", "--force")
+        gone = [x["pid"] for x in self.launches() if x["sid"] == g][-1]
+        self.assertTrue(self.kill(gone))
+        self.until(lambda: not running(gone), "gamma to end")
+        files = {}
+        for name in ("Before Lane", "After Lane"):
+            if name == "After Lane":
+                time.sleep(3)                   # well past the slack: the one before began before the decision
+                r = subprocess.run([sys.executable, "-I", "-B", "-c",
+                                    "import sys, importlib.util as u; "
+                                    "s = u.spec_from_file_location('tg', sys.argv[1]); m = u.module_from_spec(s); "
+                                    "s.loader.exec_module(m); print(repr(m.procs().at))",
+                                    SCRIPT], capture_output=True, text=True, env=self.env, timeout=60)
+                decided = f"{float(r.stdout):.3f}"          # the tool's own moment, as revive takes it
+            sid = self.start_loose(name)
+            pid = [x["pid"] for x in self.launches() if x["sid"] == sid][-1]
+            files[name] = (os.path.join(self.home, ".claude", "sessions", f"{pid}.json"), None)
+
+        def unread(name, on):
+            sf, whole = files[name]
+            if on:
+                files[name] = (sf, fread(sf))
+                os.remove(sf)
+                os.mkdir(sf)
+            else:
+                os.rmdir(sf)
+                with open(sf, "w") as f:
+                    f.write(whole)
+
+        def look(shift):
+            # the look with its wall clock set by shift seconds (time.time, as the tool reads it), nothing else changed
+            code = ("import sys, time, runpy; w, d = time.time, float(sys.argv[1]); time.time = lambda: w() + d; "
+                    "sys.argv = sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+            r = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(shift), SCRIPT, "held", g, "--since",
+                                decided], capture_output=True, text=True, env=self.env, timeout=120)
+            said.append(r.stdout + r.stderr[-400:])
+            return r.returncode
+        said = []
+        unread("Before Lane", True)             # only the one that ran before the decision cannot be read
+        self.assertEqual([look(x) for x in (0, 3600, -3600)], [0, 0, 0], said)
+        unread("Before Lane", False)
+        unread("After Lane", True)              # only the one that began after it cannot be read
+        self.assertEqual([look(x) for x in (0, 3600, -3600)], [4, 4, 4], said)
+
+    def look_in_shell(self, sid, swap=None):
+        """the look's lines out of the session's real start file, run in bash (stdin closed, so the kept shell ends
+        at once) with `swap` in place of the tool's path; then a line that says the start went on"""
+        text = fread(self.state(os.path.join("launch", sid + ".sh")))
+        look = [x for x in text.splitlines() if x.startswith("_tg_h=$(") or x.startswith("case $_tg_rc in ")]
+        self.assertEqual(len(look), 2, text)
+        body = "\n".join(look)
+        if swap is not None:
+            body = body.replace(shlex.quote(SCRIPT), shlex.quote(swap))
+        mark = self.state(os.path.join("launch", sid + ".mark"))
+        before = fread(mark) if os.path.exists(mark) else ""
+        r = subprocess.run(["bash", "-c", body + "\necho STARTED"], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, env=self.env, timeout=60)
+        after = fread(mark) if os.path.exists(mark) else ""
+        return " ".join(r.stdout.split()), after[len(before):]
+
+    def test_G2_95_the_start_file_starts_claude_code_only_where_the_look_ended_with_zero(self):
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        pid = [x["pid"] for x in self.launches() if x["sid"] == b][-1]
+        self.assertTrue(self.kill(pid))
+        self.until(lambda: not running(pid), "beta's Claude Code to end")
+        n = len(self.launches())
+        self.assertEqual(self.tg("revive")[0], 0)
+        self.wait_launches(n + 1)
+        text = fread(self.state(os.path.join("launch", b + ".sh")))
+        lines = text.splitlines()
+        at = [i for i, x in enumerate(lines) if x.startswith("_tg_h=$(")]
+        self.assertEqual(len(at), 1, text)
+        self.assertTrue(lines[at[0] + 2].startswith("claude "), text)   # the look, right before the start line
+        self.assertRegex(lines[at[0]], re.escape(f"{shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} held {b} "
+                                                 "--since ") + r"\d+\.\d{3} 2>/dev/null\); _tg_rc=\$\?$")
+        # beta runs again now: the look in its own start file says held, and nothing goes on
+        said, marked = self.look_in_shell(b)
+        self.assertIn("Claude Code was not started here: this session already runs (tmux default:beta).", said)
+        self.assertNotIn("STARTED", said)
+        self.assertRegex(marked, r"^ended held \d+\n$")
+        # not held: the start goes on, and the look adds nothing to the mark
+        self.assertTrue(self.kill([x["pid"] for x in self.launches() if x["sid"] == b][-1]))
+        self.until(lambda: self.tg("held", b)[0] == 0, "beta to be down")
+        said, marked = self.look_in_shell(b)
+        self.assertEqual((said, marked), ("STARTED", ""))
+        # every other end of the look starts nothing: missing, crashing, a copy that does not know the word, an
+        # exit code it does not name
+        stubs = {"missing": None, "crash": "raise RuntimeError('broken')\n",
+                 "unknown word": "import sys\nprint('unknown command: held')\nsys.exit(2)\n",
+                 "other code": "import sys\nsys.exit(7)\n", "held is 3 only": "import sys\nsys.exit(1)\n"}
+        for what, code in stubs.items():
+            with self.subTest(what):
+                p = os.path.join(self.tmp, what.replace(" ", "-") + ".py")
+                if code is not None:
+                    with open(p, "w") as f:
+                        f.write(code)
+                said, marked = self.look_in_shell(b, swap=p)
+                self.assertNotIn("STARTED", said)
+                self.assertIn("Claude Code was not started here: whether this session already runs somewhere else "
+                              "could not be read (", said)
+                self.assertIn("Nothing was started, so no second copy runs. Next step: run `tardigrade census` in a "
+                              "minute; it says whether the session runs.", said)
+                self.assertRegex(marked, r"^ended untold \d+\n$")
+        self.assertIn("(the look ended with code 7)", self.look_in_shell(b, swap=os.path.join(self.tmp, "other-code.py"))[0])
+        self.assertIn("(unknown command: held)", self.look_in_shell(b, swap=os.path.join(self.tmp, "unknown-word.py"))[0])
+        self.assertEqual([x["sid"] for x in self.launches()[n + 1:]], [], "no stub look started anything")
+        self.assertTrue(running([x["pid"] for x in self.launches() if x["sid"] == a][-1]))
+
+    def test_G2_95_where_the_look_cannot_tell_nothing_starts_and_revive_and_census_say_so_with_no_tmux_step(self):
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        pid = [x["pid"] for x in self.launches() if x["sid"] == b][-1]
+        self.assertTrue(self.kill(pid))
+        self.until(lambda: not running(pid), "beta's Claude Code to end")
+        # one start: the next decision would read the Claude below, and judge it. The settle outlasts the look's four
+        # reads under load, so that revive reads the pane after the look has ended
+        self.cfg({"retry_min": 0, "settle_s": 10})
+        # a running Claude Code of this user that cannot be read and that the record cannot place, begun after the
+        # read on which the revive decided to start beta and before beta's start file looks: it may be beta
+        n = len(self.launches())
+        p = subprocess.Popen([sys.executable, "-I", SCRIPT, "revive"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, env=dict(self.env, TARDIGRADE_FAKE_PAUSE_AT="decided:8"))
+        try:
+            self.until(lambda: os.path.exists(os.path.join(self.home, "paused-decided")), "the revive's decision")
+            loose = self.start_loose("Loose Lane")
+            lpid = [x["pid"] for x in self.launches() if x["sid"] == loose][-1]
+            sf = os.path.join(self.home, ".claude", "sessions", f"{lpid}.json")
+            os.remove(sf)
+            os.mkdir(sf)
+        finally:
+            out = p.communicate(timeout=240)[0]
+        rc = p.returncode
+        flat = " ".join(out.split())
+        self.assertEqual([x["sid"] for x in self.launches()[n:]], [loose], out)       # nothing started beta
+        self.assertIn("Beta Lane: GAVE UP", flat)
+        why = ("its start file could not read whether this session already runs somewhere else, and started nothing "
+               "(a start beside another copy of the session is never risked). Next step: run `tardigrade census` in "
+               "a minute; if it lists the session as down, run `tardigrade revive`.")
+        self.assertIn(why, flat)
+        pane = " ".join(self.tmux(self.sock, "capture-pane", "-p", "-J", "-t", "beta")[1].split())
+        self.assertIn(f"Claude Code was not started here: whether this session already runs somewhere else could not "
+                      f"be read (a running Claude Code of yours (process {lpid}) could not be read: IsADirectoryError: "
+                      "Is a directory). Nothing was started, so no second copy runs.", pane)
+        self.assertIn(why, " ".join(self.tg("census")[1].split()))
+        for text in (why, pane.split("Nothing was started")[-1]):
+            self.assertNotIn("tmux ", text)
+        # the next revive reads that Claude, still unread, before it decides: judged there, it keeps beta down no
+        # longer, and beta comes back, once, in its own place
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([x["sid"] for x in self.wait_launches(n + 2)[n + 1:]], [b])
+
+    def test_G2_95_an_unread_claude_code_that_ran_before_the_restore_keeps_no_session_down(self):
+        # reviewed 2026-12-13: one running Claude Code that cannot be read and that the record cannot place (a session
+        # file that is not whole, as a full disk leaves it) was judged by revive at its read; 0.1.11 brings every tmux
+        # session back with it running, and so must the look
+        sids = {n: self.start_lane(n, n.title() + " Lane") for n in ("alpha", "beta", "gamma")}
+        self.tg("record", "--force")
+        self.reboot()
+        loose = self.start_loose("Loose Lane")
+        lpid = [x["pid"] for x in self.launches() if x["sid"] == loose][-1]
+        sf = os.path.join(self.home, ".claude", "sessions", f"{lpid}.json")
+        os.remove(sf)
+        with open(sf, "w") as f:
+            f.write('{"pid": ')                         # not whole JSON
+        n = len(self.launches())
+        p = self.revive_bg("boot-u")
+        out = p.communicate(timeout=240)[0]
+        self.assertEqual(p.returncode, 0, out)
+        new = self.launches()[n:]
+        self.assertEqual(sorted(x["sid"] for x in new), sorted(sids.values()), out)      # each once
+        self.assertIn("count: started=3 LOADED=3", " ".join(out.split()), out)
+        for sid in sids.values():
+            mark = self.state(os.path.join("launch", sid + ".mark"))
+            self.assertNotRegex(fread(mark) if os.path.exists(mark) else "", r"ended (held|untold)")
+        self.assertTrue(running(lpid))
+        for x in new:
+            self.assertTrue(running(x["pid"]))
+
+    def test_G2_95_the_look_asks_the_tmux_folder_revive_read_and_claude_code_is_not_handed_it(self):
+        # seen 2026-12-13: a tmux server hands its panes no TMUX_TMPDIR (G7.11), so a look in a pane asked the
+        # servers under /tmp, not the folder revive read from TMUX_TMPDIR: in the suite, this machine's own servers,
+        # one of them held still. The look line now carries that folder, for the look alone. The stand-in refuses
+        # any server outside this test's folder, and notes it, so that no run of this test asks one
+        looked, outside = os.path.join(self.home, "look-sockets"), os.path.join(self.home, "outside-sockets")
+        w = self.script("tmux-in-this-folder",
+                        '#!/bin/sh\n'
+                        "look=0; tr '\\0' ' ' < /proc/$PPID/cmdline 2>/dev/null | grep -q ' held ' && look=1\n"
+                        'prev=""\n'
+                        'for a; do\n'
+                        '  if [ "$prev" = -S ]; then\n'
+                        '    case "$a" in\n'
+                        f'      {shlex.quote(self.tmp)}/*) [ $look = 1 ] && echo "$a" >> {shlex.quote(looked)} ;;\n'
+                        f'      *) echo "$look $a" >> {shlex.quote(outside)}; exit 1 ;;\n'
+                        '    esac\n'
+                        '  fi\n'
+                        '  prev="$a"\n'
+                        'done\n'
+                        f'exec {TMUX} "$@"\n')
+        self.cfg({"tmux": w})
+        sids = {n: self.start_lane(n, n.title() + " Lane") for n in ("alpha", "beta", "gamma")}
+        self.tg("record", "--force")
+        self.reboot()
+        loose = self.start_loose("Loose Lane")          # one that cannot be read: each look lists the panes
+        lpid = [x["pid"] for x in self.launches() if x["sid"] == loose][-1]
+        sf = os.path.join(self.home, ".claude", "sessions", f"{lpid}.json")
+        os.remove(sf)
+        with open(sf, "w") as f:
+            f.write('{"pid": ')
+        n = len(self.launches())
+        p = self.revive_bg("boot-t")
+        out = p.communicate(timeout=240)[0]
+        self.assertEqual(p.returncode, 0, out)
+        self.assertIn("count: started=3 LOADED=3", " ".join(out.split()), out)
+        self.assertFalse(os.path.exists(outside), fread(outside) if os.path.exists(outside) else "")
+        self.assertTrue(os.path.exists(looked), "no look asked a tmux server")
+        self.assertEqual({x.startswith(self.tmp + os.sep) for x in fread(looked).splitlines()}, {True})
+        for x in self.launches()[n:]:
+            self.assertNotIn("TMUX_TMPDIR", x["seen"])     # Claude Code is not handed it
+        for sid in sids.values():
+            lines = fread(self.state(os.path.join("launch", sid + ".sh"))).splitlines()
+            at = [i for i, x in enumerate(lines) if x.startswith("_tg_h=$(")]
+            self.assertTrue(lines[at[0]].startswith(f"_tg_h=$(TMUX_TMPDIR={shlex.quote(self.tmp)} "), lines[at[0]])
+            self.assertNotIn("TMUX_TMPDIR", "\n".join(lines[at[0] + 1:]))
+        # the line, in this process: a folder with a space; the config's folder wins and the line stays as it was;
+        # with neither, the line is the one every start file had before, to the byte
+        from unittest import mock
+        tg = self.load_tool()
+        tg.load_cfg()
+        tg.CFG.pop("tmux_tmpdir", None)
+        before = f"_tg_h=$({shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} held s1 2>/dev/null); _tg_rc=$?"
+        with mock.patch.dict(os.environ, TMUX_TMPDIR="/a b/c"):
+            self.assertEqual(tg.held_lines({"session_id": "s1"}, "/m", "bash")[0],
+                             before.replace("$(", "$(TMUX_TMPDIR='/a b/c' ", 1))
+            tg.CFG["tmux_tmpdir"] = "/a b"
+            self.assertEqual(tg.held_lines({"session_id": "s1"}, "/m", "bash")[0], before)
+        tg.CFG.pop("tmux_tmpdir")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TMUX_TMPDIR", None)
+            self.assertEqual(tg.held_lines({"session_id": "s1"}, "/m", "bash")[0], before)
+
+    def test_G2_95_an_ordinary_restore_brings_every_session_back_once_and_no_start_is_called_held(self):
+        # a session's own start, its retry after a failed start, and its start over a waiting screen: none is "held"
+        real = os.path.join(self.tmp, "bin2")
+        os.makedirs(real)
+        shutil.move(os.path.join(self.bin, "claude"), os.path.join(real, "claude"))
+        # gamma's first start fails (exit 1) before Claude Code runs; every other start is the stand-in's
+        self.script("claude", '#!/bin/sh\ncase "$*" in *"$(cat "$HOME/fail-once" 2>/dev/null)"*) '
+                              '[ -s "$HOME/fail-once" ] && { : > "$HOME/fail-once"; exit 1; };; esac\n'
+                              f'exec {real}/claude "$@"\n')
+        sids = {n: self.start_lane(n, n.title() + " Lane") for n in ("alpha", "beta", "gamma", "delta")}
+        self.tg("record", "--force")
+        self.reboot()
+        with open(os.path.join(self.home, "fail-once"), "w") as f:
+            f.write(sids["gamma"])
+        self.cfg({"starts_at_once": 2})
+        n = len(self.launches())
+        p = self.revive_bg("boot-b")
+        out = p.communicate(timeout=240)[0]
+        self.assertEqual(p.returncode, 0, out)
+        new = self.launches()[n:]
+        self.assertEqual(sorted(x["sid"] for x in new), sorted(sids.values()), out)      # each once
+        self.assertIn("count: started=4 LOADED=4", " ".join(out.split()), out)
+        self.assertEqual(fread(os.path.join(self.home, "fail-once")), "", "gamma's first start did fail")
+        self.assertIn("Gamma Lane: not running yet (attempt 1); will retry", out)
+        for sid in sids.values():
+            mark = fread(self.state(os.path.join("launch", sid + ".mark")))
+            self.assertNotRegex(mark, r"ended (held|untold)", mark)
+        for name in sids:
+            self.assertNotIn("not started here", self.tmux(self.sock, "capture-pane", "-p", "-t", name)[1])
+        self.assertNotIn("its start file found", out)
+        self.assertNotIn("its start file could not read", out)
+        for x in new:
+            self.assertTrue(running(x["pid"]))
+
+    def test_G2_95_a_start_command_and_a_pinned_login_get_the_look_and_the_same_start_line(self):
+        self.script("mystart", '#!/bin/bash\nprintf "%s|" "$@" >> "$HOME/mystart.log"\nexec claude --resume "$1"\n')
+        self.script("acctwrap", '#!/bin/bash\necho "$@" >> "$HOME/acctwrap.log"\n[ "$1" = use ] || exit 2\n'
+                                'shift 2\nexec claude "$@"\n')
+        self.cfg({"account_env": "ACCT_NAME", "account_command": "acctwrap use {account}"})
+        a = self.start_lane("alpha", "Alpha Lane", extra_env={"ACCT_NAME": "sam"})
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        for how, want in ((None, {a: "acctwrap use sam ", b: "claude "}),
+                          ("mystart {session_id} {mode} {model} {name} {flags}", {a: "mystart ", b: "mystart "})):
+            with self.subTest(start_command=how):
+                if how:
+                    self.cfg({"start_command": how})
+                rc, dry = self.tg("revive", "--dry-run", "--all")
+                self.assertNotIn(" held ", dry)            # the start line shown is the line that starts Claude Code
+                rc, sf = self.tg("revive", "--dry-run", "--all", "--start-file")
+                for sid, head in want.items():
+                    i = sf.index(f"held {sid} 2>/dev/null")
+                    after = sf[i:].split("esac", 1)[1].lstrip("\n")
+                    self.assertTrue(after.startswith(head), after[:200])    # the look, then the start line
+                self.reboot()
+                n = len(self.launches())
+                self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100, TARDIGRADE_FAKE_BOOT_ID="boot-" + str(bool(how)))
+                new = self.wait_launches(n + 2)[n:]
+                self.assertEqual(sorted(x["sid"] for x in new), sorted([a, b]))
+        self.assertTrue(fread(os.path.join(self.home, "acctwrap.log")).startswith("use sam "))
+        self.assertEqual(fread(os.path.join(self.home, "mystart.log")).count("|bypass|"), 2)
 
 
 class Census(Base):
@@ -15187,11 +15648,35 @@ def proof_missing(rows, version):
     out = []
     for r in rows:
         if Promises.v(r["ship_in"]) < version and not filed(r):
-            if not r.get("proven"):
-                out.append((r["id"], f"shipped in {r['ship_in']} and no real machine has proven it yet"))
-            elif (r.get("proof_owed") or "").strip():
-                out.append((r["id"], f"shipped in {r['ship_in']} and part is still owed: {r['proof_owed'].strip()}"))
+            if Promises.v(r["ship_in"]) == base_of_patch(version):
+                continue        # G7.25 (T262): a row of this patch's own base, named by base_unproven(), never silent
+            if unproven_why(r):
+                out.append((r["id"], unproven_why(r)))
     return out
+
+
+def unproven_why(r):
+    """why a row is not proven on a real machine, or "" when it is (G7.13)"""
+    if not r.get("proven"):
+        return f"shipped in {r['ship_in']} and no real machine has proven it yet"
+    if (r.get("proof_owed") or "").strip():
+        return f"shipped in {r['ship_in']} and part is still owed: {r['proof_owed'].strip()}"
+    return ""
+
+
+def base_of_patch(version):
+    """G7.25 (T262): the release a patch version X.Y.Z.n is a patch of (X.Y.Z); None for any other version"""
+    return tuple(version[:3]) if len(version) > 3 else None
+
+
+def base_unproven(rows, version):
+    """G7.25 (T262): at a patch X.Y.Z.n, the rows that shipped in X.Y.Z itself and are not proven on a real machine,
+    as (id, why). A patch cures a fault of its base and does not wait for the proof of the base's other rows; these are
+    not refused here, they are named in the run, and each is asked again, as before, at the next version that is not a
+    patch of X.Y.Z. Rows of every earlier version, and of every earlier patch of the same base, are asked as before."""
+    base = base_of_patch(version)
+    return [(r["id"], unproven_why(r)) for r in rows
+            if base and Promises.v(r["ship_in"]) == base and not filed(r) and unproven_why(r)]
 
 
 def due_missing(rows, version, tests, plan):
@@ -15265,6 +15750,38 @@ class Promises(unittest.TestCase):
     def test_PROMISES_the_version_after_needs_proof_on_a_real_machine(self):
         self.assertEqual(proof_missing(self.rows, self.version), [],
                          "a row that shipped before this version is not proven on a real machine")
+        owed = base_unproven(self.rows, self.version)
+        if owed:        # G7.25 (T262): never silent; on the run's own output, as the gate's lines are
+            base = ".".join(map(str, base_of_patch(self.version)))
+            print(f"\ngate: this is a patch of {base}: {len(owed)} row(s) of {base} are not yet proven on a real "
+                  f"machine, and each is asked at the next version that is not a patch of {base}: "
+                  + " ".join(i for i, _ in owed), file=sys.stderr, flush=True)
+
+    def test_G7_25_at_a_patch_its_base_rows_not_proven_are_named_not_refused_and_every_other_row_is_asked_as_before(self):
+        """T262: one set of rows read at a release, at two patches of it, at the next release and the one after,
+        the answer written out for each. A row of an older release without proof is refused at the patch."""
+        def row(i, ship, proven="", owed=""):
+            return {"id": i, "ship_in": ship, "proven": proven, "proof_owed": owed, "promise": "p", "test": ""}
+        made = [row("OLD", "0.1.10"), row("OLDPATCH", "0.1.10.2"),
+                row("BASE", "0.1.11"), row("BASE_SEEN", "0.1.11", "seen on a stock machine"),
+                row("BASE_PART", "0.1.11", "seen on a stock machine, the Linux half", "the Mac half"),
+                row("P1", "0.1.11.1"), row("P2", "0.1.11.2"), row("NEXT", "0.1.12"),
+                dict(row("FILED", "0.1.11"), filed=self.FILED)]
+        want = {"0.1.11": (["OLD", "OLDPATCH"], []),
+                "0.1.11.1": (["OLD", "OLDPATCH"], ["BASE", "BASE_PART"]),
+                "0.1.11.2": (["OLD", "OLDPATCH", "P1"], ["BASE", "BASE_PART"]),
+                "0.1.12": (["OLD", "OLDPATCH", "BASE", "BASE_PART", "P1", "P2"], []),
+                "0.2.0": (["OLD", "OLDPATCH", "BASE", "BASE_PART", "P1", "P2", "NEXT"], [])}
+        for at, (refused, named) in want.items():
+            with self.subTest(at):
+                self.assertEqual([i for i, _ in proof_missing(made, self.v(at))], refused)
+                self.assertEqual([i for i, _ in base_unproven(made, self.v(at))], named)
+        # the fifth world: only a row of an older release lacks proof; the patch is refused for it
+        older = [row("OLD", "0.1.10"), row("BASE_SEEN", "0.1.11", "seen on a stock machine")]
+        self.assertEqual([i for i, _ in proof_missing(older, (0, 1, 11, 1))], ["OLD"])
+        self.assertEqual(base_unproven(older, (0, 1, 11, 1)), [])
+        # what is named says why, as the refusal would
+        self.assertIn("the Mac half", dict(base_unproven(made, (0, 1, 11, 1)))["BASE_PART"])
 
     def test_G7_13_a_proven_line_that_still_owes_part_is_not_proof_for_the_gate_after_a_release(self):
         """T111: a row's own field 'proof_owed' says what is still to be seen on a real machine. While it holds

@@ -144,6 +144,10 @@
   {
    "name": "TARDIGRADE_FAKE_ACCOUNT",
    "note": "read only with both keys"
+  },
+  {
+   "name": "TARDIGRADE_FAKE_BEGAN_UNREAD",
+   "note": "read only with both keys; the begin of the listed pids reads as unknown, for the test of a Claude Code whose begin cannot be read"
   }
  ]
 }
