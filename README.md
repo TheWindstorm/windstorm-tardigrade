@@ -270,6 +270,12 @@ session checks its notes and starts again what is still needed. The message is t
 Code reports it loaded and idle, and never into one that shows a question. It costs one turn per session. To bring
 sessions back silent instead, put `"wake": "idle"` in `~/.config/windstorm-tardigrade/config.json`.
 
+**A session started since the last record does not come back.** The record is written every 5 minutes, by its
+timer, or when you type `tardigrade record`, and at no other time: not at a shutdown. So a session started in the
+last 5 minutes before the machine stops, by a shutdown or without one (a power cut, a crash, a forced reset), is
+not on the record and does not come back: start it again your usual way. While it runs, the census names it as
+started after the last record.
+
 **A note at a usage limit waits.** A message typed into a session whose login is at its limit is not lost: Claude
 Code holds it and runs it by itself when the limit resets, perhaps hours later, with nobody there. So no note is typed
 into a session whose conversation last ended on a usage or limit reply, nor beside a limit notice on its screen. A
@@ -864,7 +870,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 368 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 369 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
