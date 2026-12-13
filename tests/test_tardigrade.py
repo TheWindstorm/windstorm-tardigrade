@@ -11284,6 +11284,27 @@ end(0)
         self.assertIn(said, win)
         self.assertLess(win.index("installs no Python by itself."), win.index(said))
 
+    def test_G1_28_the_readme_says_a_session_started_since_the_last_record_does_not_come_back(self):
+        """T180: after a hard power cut 4 min 35 s after the last record, every session on the record came back; one
+        started after that record would not have, and the README said sessions come back without that limit. The
+        record is written by the 5-minute timer or a typed `record`, never at a shutdown, so "What comes back, and
+        what does not" says that a session started in the last 5 minutes before the machine stops, a shutdown or a
+        power cut, a crash or a forced reset, is not on the record and does not come back. The 5 minutes are read
+        against the timer setup writes on Linux and on a Mac."""
+        readme = fread(os.path.join(ROOT, "README.md"))
+        part = readme.split("\n## What comes back, and what does not\n", 1)[1].split("\n## ", 1)[0]
+        head = "**A session started since the last record does not come back.**"
+        paras = [" ".join(x.split()) for x in part.split("\n\n") if x.startswith(head)]
+        self.assertEqual(len(paras), 1, "one paragraph says it")
+        for each in ("The record is written every 5 minutes, by its timer, or when you type `tardigrade record`, "
+                     "and at no other time: not at a shutdown.",
+                     "a session started in the last 5 minutes before the machine stops, by a shutdown or without one "
+                     "(a power cut, a crash, a forced reset), is not on the record and does not come back"):
+            self.assertIn(each, paras[0])
+        src = fread(SCRIPT)
+        self.assertIn("OnBootSec=5min\nOnUnitActiveSec=5min", src, "the Linux timer is the 5 minutes the README says")
+        self.assertIn("<key>StartInterval</key><integer>300</integer>", src, "and so is the Mac job")
+
     def test_G5_74_every_py_python_or_python3_line_on_a_script_or_with_version_sets_the_setting_or_names_its_systems(self):
         """T253, read in the text 2026-12-12: "Report a problem" asked for the Python's and Tardigrade's versions and
         gave no line, so a reader typed `python3 --version`. The same day on Windows 11 with python.org's install
