@@ -392,6 +392,12 @@ def private_dirs():
             pass
 
 
+def up_to_min(s):
+    """G2.86: seconds as minutes for a line that says "for up to": rounded UP to a tenth, so the run never takes longer
+    than the figure it printed (15 and 3 minutes print as 15 and 3)"""
+    return f"{-(-round(s, 6) // 6) / 10:g}"
+
+
 def log(msg, bare=False):
     """bare: a command the person is to type, printed alone on its line so its ends are the line's ends (T110); the
     log file keeps its time in front, as on every line there"""
@@ -5736,6 +5742,10 @@ def _revive(boot):
     w.on_loaded = loaded
     w.tabs()                   # each tab at once, to its session's waiting screen
     next_try, last_up, tries_done, said = 0.0, time.time(), False, False
+    # G2.86 (T218): the end the watching line names. The line once named the watch alone ("for up to 15 min") while
+    # failed starts were still tried for retry_min, and a boot run that said 15 minutes looked for 25. The line now
+    # names the tries left and the watch together, and the run looks no longer than the time it named.
+    watch_end = 0.0
     cannot_tell = ""      # T52: why the last pass started nothing, when its read failed
 
     inflight = {}          # session id -> (row, when it was started): started, not yet seen up
@@ -5851,11 +5861,12 @@ def _revive(boot):
         # that the census never shows it with none. Its give-up line does not say it twice (the NOT
         # STARTED line stands above) and ends with its own next step
         why = not_asked_why(r) if sid in NOT_ASKED_NOW else not_back_text(r)
-        said = "" if sid in NOT_ASKED_NOW else why
+        # its own name: the watching line's flag `said` is not this, and a GAVE UP line once cleared that flag
+        gave_why = "" if sid in NOT_ASKED_NOW else why
         prog["sessions"].setdefault(sid, {}).update(state="failed", why=why)
         log(f"  {display(r)}: GAVE UP after {n} attempt(s); its tmux session {holds_text(r)}"
-            + (f": {said}" if said else "")
-            + (f"{' ' if said else '. '}Not started at the last pass: {cannot_tell}" if cannot_tell else "")
+            + (f": {gave_why}" if gave_why else "")
+            + (f"{' ' if gave_why else '. '}Not started at the last pass: {cannot_tell}" if cannot_tell else "")
             + (NOT_ASKED_NEXT if sid in NOT_ASKED_NOW else ""))
         report["failed"].append(display(r))
         # G2.84 (T209): its id, so that `report` can read later whether it came up after this run ended
@@ -6011,10 +6022,15 @@ def _revive(boot):
             prog["starts_done"] = tries_done and not inflight     # G3.6: from here the record runs again
             write_progress(prog)
         end_due()
-        if tries_done and (not waiting or time.time() >= last_up + watch_s):
+        if tries_done and (not waiting or time.time() >= last_up + watch_s or (watch_end and time.time() >= watch_end)):
             break
         if waiting and not said:
-            log(f"watching {waiting} session(s) until loaded, for up to {watch_s / 60:g} min")
+            # the starts still to be tried can each take its settle time and its stagger after the last try begins
+            tries_s = (max(0.0, deadline - time.time()) + len(pending) * (float(CFG["settle_s"]) + float(CFG["stagger_s"]))
+                       if pending and not tries_done else 0.0)
+            watch_end = time.time() + tries_s + watch_s
+            log(f"watching {waiting} session(s) until loaded, for up to {up_to_min(tries_s + watch_s)} min"
+                + (f" (failed starts are tried again for up to {up_to_min(tries_s)} min of that)" if tries_s else ""))
             said = True
         time.sleep(1 if TESTING else 10)
     if inflight:
