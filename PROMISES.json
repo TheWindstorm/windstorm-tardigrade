@@ -3596,6 +3596,21 @@
    "moved_why": "",
    "moved_by_person": "",
    "proof_owed": ""
+  },
+  {
+   "id": "T253",
+   "seen": "2026-12-12, read in the text, not walked: the README's \"Report a problem\" asks for \"the Python, the Claude Code version (`claude --version`) and Tardigrade's version (its `--version`)\" and gives no line for any of them, so a reader, or an agent acting for one, types `python3 --version` and `python3 ...tardigrade.py --version`. A Windows reader is the likely one to report a problem, since every command stops there. The same day, once, on a Windows 11 Pro computer read clean first (python.org install manager 26.5, no runtime, its automatic-install setting unset), `python3 --version`, a launch with no script, installed Python 3.14.11 by itself; with the setting at 0, the same kind of line said \"No runtimes are installed\" and installed nothing.",
+   "promise": "The README and the skill never send a reader to a line that installs what they did not ask for: every py, python or python3 line they hand a reader, on a script or with --version, sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first in its shell's form or says in its own sentence which systems it is for. Where the README asks for the Python's and Tardigrade's versions, it gives the lines in their forms: on Linux and macOS, in their own sentence, `python3 --version` and the installed copy's `--version`; on Windows, in PowerShell, the setting first, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py --version`, whose \"No runtimes are installed\" is itself the answer to report. A test reads every such line.",
+   "codon": "G5.74",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G5_74_every_py_python_or_python3_line_on_a_script_or_with_version_sets_the_setting_or_names_its_systems",
+   "proven": "",
+   "issue": 297,
+   "moved_why": "",
+   "moved_by_person": "",
+   "proof_owed": ""
   }
  ],
  "declined": [

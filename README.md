@@ -864,7 +864,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 367 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 368 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -914,9 +914,12 @@ not built, and refuse the next one until the promise has been seen to work on a 
 
 Open an issue at https://github.com/TheWindstorm/windstorm-tardigrade/issues. Put in it what you ran (the
 command and its options), what it printed, word for word, and its exit code; the system and its version, the
-Python, the Claude Code version (`claude --version`) and Tardigrade's version (its `--version`). An agent that
-meets a fault can open the issue the same way. An issue is public: leave out keys, tokens, paths to keys and any
-name you would not post.
+Python's version, the Claude Code version (`claude --version`) and Tardigrade's version (its `--version`). On
+Linux and macOS these are `python3 --version` and
+`python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py --version`. On Windows, in PowerShell, the Python's
+is `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py --version`, the setting first so that nothing is installed; with
+no Python it says "No runtimes are installed", the answer to report. An agent that meets a fault can open the
+issue the same way. An issue is public: leave out keys, tokens, paths to keys and any name you would not post.
 
 ## Where it comes from
 

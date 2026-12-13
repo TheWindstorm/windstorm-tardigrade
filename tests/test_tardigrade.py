@@ -11231,6 +11231,74 @@ end(0)
         self.assertIn(said, win)
         self.assertLess(win.index("installs no Python by itself."), win.index(said))
 
+    def test_G5_74_every_py_python_or_python3_line_on_a_script_or_with_version_sets_the_setting_or_names_its_systems(self):
+        """T253, read in the text 2026-12-12: "Report a problem" asked for the Python's and Tardigrade's versions and
+        gave no line, so a reader typed `python3 --version`. The same day on Windows 11 with python.org's install
+        manager alone and its setting unset, py --version, python --version, python3 --version, and python -I or
+        python3 -I on a script that is not there each installed Python 3.14.11 by itself; with the setting at 0 none
+        did. So every py, python or python3 line the README or the skill hands a reader, on a script or with
+        --version, sets the setting first in its shell's form or says in its own sentence which systems it is for
+        (Linux and macOS), but the one that reports a sighting on Ubuntu."""
+        import re
+        launch = re.compile(r"(?<![\w./\\-])(?:py|python|python3) [^`\n]*?(?:\.py\b|--version\b)")
+        setting = ("$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; ", "PYTHON_MANAGER_AUTOMATIC_INSTALL=0 ")
+        found = []
+        for doc in ("README.md", os.path.join("skills", "tardigrade", "SKILL.md")):
+            lines = fread(os.path.join(ROOT, doc)).split("\n")
+            fence, seen = False, set()
+            for i, ln in enumerate(lines):
+                if ln.lstrip().startswith("```"):
+                    fence = not fence
+                    continue
+                if fence:                                    # a line in a code block: the sentence leading into it
+                    if not launch.search(ln):
+                        continue
+                    j = i
+                    while not lines[j].lstrip().startswith("```"):
+                        j -= 1
+                    k = j - 1
+                    while k > 0 and lines[k - 1].strip():
+                        k -= 1
+                    unit = " ".join(" ".join(lines[k:j]).split())
+                    found.append((doc, i + 1, ln.strip(), unit[unit.rfind(". ") + 1:].strip() if ". " in unit else unit))
+                    continue
+                if "`" not in ln:
+                    continue
+                k = i                                        # a paragraph, a list item or a table row
+                while k > 0 and lines[k - 1].strip() and not ln.startswith("|") \
+                        and not lines[k].lstrip().startswith(("- ", "| ")):
+                    k -= 1
+                e = i + 1
+                while e < len(lines) and lines[e].strip() and not ln.startswith("|") \
+                        and not lines[e].lstrip().startswith(("- ", "| ")):
+                    e += 1
+                unit = " ".join(" ".join(lines[k:e]).split())
+                for span in re.finditer(r"`([^`]+)`", unit):  # each line in it, each by its own sentence
+                    if not launch.search(span.group(1)) or (k, span.start()) in seen:
+                        continue
+                    seen.add((k, span.start()))
+                    a = unit.rfind(". ", 0, span.start())
+                    b = unit.find(". ", span.end())
+                    found.append((doc, i + 1, span.group(1),
+                                  unit[a + 1 if a >= 0 else 0:b + 1 if b >= 0 else len(unit)].strip()))
+        # the clone line, the uninstall line, the commands, the sighting, the Windows line, the three version lines
+        self.assertGreaterEqual(len(found), 8, found)
+        for doc, n, code, sentence in found:
+            if "a fresh Ubuntu 24.04 VM" in sentence:
+                continue
+            self.assertTrue(code.startswith(setting) or "Linux and macOS" in sentence or "Linux or macOS" in sentence,
+                            "%s line %d: `%s` sets PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first in its shell's form, or "
+                            "its own sentence says which systems it is for, since on Windows python.org's install "
+                            "manager installs a Python for a version line or a missing file: %s" % (doc, n, code, sentence))
+        self.assertEqual(sum("a fresh Ubuntu 24.04 VM" in s for _, _, _, s in found), 1, found)
+        readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        for said in ("On Linux and macOS these are `python3 --version` and "
+                     "`python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py --version`.",
+                     "On Windows, in PowerShell, the Python's is "
+                     "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py --version`, the setting first so that nothing is "
+                     "installed; with no Python it says \"No runtimes are installed\", the answer to report."):
+            self.assertIn(said, readme)
+
     def test_G5_63_the_skills_frontmatter_reads_in_strict_yaml_with_its_single_quotes_whole(self):
         """Seen 2026-12-06 in the workflow's skill-spec job on the 0.1.11 build (5d2c728): the description, in single
         quotes, held "a person's" with its apostrophe not doubled, and a strict YAML reader stopped there. This suite
