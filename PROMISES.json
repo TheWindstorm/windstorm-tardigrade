@@ -1596,9 +1596,9 @@
    "ship_in": "0.1.12",
    "test": "",
    "proven": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A tmux name or value made to print more than its own line; no machine has shown it.",
+   "filed": "",
    "issue": 118,
-   "moved_why": "moved, 0.1.11 to 0.1.12, on the skills' department head's ruling of 2026-12-06: RUNS seen in a sister tool; here a line the person copies, its values from their own tmux and start files; not seen to run anything here. Read that day: about 60 printed or logged lines still set a command, some a value the tool did not write, between backticks. The 0.1.12 cure takes every backtick out of a printed line that carries such a value; the words tests change with it, and a canary name with a dollar-parenthesis and a backtick is in the test.",
+   "moved_why": "moved, 0.1.11 to 0.1.12, on the skills' department head's ruling of 2026-12-06: RUNS seen in a sister tool; here a line the person copies, its values from their own tmux and start files; not seen to run anything here. Read that day: about 60 printed or logged lines still set a command, some a value the tool did not write, between backticks. The 0.1.12 cure takes every backtick out of a printed line that carries such a value; the words tests change with it, and a canary name with a dollar-parenthesis and a backtick is in the test.; unfiled and due 0.1.12 on the skills' department head's ruling of 2026-12-06 (kind RUNS, seen in a sister tool), confirmed 2026-12-15",
    "moved_by_person": "the skills' department head"
   },
   {
@@ -2472,7 +2472,7 @@
   {
    "id": "T170",
    "seen": "2026-12-02, a Mac with FileVault on (macOS 27.2, Apple silicon by its volumes) with the released 0.1.10.1 set up and five sessions on the record, back from an unclean restart after it had waited three days at its disk password. Seven copies of the tool's script were in the account, of four versions (0.1.7, 0.1.8, 0.1.8.1, 0.1.10.1). The boot service and the timer run the installed 0.1.10.1; the Claude Code plugin was 0.1.7, and its skill runs the plugin's copy. After the restart one revive of 0.1.10.1 and then four revives of 0.1.7 wrote one log, one state folder and the same start files within eleven minutes. The 0.1.7 runs said \"0 started, 5 already running\" where no session ran (row T88's world, cured in 0.1.11), and wrote over the newer copy's start files and its report of the last revive. Nothing in either version says that an older copy is acting on a record a newer one wrote.",
-   "promise": "From 0.1.12 the record says which version last wrote it. A copy older than that version changes nothing (revive, record, setup, trust, let-go): it says in one line which version wrote the record and the one step (update the plugin, then run setup) and ends with exit 1; the census and a dry run say the same line first. A copy older than 0.1.12 cannot be changed, so the README says it where it speaks of updates: after an update run setup, and keep one copy of the tool.",
+   "promise": "From 0.1.12 the record says which version last wrote it, and every field a version adds is one whose absence an older copy reads as before, so a rewrite by an older copy loses nothing a session needs to come back. A restart always brings the sessions back: the boot run, the record timer and a typed revive are never stopped by the version check, whichever copy is newer. A copy older than the record's writer changes nothing a newer one wrote and loses nothing: it keeps every field and row it does not know as it found them, writes no start file or report over a newer copy's, and says in one line, first, which version wrote the record and the one step that fixes it (run setup from the newer copy; where that is the plugin, update it first). Trust and let-go from an older copy change nothing, with that line and exit 1; setup from an older copy already stops (G5.24). The census says the same line. A copy older than 0.1.12 cannot be changed, so the README says, where it speaks of updates: after an update run setup, and keep one copy of the tool. Widened by the owner's word of 14DEC26; built with T176.",
    "codon": "G5.46",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
@@ -3129,11 +3129,11 @@
    "codon": "G7.23",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12",
    "test": "",
    "proven": "",
    "issue": 201,
-   "moved_why": "Windows split into its own version, maintainer's word 2026-12-10",
+   "moved_why": "Windows split into its own version, maintainer's word 2026-12-10; then moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",
    "moved_by_person": "maintainer"
   },
   {
@@ -3448,11 +3448,11 @@
    "codon": "G1.38",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12",
    "test": "",
    "proven": "",
    "issue": 264,
-   "moved_why": "",
+   "moved_why": "moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",
    "moved_by_person": ""
   },
   {
@@ -3462,11 +3462,11 @@
    "codon": "G2.90",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12",
    "test": "",
    "proven": "",
    "issue": 265,
-   "moved_why": "",
+   "moved_why": "moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",
    "moved_by_person": ""
   },
   {
@@ -3476,11 +3476,11 @@
    "codon": "G5.69",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12",
    "test": "",
    "proven": "",
    "issue": 266,
-   "moved_why": "",
+   "moved_why": "moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",
    "moved_by_person": ""
   },
   {
@@ -3490,11 +3490,11 @@
    "codon": "G5.70",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12",
    "test": "",
    "proven": "",
    "issue": 267,
-   "moved_why": "",
+   "moved_why": "moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",
    "moved_by_person": ""
   },
   {
@@ -3504,11 +3504,11 @@
    "codon": "G3.60",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12",
    "test": "",
    "proven": "",
    "issue": 268,
-   "moved_why": "",
+   "moved_why": "moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",
    "moved_by_person": ""
   },
   {
@@ -3518,11 +3518,11 @@
    "codon": "G5.71",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12",
    "test": "",
    "proven": "",
    "issue": 269,
-   "moved_why": "",
+   "moved_why": "moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",
    "moved_by_person": ""
   },
   {
@@ -3532,11 +3532,11 @@
    "codon": "G7.24",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12",
    "test": "",
    "proven": "",
    "issue": 270,
-   "moved_why": "",
+   "moved_why": "moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",
    "moved_by_person": ""
   },
   {
@@ -3560,11 +3560,11 @@
    "codon": "G5.73",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12",
    "test": "",
    "proven": "",
    "issue": 286,
-   "moved_why": "",
+   "moved_why": "moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",
    "moved_by_person": ""
   },
   {
@@ -3782,11 +3782,11 @@
    "codon": "G1.40",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.12",
+   "ship_in": "0.1.13",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
+   "moved_why": "moved 0.1.12 to 0.1.13 on the skills' department head's ruling of 2026-12-15: a MISS, and 0.1.12 is the Windows release",
    "moved_by_person": "",
    "proof_owed": ""
   },
@@ -3849,6 +3849,76 @@
    "moved_why": "",
    "moved_by_person": "",
    "proof_owed": ""
+  },
+  {
+   "id": "T176",
+   "seen": "2026-12-03, a fresh Ubuntu 26.04 desktop: after the plugin's install, auto-update for this catalog was off and nothing had turned it on (another catalog of the family had it on, set by that plugin's own setup). The README gives the two commands to update by hand and then setup; neither the README nor the skill says that the plugin does not update by itself, nor that the boot service and the timer run the copy setup installed, not the plugin's, until setup is run again.",
+   "promise": "The README, where it speaks of updates, and the skill say: the plugin does not update by itself unless auto-update is turned on for its catalog; after any update, by hand or by itself, run setup, because the boot service and the timer run the copy setup installed. The census line that names a plugin of another version than the installed copy, with its step, stands as it is (G5.24, T99, already built). A test reads the README's and the skill's words, and that the census line is printed for a plugin newer than the installed copy.",
+   "codon": "G5.48",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 319,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T273",
+   "seen": "2026-12-15, in a rehearsal of this project's own catalog pin (a stock Ubuntu 24.04 virtual machine, stand-in sessions, steered: our catalog pinned back by a commit), walk log 2bef9877, steps P3a and R1: when the plugin is older than the copy that runs at boot, the census and the boot report name the step \"update the plugin in Claude Code\"; when the catalog itself names that older version, the update gives it again and the step does nothing. Kind FALSE.",
+   "promise": "The step named is one that works there. Where the plugin is older than the copy that runs at boot, the census and the boot report say that the copy at boot keeps working as it is, and that `setup --downgrade` from the plugin is the person's word to go back; they never name updating the plugin as the step where the local copy of the catalog names that older version. A test: a plugin older than the copy and a catalog that names the plugin's version; the line names no update step (red on the code before).",
+   "codon": "G5.75",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 320,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T274",
+   "seen": "2026-12-13, read in the code of main for the family's rule that a fault of a part that runs in the background reaches the person within a day without a census: a boot service that failed, a record timer that is not running and a record not written are each said only in the census, the log or the state folder. Nothing tells a person who does not run census. Not seen on a machine; a row of that rule, not a fault seen.",
+   "promise": "Within a day of a fault the census would name (the boot service failed, the record timer not running, the record not written for longer than three of its runs), the person hears it without running census, once until it changes, with the census command. How it is heard is designed with the row; nothing is written into a file of the person's own without their word. A test plants each fault and reads that it is heard.",
+   "codon": "G3.68",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 321,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T275",
+   "seen": "2026-12-15, seen by a maintainer on Windows 11 over ssh logons, with Python 3.9, 3.13 and 3.14: on a folder link (junction) the account made itself, os.path.realpath, Path.resolve and os.stat raise OSError 22 (winerror 448, \"untrusted mount point\"); os.path.exists, isfile and isdir answer False with no error; readlink works. A desktop logon was not read. Read in our code: none of these reads runs on Windows today, because every command stops first (T185).",
+   "promise": "In the Windows version every read of a path has three answers: there, not there, could not be read. Winerror 448, like any OSError, is could not be read, never not there, and no read takes exists, isfile or isdir's False for not there. A read that decides a safety question (whether a file is the tool's own, what uninstall removes) stops with words where it cannot read; a row that cannot be read is named as such, never dropped. A test makes realpath, stat and exists fail as winerror 448 and reads each command's answer.",
+   "codon": "G5.76",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 322,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T276",
+   "seen": "2026-12-15, read in the code of main, not run: no read takes \"utf-8-sig\", so a settings file or record saved with a UTF-8 byte-order mark (Windows PowerShell 5.1's Set-Content and Out-File write one) fails json's read (\"Unexpected UTF-8 BOM\"). For the record that is expected to be could not be read (T142); for the settings file what happens was not read; in neither case is the mark named.",
+   "promise": "The settings read takes a file with a UTF-8 byte-order mark as the same file without it, and so do the record and the state files; where a file cannot be read for its encoding, the line says so. The tool's own writes carry no mark. A test: a settings file and a record each saved with a mark (red first on the settings).",
+   "codon": "G5.77",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 323,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
