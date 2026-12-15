@@ -362,6 +362,8 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G3.66 | Due in 0.1.13 (T265). A row under DOWN that its owner ended, whose name a running session carries now, says so with that session's id and that nothing is to be done. | Not built yet. |
 | G3.67 | Due in 0.1.13 (T272). The census names a frozen interactive session and the background session that carries its conversation on as a pair: both ids with their last turn, which one the record holds, and the `revive --only ID` that starts the one picked. | Not built yet. |
 | G3.68 | Due in 0.1.13 (T274). A fault the census would name (boot service failed, timer not running, record not written) is heard by the person within a day without running census, once until it changes. | Not built yet. |
+| G3.69 | Due in 0.1.12 (T278; kind REPORT). A file uninstall leaves in a folder of its own is named by its name, at any depth (the launch folder too), never only counted. | Not built yet. |
+| G3.70 | Due in 0.1.12 (T279; kind FALSE). Where a unit, the installed copy or the record was not there, uninstall says it was not there, never that it removed it. | Not built yet. |
 
 ### G4 Windows and tabs
 
