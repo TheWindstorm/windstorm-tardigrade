@@ -11,8 +11,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/TheWindstorm/windstorm-tardigrade.git",
-        "ref": "v0.1.11",
-        "sha": "3545b3b5758db5253937e29c14de460b01d9d7d0"
+        "ref": "v0.1.11.1",
+        "sha": "3c1cc1862462c1dad9b8e51260b211d654ffe35c"
       },
       "description": "Windstorm Tardigrade: Claude Code sessions come back after a reboot or crash, as themselves, and one command lists what is running, hidden or down."
     }
