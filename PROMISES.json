@@ -3919,6 +3919,34 @@
    "issue": 323,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T278",
+   "seen": "2026-12-15, seen by a maintainer on Linux (a test account, released 0.1.11.1): with a person's file put by hand into each folder uninstall works in, every file was kept byte for byte; in the settings folder, the state folder and the installed copy's folder uninstall named the file by its name, but in the launch folder under the state folder it said only \"launch/ (1 inside)\".",
+   "promise": "A file uninstall leaves in a folder of its own is named by its name, as in the installed copy's folder, at any depth (the launch folder too), never only counted. A test: a person's file in the launch folder, red first on 0.1.11.1.",
+   "codon": "G3.69",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 326,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T279",
+   "seen": "2026-12-15, seen by a maintainer on macOS 13 (a test account not logged in at the screen, released 0.1.11.1): setup made nothing; with a person's file in one of the tool's folders, uninstall then said \"Tardigrade's timer and boot service are off, and its units and installed copy are removed\", though none of them had been there. The already-off line is chosen only when nothing at all is found, so a kept file of the person's leads to the removed line; on Linux the same words come from the same code.",
+   "promise": "Where a unit, the installed copy or the record was not there, uninstall says it was not there, never that it removed it. A test with nothing installed and a person's file kept, red first, on Linux too.",
+   "codon": "G3.70",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 327,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
