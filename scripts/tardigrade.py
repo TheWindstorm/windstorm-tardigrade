@@ -286,6 +286,122 @@ def planted_hold(point):
     os.remove(path)
 
 
+# G5.76 (T275), G5.78 (T280): what a read of a path can answer on Windows, as seen on Windows 11 over an ssh logon
+# (Python 3.9, 3.13, 3.14; a junction and a folder link the account made itself; the maintainer's sighting logs,
+# sha256 dde5af7e and the probe of 2026-12-15 18:38Z): under such a link lstat, stat, listdir, scandir and mkdir raise
+# OSError (errno 22, winerror 448); exists, isfile, isdir, lexists, islink and access answer False with no error;
+# open raises errno 22 with no winerror. So no read here takes those False answers for "not there": path_state reads
+# by lstat itself, with three answers.
+JUNCTION_TAG = 0xA0000003       # IO_REPARSE_TAG_MOUNT_POINT: what lstat gives a junction on Windows (st_reparse_tag)
+
+
+def unread_why(e):
+    """the words for an OSError that is not FileNotFoundError: the path could not be read"""
+    return e.strerror or type(e).__name__
+
+
+def path_state(path):
+    """G5.76 (T275), G5.78 (T280): what stands at path, read by lstat alone, never by a False from exists, isdir or
+    lexists: ("dir" | "file" | "link" | "other" | "none", "") or ("unread", why). "link" is a symbolic link or a
+    junction (a junction is not a link to islink, seen on Windows 11: it gives False there). Any OSError but
+    "not there" is unread."""
+    try:
+        st = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return "none", ""
+    except OSError as e:
+        return "unread", unread_why(e)
+    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == JUNCTION_TAG:
+        return "link", ""
+    if stat.S_ISDIR(st.st_mode):
+        return "dir", ""
+    return ("file", "") if stat.S_ISREG(st.st_mode) else ("other", "")
+
+
+def is_link(path):
+    """G5.78 (T280): a symbolic link or a junction (islink alone misses a junction on Windows)"""
+    return path_state(path)[0] == "link"
+
+
+def planted_windows_reads():
+    """G5.78 (T280), tests only (both keys): TARDIGRADE_FAKE_WINDOWS names a file of lines "unread <path>" and
+    "junction <path>", read again at each call, so a test can lift a line while the run goes on. A path on an unread
+    line, and every path under it, answers as a path under a folder link answered on Windows 11 over an ssh logon
+    (see JUNCTION_TAG's note): lstat, stat, listdir, scandir and mkdir raise errno 22 with winerror 448; open and
+    os.open raise errno 22 with no winerror; access answers False; so exists, isdir, isfile, lexists and islink
+    answer False with no error, through the real os.path. A path on a junction line is read by lstat as a junction
+    (not a link to islink); what is under it reads as it is. Outside the tests this does nothing."""
+    spec = os.environ.get("TARDIGRADE_FAKE_WINDOWS", "") if TESTING else ""
+    if not spec:
+        return
+    real = {n: getattr(os, n) for n in ("lstat", "stat", "listdir", "scandir", "mkdir", "open", "access")}
+    real_open = open
+
+    def planted():
+        try:
+            with real_open(spec, encoding="utf-8") as f:
+                lines = [x.split(" ", 1) for x in f.read().split("\n") if " " in x]
+        except OSError:
+            return [], []
+        return ([os.path.normpath(p) for k, p in lines if k == "unread"],
+                [os.path.normpath(p) for k, p in lines if k == "junction"])
+
+    def key(path):
+        if isinstance(path, int):
+            return None
+        return os.path.normpath(os.path.abspath(os.fsdecode(path)))
+
+    def under(path):
+        p = key(path)
+        return p is not None and any(p == r or p.startswith(r + os.sep) for r in planted()[0])
+
+    def e448(path):
+        e = OSError(errno.EINVAL, "The path cannot be traversed because it contains an untrusted mount point", path)
+        e.winerror = 448
+        return e
+
+    class Junction:
+        def __init__(self, st):
+            self._st = st
+        st_mode = property(lambda self: stat.S_IFDIR | stat.S_IMODE(self._st.st_mode))
+        st_reparse_tag = JUNCTION_TAG
+
+        def __getattr__(self, name):
+            return getattr(self._st, name)
+
+    def lstat(path, *a, **k):
+        if under(path):
+            raise e448(path)
+        st = real["lstat"](path, *a, **k)
+        return Junction(st) if key(path) in planted()[1] else st
+
+    def follow(name):
+        def f(path=".", *a, **k):
+            if under(path):
+                raise e448(path)
+            return real[name](path, *a, **k)
+        return f
+
+    def os_open(path, *a, **k):
+        if under(path):
+            raise OSError(errno.EINVAL, "Invalid argument", path)
+        return real["open"](path, *a, **k)
+
+    def b_open(file, *a, **k):
+        if not isinstance(file, int) and under(file):
+            raise OSError(errno.EINVAL, "Invalid argument", file)
+        return real_open(file, *a, **k)
+
+    os.lstat, os.open = lstat, os_open
+    for n in ("stat", "listdir", "scandir", "mkdir"):
+        setattr(os, n, follow(n))
+    os.access = lambda path, *a, **k: False if under(path) else real["access"](path, *a, **k)
+    globals()["open"] = b_open      # the tool's own open(), read from its globals before the builtins
+
+
+planted_windows_reads()
+
+
 CFG = {
     "shell": None,            # "bash" or "zsh"; default: your login shell
     "tmux": None,             # path to tmux; default: found on PATH
@@ -381,7 +497,7 @@ def private_dirs():
         try:
             if not READS[0]:        # G3.30 (T81): a command that only reads makes no folder
                 os.makedirs(d, mode=0o700, exist_ok=True)
-            if os.path.isdir(d) and not os.path.islink(d) and os.stat(d).st_mode & 0o7777 != 0o700:
+            if os.path.isdir(d) and not is_link(d) and os.stat(d).st_mode & 0o7777 != 0o700:
                 if READS[0]:        # G5.29 (T125): a read changes no mode; it says so, with the command that does
                     print(f"{d} is open to others (mode {os.stat(d).st_mode & 0o7777:o}); it holds what Tardigrade "
                           "keeps of your sessions. `tardigrade record` closes it (mode 700).",
@@ -1581,7 +1697,7 @@ def is_ours(path, kind):
     """True only when the file at path is one Tardigrade wrote: a plain file (never a link or a folder) that
     carries our mark. Unreadable is not ours."""
     try:
-        if os.path.islink(path) or not os.path.isfile(path):
+        if is_link(path) or not os.path.isfile(path):
             return False
         if kind == "cache":
             return bool(OUR_CACHE.fullmatch(os.path.basename(path)))
@@ -2749,12 +2865,22 @@ def lock_holder():
     the owner file is there and could not be read, or not as Tardigrade writes it. Never an error taken as free."""
     lock = os.path.join(STATE, "lock")
     owner = os.path.join(lock, "owner")
-    if not os.path.lexists(lock) or os.path.islink(lock) or not os.path.isdir(lock):
+    # G5.78 (T280): read by lstat (path_state), never by a False from lexists or isdir: on Windows a lock under a
+    # folder link answers those False with no error, and was taken as free (uninstall went on under a running revive)
+    kind, why = path_state(lock)
+    if kind == "unread":
+        return "unread", f"its lock could not be read: {why}"
+    if kind != "dir":       # none there; or a link, a junction or a file: not a lock of ours (a revive refuses it)
         return "free", 0
     try:
-        if set(os.listdir(lock)) - {"owner", "owner.new"} or not os.path.lexists(owner):     # owner.new: T147
+        if set(os.listdir(lock)) - {"owner", "owner.new"}:     # owner.new: T147
             return "free", 0
-        if os.path.islink(owner) or not os.path.isfile(owner) or os.path.getsize(owner) > 200:
+        okind, why = path_state(owner)
+        if okind == "unread":
+            return "unread", f"its owner file could not be read: {why}"
+        if okind == "none":
+            return "free", 0
+        if okind != "file" or os.path.getsize(owner) > 200:
             return "unread", "its owner file is not one Tardigrade writes"
         with open(owner, encoding="utf-8") as f:
             text = f.read()
@@ -2966,7 +3092,7 @@ def start_not_done(gone):
     elsewhere, and no record has seen the row running since that run began); there and could not be read (every row
     it might name counts, and the second answer says so)."""
     p = progress_path()
-    if not os.path.lexists(p):
+    if path_state(p)[0] == "none":      # G5.78 (T280): by lstat; on Windows lexists answers False on a file it cannot read
         return {}, ""
     try:
         with open(p, encoding="utf-8") as f:
@@ -5366,7 +5492,10 @@ def lock_not_ours(lock):
     is not ours, named. G5.61 (T202): the answers in LOCK_UNTOLD say only that whose it is could not be told: a lock
     or owner file that could not be read, or an owner line that is not as take_lock writes it (a write cut off is
     one). They are never said to be the person's."""
-    if os.path.islink(lock) or not os.path.isdir(lock):
+    kind, _ = path_state(lock)      # G5.78 (T280): by lstat; a junction is a link, not a folder of ours
+    if kind == "unread":
+        return "it cannot be read"
+    if kind != "dir":
         return "it is not a folder"
     try:
         other = sorted(set(os.listdir(lock)) - {"owner", "owner.new"})     # owner.new: a whole write cut off (T147)
@@ -5375,10 +5504,13 @@ def lock_not_ours(lock):
     if other:
         return ", ".join(other[:5]) + (f" and {len(other) - 5} more" if len(other) > 5 else "")
     o = os.path.join(lock, "owner")
-    if not os.path.lexists(o):
+    okind, _ = path_state(o)
+    if okind == "none":
         return ""
+    if okind == "unread":
+        return "owner cannot be read"
     try:
-        if os.path.islink(o) or not os.path.isfile(o) or os.path.getsize(o) > 200:
+        if okind != "file" or os.path.getsize(o) > 200:
             return "owner is not our owner file"
         with open(o) as f:
             text = f.read()
@@ -7537,7 +7669,7 @@ def setup_writes(script, py, new, older, before, py_note):
     # an earlier setup under a wide-open umask left these writable by others: close what is ours (G3.29)
     for p, kind in [(INSTALL_DIR, "")] + our_places(script):
         try:
-            if os.path.islink(p) or not (os.path.isdir(p) if not kind else is_ours(p, kind)):
+            if is_link(p) or not (os.path.isdir(p) if not kind else is_ours(p, kind)):
                 continue
             m = os.stat(p).st_mode & 0o7777
             if m & 0o022:
@@ -8510,7 +8642,7 @@ def write_made(new, older, source):
     folder, and the script setup ran from (G3.19: only a copy set up from the plugin's folder can say the plugin
     is gone)"""
     made = sorted({os.path.relpath(p, HOME) for p in (older or []) + new
-                   if os.path.isdir(p) and not os.path.islink(p)})
+                   if os.path.isdir(p) and not is_link(p)})
     text = json.dumps({"written_by": "Windstorm Tardigrade setup", "made": made, "from": source}, indent=1)
     write_private(made_list(), text + "\n")
 
@@ -8843,7 +8975,7 @@ def in_folder(d):
     out = []
     for n in names:
         q = os.path.join(d, n)
-        if os.path.isdir(q) and not os.path.islink(q):
+        if os.path.isdir(q) and not is_link(q):
             try:
                 out.append(f"{n}/ ({len(os.listdir(q))} inside)")
             except OSError:
@@ -9007,7 +9139,7 @@ def uninstall():
     remove_ours(script, "copy", kept, failed, gone)
     cache = os.path.join(INSTALL_DIR, "__pycache__")
     try:
-        names = [] if os.path.islink(cache) or not os.path.isdir(cache) else sorted(os.listdir(cache))
+        names = [] if is_link(cache) or not os.path.isdir(cache) else sorted(os.listdir(cache))
     except OSError:
         names = []
     for f in names:            # Python's cache of our script only; anything else in there is the person's
@@ -9021,7 +9153,7 @@ def uninstall():
     remove_ours(RECORD_LOCK, "record lock", kept, failed, gone)     # G1.27 (T168): removed by nothing else
     stayed, went = [], []      # (folder, why) for each of our folders that is still there; folders taken away
     for d in (cache, INSTALL_DIR):
-        if os.path.islink(d) or not os.path.isdir(d):
+        if is_link(d) or not os.path.isdir(d):
             continue
         try:
             os.rmdir(d)        # only when nothing is left in it
@@ -9034,7 +9166,7 @@ def uninstall():
     # G3.26, G3.31: the folders setup made, by its own list, deepest first, each only when it is empty
     full = []
     for d in sorted(made or [], key=lambda x: (-x.count(os.sep), x)):
-        if d in went or os.path.islink(d) or not os.path.isdir(d):
+        if d in went or is_link(d) or not os.path.isdir(d):
             continue
         try:
             os.rmdir(d)
@@ -9410,7 +9542,7 @@ def let_go():
     owner = os.path.join(lock, "owner")
     took = False
     if DRY:
-        theirs = lock_not_ours(lock) if os.path.lexists(lock) else ""
+        theirs = lock_not_ours(lock) if path_state(lock)[0] != "none" else ""     # G5.78 (T280): by lstat
         if theirs in LOCK_UNTOLD:
             log(lock_untold(lock, theirs, who="let-go"))
             return 3

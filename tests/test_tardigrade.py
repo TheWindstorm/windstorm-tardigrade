@@ -4060,6 +4060,103 @@ class Revive(Base):
         self.assertIn(self.KEPT_BELOW, self.tg("census")[1])
         self.back(sid, "an unread progress file")
 
+    def windows_reads(self, *lines):
+        """G5.78 (T280): the stand-in of what Windows 11 showed over an ssh logon (TARDIGRADE_FAKE_WINDOWS in the
+        tool): each line "unread <path>" or "junction <path>"; read again by the tool at each call, so writing it
+        again (or empty) lifts it while a run goes on. -> the env for tg()"""
+        path = os.path.join(self.tmp, "windows-reads")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join(x + "\n" for x in lines))
+        return {"TARDIGRADE_FAKE_WINDOWS": path}
+
+    def held_lock(self):
+        """a revive's lock held by a live process of this boot (boot-a): -> (the lock, the holder)"""
+        lock = self.state("lock")
+        os.makedirs(lock)
+        holder = subprocess.Popen(["sleep", "120"])
+        self.pids.append(self.remembered(holder.pid))
+        with open(os.path.join(lock, "owner"), "w") as f:
+            f.write(f"boot-a {holder.pid}\n")
+        return lock, holder
+
+    def starting(self, sid):
+        """the revive's progress file, naming sid as a session it is starting now"""
+        with open(self.state("progress.json"), "w") as f:
+            json.dump({"pid": 1, "began": int(time.time()) + 1, "sessions": {sid: {"state": "starting"}}}, f)
+
+    def test_G5_78_a_progress_file_the_record_cannot_read_on_windows_keeps_the_rows_it_might_name(self):
+        """T280, through the record's own call: on Windows a path under a folder link answers False to lexists with
+        no error (the maintainer's sighting logs, sha256 dde5af7eb06fac52 and the probe of 2026-12-15). A progress
+        file read that way was "not there", so a session the revive was starting went to the down list, where a
+        plain revive does not start it. It is could not be read: the row stays on the list a revive reads, and the
+        log says so."""
+        sid = self.one_up_one_down()
+        self.other_up()
+        self.starting(sid)
+        env = self.windows_reads("unread " + self.state("progress.json"))
+        rc, out = self.tg("record", **env)
+        self.assertEqual((rc, self.names(), self.names("down")), (0, ["Alpha Lane", "Beta Lane"], []), out)
+        self.assertIn("record: the last revive's progress file could not be read, so which sessions it was starting "
+                      "is not known. These are not running and stay on the list a revive reads: Alpha Lane", out)
+
+    def test_G5_78_the_record_under_a_revive_whose_lock_and_progress_cannot_be_read_on_windows_moves_no_row(self):
+        """T280 (kind LOSES, read in the code 2026-12-16), through the record's own call: a revive is starting
+        sessions and holds its lock; the lock and its progress file lie where Windows reads them as under a folder
+        link (lexists and isdir False with no error, lstat and listdir raise winerror 448; sighting logs as above).
+        The lock was read "free" and the progress file "not there", so the record moved the session the revive
+        was starting to the down list. Now whether a revive runs could not be told: the record is skipped and
+        says so, and no row moves."""
+        sid = self.one_up_one_down()
+        self.other_up()
+        lock, holder = self.held_lock()
+        self.starting(sid)
+        before = self.table()
+        env = self.windows_reads("unread " + lock, "unread " + self.state("progress.json"))
+        rc, out = self.tg("record", **env)
+        self.assertEqual(self.table(), before, out)
+        self.assertEqual(self.names("down"), [], out)
+        self.assertIn("record: skipped (whether a revive is starting sessions could not be told: the revive's lock: "
+                      "its lock could not be read: The path cannot be traversed because it contains an untrusted "
+                      "mount point; the record is kept as it was)", out)
+        holder.kill()
+        holder.wait(timeout=WAIT)
+
+    def test_G5_78_let_go_dry_run_with_a_lock_it_cannot_read_on_windows_lets_nothing_go_and_says_why(self):
+        """T280, through let-go's own call: the revive's lock held by a live revive, read as under a folder link on
+        Windows (sighting logs as above). It was read as no lock and none running, and the dry run went on to say
+        what it would let go. Now it ends with 3 and the words of a lock whose owner could not be told."""
+        self.one_up_one_down()
+        lock, holder = self.held_lock()
+        env = self.windows_reads("unread " + lock)
+        rc, out = self.tg("let-go", "--dry-run", **env)
+        self.assertEqual(rc, 3, out)
+        self.assertIn(f"let-go: its lock {lock} could not be read (it cannot be read), so whose it is could not be "
+                      "told; nothing was let go. If no revive is running (the census names one that is), move "
+                      f"{lock} out of {os.path.dirname(lock)}, then run let-go again.", out)
+        holder.kill()
+        holder.wait(timeout=WAIT)
+
+    def test_G5_78_a_junction_where_the_revive_keeps_its_lock_is_not_taken_and_nothing_through_it_is_removed(self):
+        """T280, the link helper, through the revive's own call: on Windows islink is False for a junction
+        (sighting logs as above), so a junction by the lock's name was read as a folder of the tool's own. Where
+        the junction can be followed (a desktop logon: not read yet), a revive took it over and removed the owner
+        file in the folder it points to. Now a junction is a link: not a lock of ours, not taken, nothing removed."""
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.makedirs(elsewhere)
+        owner = os.path.join(elsewhere, "owner")
+        with open(owner, "w") as f:
+            f.write("boot-a 999999999\n")          # a revive that is gone: a stale lock, were it ours
+        os.makedirs(self.state(""), exist_ok=True)
+        lock = self.state("lock")
+        os.symlink(elsewhere, lock)                 # followed, as a junction is where it can be
+        env = self.windows_reads("junction " + lock)
+        rc, out = self.tg("revive", **env)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"revive: {lock} is there and holds what Tardigrade does not know as its own (it is not a "
+                      "folder)", out)
+        self.assertTrue(os.path.exists(owner), out)
+        self.assertEqual(os.readlink(lock), elsewhere)
+
     def test_G2_2_the_revived_session_is_told_what_happened(self):
         sid = self.recorded_then_rebooted()
         n = len(self.launches())
@@ -12424,6 +12521,48 @@ end(0)
                       "Tardigrade writes it), and uninstall takes nothing away while it cannot tell. Nothing has been "
                       "removed yet. Uninstall goes on by itself once it can tell; if no revive is running (the census "
                       f"names one that is), move {lock} out of {os.path.dirname(lock)} and it goes on.", out)
+        self.assertFalse(os.path.exists(copy), out)
+
+    def test_G5_78_uninstall_waits_on_a_revive_lock_it_cannot_read_on_windows_and_removes_nothing(self):
+        """T280, through uninstall's own call: a revive holds its lock, and the lock lies where Windows reads it as
+        under a folder link (lexists and isdir False with no error, lstat and listdir raise winerror 448; the
+        maintainer's sighting logs, sha256 dde5af7eb06fac52 and the probe of 2026-12-15). It was read as no lock,
+        and uninstall removed the boot service, the timer and the installed copy under the running revive. Now
+        whether a revive holds it could not be told: uninstall waits and removes nothing, and goes on by itself
+        once the lock reads."""
+        self.stand_in_services()
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        unit = os.path.join(self.home, ".config", "systemd", "user", "windstorm-tardigrade-revive.service")
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        lock = self.state("lock")
+        os.makedirs(lock)
+        holder = subprocess.Popen(["sleep", "120"])
+        self.pids.append(self.remembered(holder.pid))
+        with open(os.path.join(lock, "owner"), "w") as f:
+            f.write(f"boot-a {holder.pid}\n")
+        plant = os.path.join(self.tmp, "windows-reads")
+        with open(plant, "w", encoding="utf-8") as f:
+            f.write(f"unread {lock}\n")
+        un = subprocess.Popen([sys.executable, "-I", SCRIPT, "uninstall"], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, encoding="utf-8",
+                              env=dict(self.env, TARDIGRADE_FAKE_WINDOWS=plant))
+        self.pids.append(un.pid)
+        said = Said(un)
+        seen = said.until("Waiting: whether a revive holds its lock could not be told")
+        still, there = un.poll() is None, (os.path.exists(copy), os.path.exists(unit))
+        with open(plant, "w", encoding="utf-8") as f:
+            f.write("")                             # the lock reads again; its revive ends
+        holder.kill()
+        holder.wait(timeout=WAIT)
+        out = said.out()
+        self.assertTrue(seen, f"not said within 60 s (or uninstall ended first); it said: {out[-800:]!r}")
+        self.assertTrue(still, out)
+        self.assertEqual(there, (True, True), out)
+        self.assertIn("Waiting: whether a revive holds its lock could not be told (its lock could not be read: The path "
+                      "cannot be traversed because it contains an untrusted mount point), and uninstall takes nothing "
+                      "away while it cannot tell. Nothing has been removed yet.", out)
+        self.assertEqual(un.returncode, 0, out)
         self.assertFalse(os.path.exists(copy), out)
 
     def test_G3_32_what_uninstall_and_the_census_say_of_the_kept_things_is_what_setup_then_does(self):

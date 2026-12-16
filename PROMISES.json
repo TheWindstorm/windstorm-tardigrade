@@ -3956,7 +3956,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G5_78_the_record_under_a_revive_whose_lock_and_progress_cannot_be_read_on_windows_moves_no_row",
    "proven": "",
    "issue": 329,
    "moved_why": "",

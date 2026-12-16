@@ -130,6 +130,10 @@
    "note": "read only with both keys; holds a revive before a retry replaces a pane until a file the test names is there, for the test of a shell of an earlier start that writes after the retry"
   },
   {
+   "name": "TARDIGRADE_FAKE_WINDOWS",
+   "note": "read only with both keys; names a file of planted paths that read as a path under a folder link read on Windows 11 over an ssh logon (errno 22, winerror 448; False with no error), or as a junction, for the tests of a read that could not be made"
+  },
+  {
    "name": "TARDIGRADE_FAKE_LOCK_WAIT_S",
    "note": "read only with both keys; a shorter wait for the record lock, for the test of a lock held by another writer"
   },
