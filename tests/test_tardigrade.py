@@ -690,6 +690,17 @@ class Base(unittest.TestCase):
             f.write("".join(x + "\n" for x in lines))
         return {"TARDIGRADE_FAKE_WINDOWS": path}
 
+    def ps_own_claudes(self):
+        """the suite's own world for a count the census makes by program name: a ps (first on PATH) that lists every
+        process as the real one does but leaves out each claude-named one that is not a stand-in this test started
+        (launches so far). Where the suite runs beside real sessions of this account, they are not counted then."""
+        keep = " " + " ".join(str(x["pid"]) for x in self.launches()) + " "
+        with open(os.path.join(self.bin, "ps"), "w") as f:
+            f.write('#!/bin/sh\nif [ "$1" != -axo ]; then exec /usr/bin/ps "$@"; fi\n'
+                    f'/usr/bin/ps "$@" | awk -v keep="{keep}" \'($5 == "claude" || $5 ~ /^[0-9]+\\.[0-9]+\\.[0-9]+$/) '
+                    '&& index(keep, " " $1 " ") == 0 { next } { print }\' || exit 1\nexit 0\n')
+        os.chmod(os.path.join(self.bin, "ps"), 0o755)
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="tg", dir=os.environ.get("TARDIGRADE_TEST_TMP", "/tmp"))
         GUARD.update(tmp=self.tmp, test=self._testMethodName, caught=[])
@@ -4217,17 +4228,32 @@ class Revive(Base):
         self.start_lane("alpha", "Alpha Lane")
         self.start_lane("beta", "Beta Lane")
         self.cfg({"skip_cwd_prefix": [agents]})
+        self.ps_own_claudes()       # every claude-named process is left alone here: count only this test's two
         rc, out = self.tg("census", **self.windows_reads("unread " + agents))
         self.assertNotIn("Traceback", out)
         self.assertNotIn("Alpha Lane", out)
-        # at least the two here: where the suite runs beside real sessions of this account, they are left alone too
-        n = re.search(r"^Left alone in a skip_cwd_prefix folder: (\d+) Claude process\(es\)\. Only their folder read; "
-                      r"not brought back\.$", out, re.M)
-        self.assertTrue(n and int(n.group(1)) >= 2, out)
+        self.assertIn("Left alone in a skip_cwd_prefix folder: 2 Claude process(es). Only their folder read; not "
+                      "brought back.", out)
         said = (f"The skip_cwd_prefix folder {agents} could not be read ({self.UNREAD_448}): every session is left "
                 "alone until it can be.")
         self.assertEqual(out.count(said), 1, out)
         self.assertNotIn("Whether the folder", out)
+
+    def test_G5_82_a_revive_whose_skip_cwd_prefix_folder_cannot_be_read_on_windows_starts_nothing_and_names_it(self):
+        """T284 (a), through the revive's own call: the skip_cwd_prefix folder is read as under a folder link on
+        Windows (realpath raises winerror 448; sighting log as above). Which recorded sessions lie in it could not be
+        told: none is started, and its skip line names the skip_cwd_prefix folder and why."""
+        agents = os.path.realpath(os.path.join(self.tmp, "agents"))
+        os.makedirs(agents)
+        self.recorded_then_rebooted()
+        self.cfg({"skip_cwd_prefix": [agents]})
+        n = len(self.launches())
+        rc, out = self.tg("revive", **self.windows_reads("unread " + agents))
+        self.assertNotIn("Traceback", out)
+        self.assertIn(f"skip  Alpha Lane: a skip_cwd_prefix folder could not be read ({agents}: {self.UNREAD_448}); "
+                      "left alone, never started", out)
+        time.sleep(2)
+        self.assertEqual(len(self.launches()), n, out)
 
     def test_G5_82_a_session_whose_folder_cannot_be_read_on_windows_keeps_its_recorded_mount_and_says_why(self):
         """T284 (1), through the record's own call: on Windows isdir answers False with no error under a folder link
@@ -8506,6 +8532,7 @@ class Census(Base):
                           f"FAKE_SID={sid} FAKE_NAME='Nightly' {job}")
         self.assertEqual(rc, 0)
         self.wait_launches(before + 1)
+        self.ps_own_claudes()       # a count by program name: this test's stand-ins only (T284's follow-up)
         rc, out = self.tg("census")
         self.assertEqual(rc, 0, out)
         self.assertNotIn("started by other sessions", out)
