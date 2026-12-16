@@ -679,6 +679,15 @@ def planted(act, out=False):
 
 @unittest.skipUnless(sys.platform.startswith("linux") and TMUX, "needs Linux and tmux")
 class Base(unittest.TestCase):
+    def windows_reads(self, *lines):
+        """G5.78 (T280): the stand-in of what Windows 11 showed over an ssh logon (TARDIGRADE_FAKE_WINDOWS in the
+        tool): each line "unread <path>" or "junction <path>"; read again by the tool at each call, so writing it
+        again (or empty) lifts it while a run goes on. -> the env for tg()"""
+        path = os.path.join(self.tmp, "windows-reads")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join(x + "\n" for x in lines))
+        return {"TARDIGRADE_FAKE_WINDOWS": path}
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="tg", dir=os.environ.get("TARDIGRADE_TEST_TMP", "/tmp"))
         GUARD.update(tmp=self.tmp, test=self._testMethodName, caught=[])
@@ -4083,15 +4092,6 @@ class Revive(Base):
         self.assertEqual(self.logged(said), 1, "said once")
         self.assertIn(self.KEPT_BELOW, self.tg("census")[1])
         self.back(sid, "an unread progress file")
-
-    def windows_reads(self, *lines):
-        """G5.78 (T280): the stand-in of what Windows 11 showed over an ssh logon (TARDIGRADE_FAKE_WINDOWS in the
-        tool): each line "unread <path>" or "junction <path>"; read again by the tool at each call, so writing it
-        again (or empty) lifts it while a run goes on. -> the env for tg()"""
-        path = os.path.join(self.tmp, "windows-reads")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("".join(x + "\n" for x in lines))
-        return {"TARDIGRADE_FAKE_WINDOWS": path}
 
     def held_lock(self):
         """a revive's lock held by a live process of this boot (boot-a): -> (the lock, the holder)"""
@@ -12701,6 +12701,91 @@ end(0)
         self.assertNotIn(copy, self.removed_list(out), out)
         self.assertNotIn("Tardigrade is off this computer:", out)
         self.assertEqual(rc, 3, out)
+
+    UNREAD_448 = "The path cannot be traversed because it contains an untrusted mount point"
+
+    def uninstall_with_unread(self, *paths):
+        """G5.81 (T283): setup, then uninstall with each path read as under a folder link on Windows (the stand-in,
+        TARDIGRADE_FAKE_WINDOWS). -> (uninstall's exit code, what it said)"""
+        self.stand_in_services()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        return self.tg("uninstall", **self.windows_reads(*("unread " + p for p in paths)))
+
+    def unread_list(self, out):
+        """the lines under uninstall's "Could not be read" heading, stripped"""
+        lines = out.split("\n")
+        head = "Could not be read, so uninstall does not say these are removed:"
+        if head not in lines:
+            return []
+        got = []
+        for x in lines[lines.index(head) + 1:]:
+            if not x.startswith("  "):
+                break
+            got.append(x.strip())
+        return got
+
+    def test_G5_81_uninstall_names_the_cache_folder_it_cannot_read_on_windows_and_does_not_say_it_is_off(self):
+        """T283, through uninstall's own call: the cache folder beside the installed copy lies where Windows reads it
+        as under a folder link (isdir False with no error, listdir raises winerror 448; the maintainer's sighting
+        log of 2026-12-15, sha256 dde5af7eb06fac52). Uninstall read it by isdir, so it was in no line, and
+        uninstall said Tardigrade is off. Now it is named as a folder that could not be read and stays, and the off
+        line is not said (exit 3)."""
+        cache = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "__pycache__")
+        os.makedirs(cache, exist_ok=True)
+        rc, out = self.uninstall_with_unread(cache)
+        self.assertIn(f"{cache}: a folder of Tardigrade's that could not be read, left ({self.UNREAD_448})",
+                      self.unread_list(out), out)
+        self.assertNotIn("Tardigrade is off this computer:", out)
+        self.assertEqual(rc, 3, out)
+        self.assertTrue(os.path.isdir(cache), out)
+
+    def test_G5_81_uninstall_names_the_folder_of_its_copy_that_it_cannot_read_on_windows(self):
+        """T283, through uninstall's own call: the folder that holds the installed copy is read as under a folder
+        link on Windows (sighting log as above), and so is all in it. The copy was named (T281), but the folder
+        and the cache folder in it were in no line. Now each is named as could not be read and stays."""
+        share = os.path.join(self.home, ".local", "share", "windstorm-tardigrade")
+        rc, out = self.uninstall_with_unread(share)
+        got = self.unread_list(out)
+        self.assertIn(f"{share}: a folder of Tardigrade's that could not be read, left ({self.UNREAD_448})", got, out)
+        self.assertIn(f"{os.path.join(share, 'tardigrade.py')}: could not be read, left ({self.UNREAD_448})", got, out)
+        self.assertNotIn("Tardigrade is off this computer:", out)
+        self.assertEqual(rc, 3, out)
+
+    def test_G5_81_uninstall_names_a_folder_setup_made_that_it_cannot_read_on_windows(self):
+        """T283, through uninstall's own call: a folder on setup's list of the folders it made (here the one systemd
+        made for the timer's link, with a note of the person's in it, so it stays) is read as under a folder link on
+        Windows (sighting log as above). Uninstall read it by isdir and passed over it, said nothing of it, and said
+        Tardigrade is off. Now it is named as could not be read and stays, and the off line is not said (exit 3)."""
+        wants = os.path.join(self.home, ".config", "systemd", "user", "timers.target.wants")
+        self.stand_in_services()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        with open(os.path.join(wants, "my-note.txt"), "w") as f:
+            f.write("mine\n")
+        rc, out = self.tg("uninstall", **self.windows_reads("unread " + wants))
+        self.assertIn(f"{wants}: a folder setup made that could not be read, left ({self.UNREAD_448})",
+                      self.unread_list(out), out)
+        self.assertNotIn("Tardigrade is off this computer:", out)
+        self.assertEqual(rc, 3, out)
+        self.assertTrue(os.path.isdir(wants), out)
+
+    def test_G5_81_setup_keeps_a_folder_it_made_and_cannot_read_on_windows_on_its_list_and_names_it(self):
+        """T283, through setup's own call: a second setup, with a folder the first one made (the one systemd made for
+        the timer's link) read as under a folder link on Windows (sighting log as above). Setup kept on its list
+        only what isdir called a folder, so the folder fell off the list, and no uninstall after it could name
+        it. Now it stays on the list and setup names it as could not be read."""
+        self.stand_in_services()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        made = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "folders-made.json")
+        rel = ".config/systemd/user/timers.target.wants"
+        self.assertIn(rel, jload(made)["made"])
+        wants = os.path.join(self.home, *rel.split("/"))
+        rc, out = self.tg("setup", **self.windows_reads("unread " + wants))
+        self.assertIn(rel, jload(made)["made"], out)
+        self.assertIn(f"The folder {wants}, which setup made, could not be read ({self.UNREAD_448}): it stays on "
+                      f"setup's list of the folders it made ({made}), so that uninstall names it.", out)
 
     def test_G3_32_what_uninstall_and_the_census_say_of_the_kept_things_is_what_setup_then_does(self):
         """T92: after an uninstall its last lines and the census say what a setup does with the settings, the record

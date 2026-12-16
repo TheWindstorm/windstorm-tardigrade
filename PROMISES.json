@@ -3998,7 +3998,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G5_81_uninstall_names_the_cache_folder_it_cannot_read_on_windows_and_does_not_say_it_is_off",
    "proven": "",
    "issue": 332,
    "moved_why": "",

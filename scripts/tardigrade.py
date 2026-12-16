@@ -7621,7 +7621,7 @@ def setup_writes(script, py, new, older, before, py_note):
     else:
         os.makedirs(os.path.join(HOME, ".config", "systemd", "user"), exist_ok=True)
     source = from_kept(setup_from() if os.path.abspath(__file__) == script else os.path.abspath(__file__))
-    write_made(new, older, source)      # kept from the first folder on: a setup that stops later has left its list
+    unread_made = write_made(new, older, source)    # kept from the first folder on: a setup that stops later has left its list
     if MAC:
         la = os.path.join(HOME, "Library", "LaunchAgents")
         os.makedirs(la, exist_ok=True)
@@ -7674,7 +7674,10 @@ def setup_writes(script, py, new, older, before, py_note):
         reload_rc = run(["systemctl", "--user", "daemon-reload"], env=env)[0]
         run(["systemctl", "--user", "enable", "windstorm-tardigrade-revive.service"], env=env)
         run(["systemctl", "--user", "enable", "--now", "windstorm-tardigrade-record.timer"], env=env)
-        write_made(new, older, source)  # again: the two .wants folders are there only now, when systemd made them
+        unread_made = write_made(new, older, source)    # again: the two .wants folders are there only now, when systemd made them
+    for p, why in unread_made:          # G5.81 (T283): named, never dropped from the list
+        print(f"The folder {p}, which setup made, could not be read ({why}): it stays on setup's list of the folders "
+              f"it made ({made_list()}), so that uninstall names it.")
     # an earlier setup under a wide-open umask left these writable by others: close what is ours (G3.29)
     for p, kind in [(INSTALL_DIR, "")] + our_places(script):
         try:
@@ -8649,11 +8652,20 @@ def read_made():
 def write_made(new, older, source):
     """keep setup's own notes: the folders an earlier setup made and this one made, each only while it is a real
     folder, and the script setup ran from (G3.19: only a copy set up from the plugin's folder can say the plugin
-    is gone)"""
-    made = sorted({os.path.relpath(p, HOME) for p in (older or []) + new
-                   if os.path.isdir(p) and not is_link(p)})
+    is gone). G5.81 (T283): a folder is read by lstat (path_state), never by a False from isdir, which on Windows is
+    also the answer for a folder that cannot be read: one that could not be read stays on the list, so that
+    uninstall names it. -> [(folder, why)] for each that could not be read"""
+    keep, unread = set(), []
+    for p in (older or []) + new:
+        state, why = path_state(p)
+        if state == "unread" and p not in keep:
+            unread.append((p, why))
+        if state in ("dir", "unread"):
+            keep.add(p)
+    made = sorted({os.path.relpath(p, HOME) for p in keep})
     text = json.dumps({"written_by": "Windstorm Tardigrade setup", "made": made, "from": source}, indent=1)
     write_private(made_list(), text + "\n")
+    return unread
 
 
 def from_kept(source):
@@ -8952,6 +8964,17 @@ def remove_ours(path, kind, kept, failed, gone=None, untold=None):
         gone.append(path)
 
 
+def unread_folder(d, what, untold):
+    """G5.81 (T283): True where folder d could not be read (path_state, by lstat), named once in untold as "what"
+    that could not be read and stays; False for a folder that reads, and for one that is not there or not a folder"""
+    state, why = path_state(d)
+    if state != "unread":
+        return False
+    if not any(x.startswith(d + ": ") for x in untold):
+        untold.append(f"{d}: {what} that could not be read, left ({why})")
+    return True
+
+
 def revive_holding():
     """the process number of a revive that holds the lock now (this boot's, its process alive); 0 where none does;
     the why where that could not be told (lock_holder), which uninstall waits on as on a revive"""
@@ -9138,7 +9161,7 @@ def uninstall():
     script = os.path.join(INSTALL_DIR, "tardigrade.py")
     places = our_places(script)
     made = read_made()          # G3.26: read before the list itself goes
-    was_here = any(os.path.lexists(p) for p, _ in places)
+    was_here = any(path_state(p)[0] != "none" for p, _ in places)     # G5.81 (T283): by lstat, never lexists
     # G3.70 (T279): which of the units and the copy were there before anything was removed: the first line says
     # "removed" only of what was, never of what was not there
     core = [p for p, kind in places if kind in ("copy", "unit", "plist")]
@@ -9170,14 +9193,17 @@ def uninstall():
                 cleared.append((what, rc) + unit_read(unit, what, env)[:2])
     remove_ours(script, "copy", kept, failed, gone, untold)
     cache = os.path.join(INSTALL_DIR, "__pycache__")
-    try:
-        names = [] if is_link(cache) or not os.path.isdir(cache) else sorted(os.listdir(cache))
-    except OSError:
+    try:        # G5.81 (T283): a folder that could not be read is named, never read as no folder
+        names = sorted(os.listdir(cache)) if not unread_folder(cache, "a folder of Tardigrade's", untold) \
+            and path_state(cache)[0] == "dir" else []
+    except OSError as e:
+        untold.append(f"{cache}: a folder of Tardigrade's that could not be read, left ({unread_why(e)})")
         names = []
     for f in names:            # Python's cache of our script only; anything else in there is the person's
         remove_ours(os.path.join(cache, f), "cache", kept, failed, gone, untold)
     try:                       # G5.19: the marks start files left
-        marks = sorted(f for f in os.listdir(launch_dir()) if f.endswith(".mark"))
+        marks = [] if unread_folder(launch_dir(), "a folder of Tardigrade's", untold) else \
+            sorted(f for f in os.listdir(launch_dir()) if f.endswith(".mark"))
     except OSError:
         marks = []
     for f in marks:
@@ -9185,7 +9211,7 @@ def uninstall():
     remove_ours(RECORD_LOCK, "record lock", kept, failed, gone, untold)     # G1.27 (T168): removed by nothing else
     stayed, went = [], []      # (folder, why) for each of our folders that is still there; folders taken away
     for d in (cache, INSTALL_DIR):
-        if is_link(d) or not os.path.isdir(d):
+        if unread_folder(d, "a folder of Tardigrade's", untold) or path_state(d)[0] != "dir":
             continue
         try:
             os.rmdir(d)        # only when nothing is left in it
@@ -9201,7 +9227,7 @@ def uninstall():
     # G3.26, G3.31: the folders setup made, by its own list, deepest first, each only when it is empty
     full = []
     for d in sorted(made or [], key=lambda x: (-x.count(os.sep), x)):
-        if d in went or is_link(d) or not os.path.isdir(d):
+        if d in went or unread_folder(d, "a folder setup made", untold) or path_state(d)[0] != "dir":
             continue
         try:
             os.rmdir(d)
@@ -9224,8 +9250,8 @@ def uninstall():
     elif on or unread:
         print("Tardigrade's units and installed copy are taken away as listed below, but it is not all off yet.")
     elif untold:
-        print("Tardigrade's timer and boot service are off. What of its files could not be read is named below, and "
-              "is not said to be removed.")
+        print("Tardigrade's timer and boot service are off. What of its files and folders could not be read is named "
+              "below, and is not said to be removed.")
     elif all(p in gone for p in core):
         print("Tardigrade's timer and boot service are off, and its units and installed copy are removed.")
     elif not found:
