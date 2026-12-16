@@ -4489,7 +4489,13 @@ def start_lane(r, created):
 
 def start_lane_now(r, created):
     sock, name = r["tmux_socket"], r["tmux_session"]
-    cwd = r["cwd"] if os.path.isdir(r["cwd"]) else HOME
+    far = folder_state(r)
+    if far:
+        # G2.100 (T285): started in its own folder or not at all. Its folder went after the revive's own check (it
+        # once took the home folder here); the next pass of that check holds it back
+        log(f"  {display(r)}: not started: {far}")
+        return False
+    cwd = r["cwd"]
     if (sock, name) in created and has_session(sock, name) and not is_waiting(sock, name, r["session_id"]):
         planted_hold("retry_respawn")        # G5.19 (T198's test), tests only: the pane is read after the hold
         # a retry, or (G5.19) a place an earlier run made: it is started in only where it holds a shell with nothing
@@ -4668,7 +4674,9 @@ def show_waiting(todo, created):
             if is_waiting(sock, name, r["session_id"]):     # left by a run that stopped half way: ours, to be used again
                 created.add((sock, name))
             continue
-        cwd = r["cwd"] if os.path.isdir(r["cwd"]) else HOME
+        if folder_state(r):
+            continue        # G2.100 (T285): no waiting screen in the home folder; the start holds it back and says why
+        cwd = r["cwd"]
         cmd = f"exec {shlex.quote(py)} -I {shlex.quote(script)} wait {shlex.quote(str(r['session_id']))}"
         # the screen and its mark in one tmux call: a run stopped right here never leaves a waiting screen that
         # the next run cannot know as ours (it would take it for someone's session and start nothing in it)
@@ -5826,8 +5834,7 @@ def _revive(boot):
             # G1.37 (T226): --only too. Two copies of one conversation both act; a session started here by mistake
             # cannot be taken back
             log(f"skip  {nm}: cannot tell whether it is running. " + untold_line(unread_claudes(P)))
-            report["skipped"].append(nm)
-            report.setdefault("cannot_tell_rows", []).append(nm)
+            report.setdefault("cannot_tell_rows", []).append(nm)      # T287 (G5.19): not started, never running
             continue
         ex = 0 if as_if_down or want == r["session_id"] else exited_at(r)
         if ex:
@@ -6137,8 +6144,7 @@ def _revive(boot):
                 if far:
                     # G2.75 (T171): read again right before each start; its folder went while this run waited
                     log(f"  {nm}: not started: {far}")
-                    report["skipped"].append(nm)
-                    report.setdefault("not_started", {})[nm] = far
+                    report.setdefault("not_started", {})[nm] = far        # T287 (G5.19): not among the running
                     report.setdefault("folder", []).append(nm)
                     del pending[sid]
                     prog["sessions"][sid].update(state="not_started")
@@ -6146,13 +6152,13 @@ def _revive(boot):
                     if is_waiting(r["tmux_socket"], r["tmux_session"], sid):
                         ending.append((r["tmux_socket"], r["tmux_session"], time.time() + (1 if TESTING else 10), sid))
                     continue
+                planted_pause("folder_read")        # G2.100 (T285), tests only: the folder goes in this window
                 gone_dark = unmatched(unread_claudes(P))
                 if gone_dark:
                     # G1.37 (T226): read as freshly as the ids above. A Claude the record cannot match, there now,
                     # may hold this one: it is not started in this run
                     log(f"  {nm}: cannot tell whether it is running. " + untold_line(gone_dark))
-                    report["skipped"].append(nm)
-                    report.setdefault("cannot_tell_rows", []).append(nm)
+                    report.setdefault("cannot_tell_rows", []).append(nm)      # T287 (G5.19): not among the running
                     del pending[sid]
                     prog["sessions"][sid].update(state="cannot_tell")
                     write_progress(prog)
@@ -6350,10 +6356,15 @@ def say_tab(r):
 
 
 def not_started_count(rep):
-    """G5.19 (T88): a session that was not started is counted as that, never among the ones already running"""
+    """G5.19 (T88): a session that was not started is counted as that, never among the ones already running.
+    T287: the revive's own hold-backs too (it could not tell whether the session is running; its folder is not there or
+    could not be reached), each with its reason"""
     way, unread = len(rep.get("in_way") or []), len(rep.get("unread") or [])
+    untold, folder = len(rep.get("cannot_tell_rows") or []), len(rep.get("folder") or [])
     return ((f", {way} not started: a tmux session of that name is in the way" if way else "")
-            + (f", {unread} not started: its tmux session could not be read" if unread else ""))
+            + (f", {unread} not started: its tmux session could not be read" if unread else "")
+            + (f", {untold} not started: could not tell whether it is running" if untold else "")
+            + (f", {folder} not started: its folder is not there or could not be reached" if folder else ""))
 
 
 def on_done(report):
@@ -6479,9 +6490,12 @@ def place_in_lost_workspace(r):
     if it holds an idle shell within 10 s (its shell may still be starting), so no blank tab is left;
     otherwise a new tab is made and that one is left as it is. Only if the workspace cannot be made: herdr_default_workspace. Returns (pane, what)."""
     lab = r.get("herdr_workspace") or ""
-    if lab and lab not in MADE:
-        res = herdr("workspace", "create", "--label", lab, "--cwd", r["cwd"] if os.path.isdir(r["cwd"]) else HOME,
-                    "--no-focus") or {}
+    far = folder_state(r) if lab and lab not in MADE else ""
+    if far:
+        # G2.100 (T285): its workspace is never made again in the home folder; a later session of it may make it
+        log(f"herdr: workspace '{lab}' was gone; not made again for {display(r)}: {far}")
+    elif lab and lab not in MADE:
+        res = herdr("workspace", "create", "--label", lab, "--cwd", r["cwd"], "--no-focus") or {}
         wid = (res.get("workspace") or {}).get("workspace_id")
         MADE[lab] = {"ws": wid, "tab": (res.get("tab") or {}).get("tab_id"),
                      "pane": (res.get("root_pane") or {}).get("pane_id"), "used": False} if wid else None

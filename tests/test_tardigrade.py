@@ -4033,6 +4033,79 @@ class Revive(Base):
                   "list (the command is on the next line):\n"
                   f"{shlex.quote(sys.executable)} -I {shlex.quote(SCRIPT)} record --force\n")
 
+    def test_G5_19_a_session_the_revive_holds_back_is_counted_not_started_never_already_running(self):
+        """T287, read in the code 2026-12-16 (no sighting), in 0.1.11.1 and on the 0.1.12 build: a session the revive
+        held back because it could not tell whether it is running was counted among "already running", in its last
+        line and in report's counted line. T88's cure covered only a tmux session of that name in the way or not
+        readable. Three hold-backs, each in a revive of its own: it cannot tell at its first pass (a Claude started
+        with --continue and no session file yet runs elsewhere: it may be about to take any recorded conversation);
+        it cannot tell right before the start (that Claude comes while the first of two sessions is held at its start);
+        its folder is gone right before the start (G2.75). Each is counted not started, with its reason."""
+        lp = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        untold = "1 not started: could not tell whether it is running"
+        gone = "1 not started: its folder is not there or could not be reached"
+
+        def holder(i):
+            other = os.path.join(os.path.dirname(self.sock), f"hold{i}")
+            n = len(self.launches())
+            self.assertEqual(self.tmux(other, "new-session", "-d", "-s", "elsewhere", "-c", self.work,
+                                       f"FAKE_SID={uuid.uuid4()} FAKE_NAME='Held {i}' claude --model claude-opus-5-5 "
+                                       "--continue")[0], 0)
+            pid = self.wait_launches(n + 1)[-1]["pid"]
+            os.remove(os.path.join(self.home, ".claude", "sessions", f"{pid}.json"))    # its conversation not chosen yet
+
+        def held_revive(i, then):
+            """a revive held right after its folder check of the first session; then() runs in that window"""
+            flag = os.path.join(self.home, "paused-folder_read")
+            if os.path.exists(flag):
+                os.remove(flag)
+            run = subprocess.Popen([sys.executable, "-I", SCRIPT, "revive"], stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True,
+                                   env=dict(self.env, TARDIGRADE_FAKE_PAUSE_AT="folder_read:8"))
+            self.pids.append(self.remembered(run.pid))
+            until = time.time() + WAIT
+            while not os.path.exists(flag) and run.poll() is None and time.time() < until:
+                time.sleep(0.1)
+            self.assertTrue(os.path.exists(flag), run.communicate()[0] if run.poll() is not None else "it never paused")
+            then()
+            return run.communicate(timeout=WAIT)[0]
+
+        def counted(out, line):
+            self.assertNotIn("Traceback", out)
+            self.assertIn(line + "\n", out)
+            rc, rep = self.tg("report")
+            self.assertRegex(rep, r"\n  counted .*, 0 already running, " + re.escape(line.split(", 0 need you, ")[1])
+                             + r"\n", rep)
+
+        worlds = ["cannot tell, first pass", "cannot tell, right before the start", "folder gone, right before the start"]
+        for i, world in enumerate(worlds):
+            with self.subTest(world=world):
+                try:
+                    folder = os.path.join(self.work, f"w{i}")
+                    os.makedirs(folder)
+                    self.start_lane(f"alpha{i}", f"Alpha {i}", cwd=folder)
+                    if i == 1:
+                        self.start_lane(f"beta{i}", f"Beta {i}", cwd=folder)
+                    self.assertEqual(self.tg("record", "--force")[0], 0)
+                    self.reboot()
+                    if i == 0:
+                        holder(i)
+                        rc, out = self.tg("revive")
+                        self.assertIn(f"skip  Alpha {i}: cannot tell whether it is running.", out)
+                        counted(out, f"revive: 0 started, 0 already running, 0 failed, 0 need you, {untold}")
+                    elif i == 1:
+                        out = held_revive(i, lambda: holder(i))
+                        self.assertRegex(out, rf"\n\S+   (Alpha|Beta) {i}: cannot tell whether it is running\.")
+                        counted(out, f"revive: 1 started, 0 already running, 0 failed, 0 need you, {untold}")
+                    else:
+                        out = held_revive(i, lambda: shutil.rmtree(folder))
+                        self.assertIn(f"Alpha {i}: not started: its folder {folder} is not there.", out)
+                        counted(out, f"revive: 0 started, 0 already running, 0 failed, 0 need you, {gone}")
+                finally:       # each world ends whole, so that a red one leaves nothing to the next
+                    self.reboot()
+                    if os.path.exists(lp):
+                        os.remove(lp)
+
     def test_G1_20_a_session_whose_start_failed_stays_on_the_list_a_revive_reads_until_it_runs_or_the_person_lets_it_go(self):
         """T103. Seen on a stock machine with 0.1.10.1: with another session up, the timer's first record after a
         start that failed moved the row to the down list, and no revive looked at it again. Now the row stays; no
@@ -4945,6 +5018,40 @@ class Revive(Base):
                     self.reboot()
                     if os.path.exists(lp):
                         os.remove(lp)
+
+    def test_G2_100_a_folder_that_goes_between_the_check_and_the_start_is_never_swapped_for_the_home_folder(self):
+        """T285, read in the code 2026-12-16 (no sighting): a revive reads each session's folder right before its start
+        (G2.75), but the start itself, the waiting screen and a herdr workspace made again each took the home folder
+        where the folder was not a folder by then. A folder removed in the window between that read and the start: the
+        session was started in the home folder. Now it is started in its own folder or not at all, and the line names
+        the folder in the words of the revive's own check. The window is held open by a planted pause right after the
+        check (tests only)."""
+        folder = os.path.join(self.work, "goes")
+        os.makedirs(folder)
+        sid = self.start_lane("goes", "Goes Lane", cwd=folder)
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        self.reboot()
+        flag = os.path.join(self.home, "paused-folder_read")
+        n = len(self.launches())
+        run = subprocess.Popen([sys.executable, "-I", SCRIPT, "revive"], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True,
+                               env=dict(self.env, TARDIGRADE_FAKE_PAUSE_AT="folder_read:4"))
+        self.pids.append(self.remembered(run.pid))
+        until = time.time() + WAIT
+        while not os.path.exists(flag) and run.poll() is None and time.time() < until:
+            time.sleep(0.1)
+        self.assertTrue(os.path.exists(flag), run.communicate()[0] if run.poll() is not None else "it never paused")
+        shutil.rmtree(folder)
+        out = run.communicate(timeout=WAIT)[0]
+        self.assertNotIn("Traceback", out)
+        time.sleep(1)
+        self.assertEqual([x["cwd"] for x in self.launches()[n:] if x["sid"] == sid], [],
+                         f"started in another folder:\n{out}")
+        self.assertIn(f"Goes Lane: not started: its folder {folder} is not there. Put the folder back (or make it "
+                      "again), then run `tardigrade revive`.", out)
+        self.assertNotIn("Goes Lane: started", out)        # tmux answered 0 for a pane in the home folder: never said
+        self.assertIn("revive: 0 started, 0 already running, 0 failed, 0 need you, 1 not started: its folder is not there "
+                      "or could not be reached\n", out)            # T287 (G5.19): not started is never running
 
     def test_G2_70_a_term_to_the_shell_of_a_pane_tardigrade_started_ends_it_once_claude_code_returns(self):
         """T154, seen 2026-11-26 with lingering off: at the last logout the pane scopes, each with its shell still in
