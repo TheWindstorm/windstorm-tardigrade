@@ -7615,8 +7615,33 @@ def setup():
     if bad:
         print(f"wake_text is refused: its words \"{bad}\" read as Claude Code's usage or limit notice, and Tardigrade "
               "would take its own note for one. The default note is used until you change wake_text in config.json.")
-    theirs = [p for p, kind in our_places(script) if os.path.lexists(p) and not is_ours(p, kind)
-              and os.path.realpath(p) != os.path.realpath(os.path.abspath(__file__))]
+    # G5.80 (T282): a place setup would write that cannot be read (on Windows, a path under a folder link) is never
+    # taken for free, and no read here ends in a traceback: each is named before any write, and a dry run says so too
+    unread = setup_unread(script)
+    link = any(winerror_at(p) == 448 for p, _ in unread)     # a place under a folder link this logon cannot cross
+    me, me_why = "", ""
+    try:
+        me = os.path.realpath(os.path.abspath(__file__))
+    except OSError as e:
+        me_why, link = unread_why(e), link or getattr(e, "winerror", None) == 448
+    theirs = []
+    for p, kind in our_places(script):
+        if not os.path.lexists(p) or is_ours(p, kind) or any(under(p, u) for u, _ in unread):
+            continue
+        try:
+            if me_why:
+                unread.append((p, f"whether it is the script setup runs from could not be read ({me_why})"))
+            elif os.path.realpath(p) != me:
+                theirs.append(p)
+        except OSError as e:
+            unread.append((p, f"could not be read ({unread_why(e)})"))
+            link = link or getattr(e, "winerror", None) == 448
+    if unread:
+        print("NOT set up: setup could not read these places it would write, so it writes nothing there:")
+        for p, said in unread:
+            print(f"  {p}: {said}")
+        print(NOTHING_MADE + of_the_copy() + (CANNOT_YET if link else " Run setup again once they can be read."))
+        return 1
     if theirs:      # G3.28: setup is where a person's file stops, before any write
         print(f"NOT set up: Tardigrade does not know these as its own, each {NOT_OWN_KIND}, and setup does not "
               "write over them:")
@@ -7663,6 +7688,7 @@ def setup():
             print("would make these folders, which are not there now (uninstall takes them away again when they "
                   "are empty): " + ", ".join(new))
         return 0
+    planted_pause("setup_read")     # G5.80 (T282), tests only: a place goes unread after setup's own read
     READS[0] = False        # from here setup writes: its two own folders first, closed to others (G3.30)
     try:
         return setup_writes(script, py, new, older, before, py_note)
@@ -7670,9 +7696,11 @@ def setup():
         # G3.25 (T72): a write the system refused ends in the tool's own words, never a traceback; every file setup
         # writes is written whole or not at all, so what stood under that name is as it was
         where = e.filename or "one of its files"
+        state, why = path_state(e.filename) if e.filename else ("none", "")     # G5.80 (T282): by lstat, not lexists
         print(f"NOT set up: the system refused the write of {where} ({e.strerror or e}). Setup did not finish. "
-              + ("What stood there before is whole." if e.filename and os.path.lexists(e.filename) else
-                 "Nothing stood there before, and nothing half-written is there now.")
+              + ("Nothing stood there before, and nothing half-written is there now." if state == "none" else
+                 f"Whether anything stood there before, and what is there now, could not be read ({why})."
+                 if state == "unread" else "What stood there before is whole.")
               + " Run setup again once the system takes the write"
               + (" (no space left: free space there first)." if e.errno in (errno.ENOSPC, errno.EDQUOT) else "."))
         return 1
@@ -8689,6 +8717,36 @@ def our_link(link, unit):
 
 def made_list():
     return os.path.join(INSTALL_DIR, "folders-made.json")
+
+
+# G5.80 (T282): winerror 448 is a read under a folder link that this logon cannot cross (seen on Windows 11 over an ssh
+# logon); it fails the same way each time, so "run setup again" is not the next step there
+CANNOT_YET = (" Tardigrade cannot set up there yet: on Windows a place under a folder link (a junction, or a link to a "
+              "folder) cannot be read from this logon, and running setup again does not change that.")
+
+
+def winerror_at(path):
+    """G5.80 (T282): the winerror of a failed lstat of path, or None (it read, or the error carries none)"""
+    try:
+        os.lstat(path)
+    except OSError as e:
+        return getattr(e, "winerror", None)
+    return None
+
+
+def setup_unread(script):
+    """G5.80 (T282): [(place, words)] for each place setup would write (its own folders, the folders of its files,
+    then its files) that could not be read by lstat (path_state): on Windows every read under a folder link fails.
+    A place under one already named is not named again"""
+    out = []
+    files = [p for p, _ in our_places(script)]
+    for p in [INSTALL_DIR, STATE, CFG_DIR] + sorted({os.path.dirname(f) for f in files}) + files:
+        if any(under(p, u) for u, _ in out):
+            continue
+        state, why = path_state(p)
+        if state == "unread":
+            out.append((p, f"could not be read ({why})"))
+    return out
 
 
 def not_there_yet():

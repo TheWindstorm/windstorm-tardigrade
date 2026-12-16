@@ -13067,6 +13067,108 @@ end(0)
         self.assertIn(f"The folder {wants}, which setup made, could not be read ({self.UNREAD_448}): it stays on "
                       f"setup's list of the folders it made ({made}), so that uninstall names it.", out)
 
+    # G5.80 (T282): under a folder link on Windows a read fails the same way each time from that logon, so "run setup
+    # again" is not the next step there
+    CANNOT_YET = ("Tardigrade cannot set up there yet: on Windows a place under a folder link (a junction, or a link to "
+                  "a folder) cannot be read from this logon, and running setup again does not change that.")
+
+    def home_tree(self):
+        """every path under this HOME, read by the test itself (no stand-in): what setup wrote shows here"""
+        out = []
+        for top, dirs, files in os.walk(self.home):
+            out += [os.path.join(top, n) for n in dirs + files]
+        return sorted(out)
+
+    def test_G5_80_setup_writes_nothing_where_a_place_it_would_write_cannot_be_read_on_windows(self):
+        """G5.80 (T282), ruled 2026-12-15 for 0.1.12. Read in the code of main against what Windows 11 showed over an
+        ssh logon: under a folder link every read of a path raises (winerror 448) or answers False, so setup counted a
+        place it could not read as free and went on to write there. Now each place setup would write (its copy, its
+        units, its list, its own folders) is read by lstat first; one that cannot be read stops setup, named, before
+        any write, and the dry run says the same."""
+        self.stand_in_services()
+        share = os.path.join(self.home, ".local", "share", "windstorm-tardigrade")
+        units = os.path.join(self.home, ".config", "systemd", "user")
+        for unread in (share, units):
+            with self.subTest(unread=unread):
+                before = self.home_tree()
+                for args in (("setup", "--dry-run"), ("setup",)):
+                    rc, out = self.tg(*args, **self.windows_reads("unread " + unread))
+                    self.assertNotIn("Traceback", out, args)
+                    self.assertEqual(rc, 1, (args, out))
+                    self.assertIn("NOT set up: setup could not read these places it would write, so it writes nothing "
+                                  f"there:\n  {unread}: could not be read ({self.UNREAD_448})\n", out)
+                    self.assertIn("Nothing was installed, and no file or folder was made.", out)
+                    self.assertNotIn("would copy this script", out)
+                    self.assertIn(self.CANNOT_YET, out)
+                    self.assertNotIn("Run setup again", out)
+                    self.assertEqual(self.home_tree(), before, args)
+        # not under a folder link (here a folder closed to this user, errno 13): running setup again once it can be
+        # read is the true next step there, and it is the one said
+        if os.geteuid() != 0:
+            top = os.path.join(self.home, ".local", "share")
+            os.makedirs(top, exist_ok=True)
+            os.chmod(top, 0)
+            try:
+                rc, out = self.tg("setup")
+            finally:
+                os.chmod(top, 0o755)
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"  {share}: could not be read (Permission denied)\n", out)
+            self.assertIn("Run setup again once they can be read.", out)
+            self.assertNotIn("cannot set up there yet", out)
+
+    def test_G5_80_setup_ends_in_words_where_the_folder_it_runs_from_cannot_be_read_on_windows(self):
+        """G5.80 (T282): a person's file stands where setup would write, and the folder setup runs from (a plugin's
+        folder under a folder link) cannot be read, so whether that file is this very script cannot be told: realpath
+        raised there with no catch and setup ended in a traceback. Now it ends in words, the person's file untouched
+        and nothing written."""
+        self.stand_in_services()
+        plug = os.path.join(self.tmp, "plug", "scripts")
+        os.makedirs(plug)
+        shutil.copy(SCRIPT, os.path.join(plug, "tardigrade.py"))
+        units = os.path.join(self.home, ".config", "systemd", "user")
+        os.makedirs(units)
+        theirs = os.path.join(units, "windstorm-tardigrade-revive.service")
+        with open(theirs, "w") as f:
+            f.write("[Unit]\nDescription=a person's own\n")
+        before = self.home_tree()
+        r = subprocess.run([sys.executable, "-I", os.path.join(plug, "tardigrade.py"), "setup"], capture_output=True,
+                           text=True, env=dict(self.env, **self.windows_reads("unread " + plug)), timeout=240)
+        out = r.stdout + r.stderr
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn(f"NOT set up: setup could not read these places it would write, so it writes nothing there:\n"
+                      f"  {theirs}: whether it is the script setup runs from could not be read ({self.UNREAD_448})\n",
+                      out)
+        self.assertIn(self.CANNOT_YET, out)
+        self.assertEqual(fread(theirs), "[Unit]\nDescription=a person's own\n")
+        self.assertEqual(self.home_tree(), before)
+
+    def test_G5_80_a_refused_write_where_whether_anything_stood_cannot_be_read_says_so_on_windows(self):
+        """G5.80 (T282): a write refused over a path that could not be read said "Nothing stood there before" (lexists
+        answers False there). Here the folder goes unread after setup's own read (planted pause setup_read): the
+        write is refused, and the words say that whether anything stood there could not be read."""
+        self.stand_in_services()
+        plant = self.windows_reads()["TARDIGRADE_FAKE_WINDOWS"]
+        share = os.path.join(self.home, ".local", "share", "windstorm-tardigrade")
+        env = dict(self.env, TARDIGRADE_FAKE_WINDOWS=plant, TARDIGRADE_FAKE_PAUSE_AT="setup_read:6")
+        p = subprocess.Popen([sys.executable, "-I", SCRIPT, "setup"], stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, env=env)
+        try:
+            self.until(lambda: os.path.exists(os.path.join(self.home, "paused-setup_read")), "setup's pause")
+            self.windows_reads("unread " + share)
+            out = p.communicate(timeout=240)[0]
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(p.returncode, 1, out)
+        self.assertRegex(out, r"NOT set up: the system refused the write of " + re.escape(share)
+                         + r"\S* \(.*\)\. Setup did not finish\. Whether anything stood there before, and what is "
+                         r"there now, could not be read \(" + re.escape(self.UNREAD_448) + r"\)\. Run setup again")
+        self.assertNotIn("Nothing stood there before", out)
+
     def test_G3_32_what_uninstall_and_the_census_say_of_the_kept_things_is_what_setup_then_does(self):
         """T92: after an uninstall its last lines and the census say what a setup does with the settings, the record
         and the log; the test then runs that setup and holds each sentence to it"""

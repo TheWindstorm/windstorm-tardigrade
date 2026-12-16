@@ -3984,7 +3984,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G5_80_setup_writes_nothing_where_a_place_it_would_write_cannot_be_read_on_windows",
    "proven": "",
    "issue": 331,
    "moved_why": "",
