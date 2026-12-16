@@ -679,6 +679,8 @@ def planted(act, out=False):
 
 @unittest.skipUnless(sys.platform.startswith("linux") and TMUX, "needs Linux and tmux")
 class Base(unittest.TestCase):
+    UNREAD_448 = "The path cannot be traversed because it contains an untrusted mount point"
+
     def windows_reads(self, *lines):
         """G5.78 (T280): the stand-in of what Windows 11 showed over an ssh logon (TARDIGRADE_FAKE_WINDOWS in the
         tool): each line "unread <path>" or "junction <path>"; read again by the tool at each call, so writing it
@@ -4180,6 +4182,82 @@ class Revive(Base):
                       "folder)", out)
         self.assertTrue(os.path.exists(owner), out)
         self.assertEqual(os.readlink(lock), elsewhere)
+
+    def test_G5_82_a_session_whose_folder_cannot_be_read_for_the_skip_check_on_windows_is_left_alone_and_said(self):
+        """T284 (a), through the census's own call: on Windows realpath raises winerror 448 under a folder link (the
+        maintainer's sighting log of 2026-12-15, sha256 dde5af7eb06fac52). The check of skip_cwd_prefix called it
+        with no catch, so the census ended in a traceback. Now whether the folder lies in a skip_cwd_prefix folder
+        could not be read: the session is left alone, as one in such a folder, and a line names its folder and why."""
+        agents = os.path.realpath(os.path.join(self.tmp, "agents"))
+        a1 = os.path.join(agents, "a1")
+        os.makedirs(a1)
+        self.start_lane("alpha", "Alpha Lane")
+        before = len(self.launches())
+        rc, _ = self.tmux(self.sock, "new-session", "-d", "-s", "agent1", "-c", a1,
+                          f"FAKE_SID={uuid.uuid4()} FAKE_NAME='Agent One' claude")
+        self.assertEqual(rc, 0)
+        self.wait_launches(before + 1)
+        self.cfg({"skip_cwd_prefix": [agents]})
+        rc, out = self.tg("census", **self.windows_reads("unread " + a1))
+        self.assertNotIn("Traceback", out)
+        self.assertIn("Alpha Lane", out)
+        self.assertNotIn("Agent One", out)
+        self.assertIn("Left alone in a skip_cwd_prefix folder: 1 Claude process(es). Only their folder read; not "
+                      "brought back.", out)
+        self.assertIn(f"Whether the folder {a1} lies in a skip_cwd_prefix folder could not be read ({self.UNREAD_448}): "
+                      "its session is left alone, as one in such a folder.", out)
+
+    def test_G5_82_a_skip_cwd_prefix_folder_that_cannot_be_read_on_windows_is_named_once_and_every_session_left_alone(self):
+        """T284 (a), the other read of the skip check, through the census's own call: the skip_cwd_prefix folder
+        itself is read as under a folder link on Windows (realpath raises winerror 448; sighting log as above), and
+        the session's own folder reads as it is. Which sessions lie in it could not be told: every session is left
+        alone until it can be, and the line names the skip_cwd_prefix folder, once, never the session's folder."""
+        agents = os.path.realpath(os.path.join(self.tmp, "agents"))
+        os.makedirs(agents)
+        self.start_lane("alpha", "Alpha Lane")
+        self.start_lane("beta", "Beta Lane")
+        self.cfg({"skip_cwd_prefix": [agents]})
+        rc, out = self.tg("census", **self.windows_reads("unread " + agents))
+        self.assertNotIn("Traceback", out)
+        self.assertNotIn("Alpha Lane", out)
+        # at least the two here: where the suite runs beside real sessions of this account, they are left alone too
+        n = re.search(r"^Left alone in a skip_cwd_prefix folder: (\d+) Claude process\(es\)\. Only their folder read; "
+                      r"not brought back\.$", out, re.M)
+        self.assertTrue(n and int(n.group(1)) >= 2, out)
+        said = (f"The skip_cwd_prefix folder {agents} could not be read ({self.UNREAD_448}): every session is left "
+                "alone until it can be.")
+        self.assertEqual(out.count(said), 1, out)
+        self.assertNotIn("Whether the folder", out)
+
+    def test_G5_82_a_session_whose_folder_cannot_be_read_on_windows_keeps_its_recorded_mount_and_says_why(self):
+        """T284 (1), through the record's own call: on Windows isdir answers False with no error under a folder link
+        (sighting log as above), so the record dropped the mount its row held, and a later start could no longer
+        tell a volume that is not mounted from a folder that is gone (G2.75). Now the row keeps the mount recorded
+        before and says its mount could not be read, with why. The mount stands in as one the record wrote before."""
+        folder = os.path.realpath(os.path.join(self.work, "proj"))
+        os.makedirs(folder)
+        sid = self.start_lane("proj", "Proj Lane", cwd=folder)
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        t = self.table()
+        next(r for r in t["lanes"] if r["session_id"] == sid)["mount"] = os.path.dirname(folder)
+        jdump(t, os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
+        rc, out = self.tg("record", "--force", **self.windows_reads("unread " + folder))
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out)
+        row = next(r for r in self.table()["lanes"] if r["session_id"] == sid)
+        self.assertEqual((row.get("mount"), row.get("mount_unread")), (os.path.dirname(folder), self.UNREAD_448), out)
+
+    def test_G5_82_whether_its_own_folder_is_open_to_others_cannot_be_read_on_windows_is_said(self):
+        """T284 (c), through the census's own call: on Windows isdir answers False with no error under a folder link
+        (sighting log as above), so the check of whether the tool's own folders are open to others passed over the
+        folder and its warning dropped with no word. Now a line says it could not be read, with why."""
+        self.start_lane("alpha", "Alpha Lane")
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        st = os.path.dirname(self.state("x"))
+        rc, out = self.tg("census", **self.windows_reads("unread " + st))
+        self.assertNotIn("Traceback", out)
+        self.assertIn(f"Whether {st} is open to others could not be read ({self.UNREAD_448}); it holds what Tardigrade "
+                      "keeps of your sessions.", out)
 
     def test_G2_2_the_revived_session_is_told_what_happened(self):
         sid = self.recorded_then_rebooted()
@@ -12702,8 +12780,6 @@ end(0)
         self.assertNotIn("Tardigrade is off this computer:", out)
         self.assertEqual(rc, 3, out)
 
-    UNREAD_448 = "The path cannot be traversed because it contains an untrusted mount point"
-
     def uninstall_with_unread(self, *paths):
         """G5.81 (T283): setup, then uninstall with each path read as under a folder link on Windows (the stand-in,
         TARDIGRADE_FAKE_WINDOWS). -> (uninstall's exit code, what it said)"""
@@ -14159,7 +14235,8 @@ end(0)
         who = {"name": "Alpha", "session_id": "a" * 8, "why": "why", "since": now, "at": now, "was": "w", "now": "n",
                "recorded": "r", "fault": "f", "who": "tardigrade"}
         full = {"at": now, "uptime_s": 9, "running": 1, "with_window": 1, "hidden": 1, "down": 1, "other_users": 1,
-                "helpers": 1, "left_alone": 1, "waiting": 1, "trust": 1, "lost": 1, "not_started": 1, "ended": 0,
+                "helpers": 1, "left_alone": 1, "left_alone_unread": [{"folder": "/x", "why": "why"}],
+                "skip_prefix_unread": [{"folder": "/p", "why": "why"}], "waiting": 1, "trust": 1, "lost": 1, "not_started": 1, "ended": 0,
                 "record_not_written": {"since": now - 9000, "why": "why"}, "down_list": 1, "auto_revive": True,
                 "recorded_at": now, "on_record": 1, "last_revive": {"at": now, "failed_why": {"Alpha": "why"}},
                 "not_kept": [{"name": "Alpha", "why": "not on the record: run `tardigrade record`"},

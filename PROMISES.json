@@ -4012,7 +4012,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G5_82_a_session_whose_folder_cannot_be_read_for_the_skip_check_on_windows_is_left_alone_and_said",
    "proven": "",
    "issue": 333,
    "moved_why": "",

@@ -332,12 +332,14 @@ def planted_windows_reads():
     os.open raise errno 22 with no winerror; access answers False; so exists, isdir, isfile, lexists and islink
     answer False with no error, through the real os.path. A path on a junction line is read by lstat as a junction
     (not a link to islink); what is under it reads as it is. A path on an unread-once-removed line reads as it is
-    until os.remove has removed it, and from then on as on an unread line. Outside the tests this does nothing."""
+    until os.remove has removed it, and from then on as on an unread line. G5.82 (T284): realpath raises errno 22 with
+    winerror 448 there too, as it did on Windows 11 (the posix realpath this stands on never raises on a failed lstat).
+    Outside the tests this does nothing."""
     spec = os.environ.get("TARDIGRADE_FAKE_WINDOWS", "") if TESTING else ""
     if not spec:
         return
     real = {n: getattr(os, n) for n in ("lstat", "stat", "listdir", "scandir", "mkdir", "open", "access", "remove")}
-    real_open = open
+    real_open, real_realpath = open, os.path.realpath
     fallen = set()          # the unread-once-removed paths os.remove has removed
 
     def planted():
@@ -405,6 +407,13 @@ def planted_windows_reads():
     for n in ("stat", "listdir", "scandir", "mkdir"):
         setattr(os, n, follow(n))
     os.access = lambda path, *a, **k: False if under(path) else real["access"](path, *a, **k)
+
+    def realpath(path, *a, **k):
+        if under(path):
+            raise e448(path)
+        return real_realpath(path, *a, **k)
+
+    os.path.realpath = realpath
     globals()["open"] = b_open      # the tool's own open(), read from its globals before the builtins
 
 
@@ -503,6 +512,11 @@ def private_dirs():
     """Tardigrade's own two folders are open to this user and the administrators only (0700): the record, the log, the start files and the
     boot agent's output hold start flags word for word, and a home folder is not always closed (a Mac's is 755)."""
     for d in (STATE, CFG_DIR):
+        state, why = path_state(d)
+        if state == "unread":       # G5.82 (T284): isdir answers False with no error there on Windows 11: said
+            print(f"Whether {d} is open to others could not be read ({why}); it holds what Tardigrade keeps of your "
+                  "sessions.", file=sys.stderr if "--json" in ARGS else sys.stdout, flush=True)
+            continue
         try:
             if not READS[0]:        # G3.30 (T81): a command that only reads makes no folder
                 os.makedirs(d, mode=0o700, exist_ok=True)
@@ -2638,13 +2652,32 @@ def proc_cwd(pid):
     return next((l[1:] for l in cut_lines(out) if l.startswith("n")), "")
 
 
+SKIP_UNREAD = {}    # G5.82 (T284): a session's folder -> why, where whether it lies in a skip_cwd_prefix folder could not be read
+SKIP_PREFIX_UNREAD = {}     # G5.82 (T284): a skip_cwd_prefix folder that could not be read -> why
+
+
 def in_skip_folder(path):
-    """Is this folder inside one named in skip_cwd_prefix?"""
-    pre = [os.path.realpath(os.path.expanduser(str(x))).rstrip("/") for x in (CFG.get("skip_cwd_prefix") or []) if x]
-    if not pre or not path:
+    """Is this folder inside one named in skip_cwd_prefix? G5.82 (T284): where that could not be read (realpath
+    raised, as it did under a folder link on Windows 11), the answer is yes: the session is left alone, as one in such
+    a folder. Each read keeps its own why for its own line: a skip_cwd_prefix folder that could not be read in
+    SKIP_PREFIX_UNREAD (every session is left alone until it can be), a session's folder in SKIP_UNREAD."""
+    names = [os.path.expanduser(str(x)) for x in (CFG.get("skip_cwd_prefix") or []) if x]
+    if not names or not path:
         return False
-    path = os.path.realpath(path)
-    return any(path == x or path.startswith(x + "/") for x in pre)
+    pre = []
+    for x in names:
+        try:
+            pre.append(os.path.realpath(x).rstrip("/"))
+        except OSError as e:
+            SKIP_PREFIX_UNREAD.setdefault(x, unread_why(e))
+    if len(pre) < len(names):
+        return True
+    try:
+        path_real = os.path.realpath(path)
+    except OSError as e:
+        SKIP_UNREAD.setdefault(path, unread_why(e))
+        return True
+    return any(path_real == x or path_real.startswith(x + "/") for x in pre)
 
 
 def left_alone(pid):
@@ -2787,8 +2820,20 @@ def live(with_launch=True):
         row["window"] = (kind in ("terminal", "ide", "ssh", "herdr")) or (kind == "tmux" and row["attached"] > 0)
         # a session with no terminal of any kind that the CLI did not start is some program's own: not ours to revive
         row["restorable"] = kind != "none" or row["entrypoint"] == "cli"
-        if os.path.isdir(row["cwd"]):
-            row["mount"] = mount_of(row["cwd"])      # G2.75 (T171): which volume its folder is on, while it is there
+        # G2.75 (T171): which volume its folder is on, while it is there. G5.82 (T284): where its folder could not be
+        # read (isdir answered False with no error under a folder link on Windows 11), the row keeps the mount
+        # recorded before and says why it could not be read, so a later start can still tell "not mounted".
+        cwd_state, cwd_why = path_state(row["cwd"])
+        if cwd_state != "unread" and os.path.isdir(row["cwd"]):
+            try:
+                row["mount"] = mount_of(row["cwd"])
+            except OSError as e:        # a guard: no sighting of mount_of raising past the read above
+                cwd_state, cwd_why = "unread", unread_why(e)
+        if cwd_state == "unread":
+            row["mount_unread"] = cwd_why
+            was_mount = known.get(row["session_id"], {}).get("mount")
+            if isinstance(was_mount, str) and was_mount:
+                row["mount"] = was_mount
         if with_launch:
             row.update(launch_facts(pid, sj, ef["config_dir"]))
         mine.append(row)
@@ -3355,6 +3400,7 @@ def _record():
             "last_seen": int(time.time()), **login_keys,
             # G2.75 (T171): the volume its folder was on when last seen, so a start tells "not mounted" from "gone"
             **({"mount": r["mount"]} if r.get("mount") else {}),
+            **({"mount_unread": r["mount_unread"]} if r.get("mount_unread") else {}),     # G5.82 (T284)
         })
     if accept and not accepted:
         log(f"record --accept: {display(old_by[accept])}: its row already has the login it runs on "
@@ -5762,7 +5808,12 @@ def _revive(boot):
         if in_skip_folder(r.get("cwd", "")):
             # its folder is left alone now: its live process, if any, is not read, so starting it could make a copy.
             # First of all: nothing more of it is read, not even its conversation for an /exit (G1.15; seen with strace).
-            log(f"skip  {nm}: its folder is in skip_cwd_prefix; left alone, never started")
+            log(f"skip  {nm}: " + (f"whether its folder {r['cwd']} is in skip_cwd_prefix could not be read "
+                                   f"({SKIP_UNREAD[r['cwd']]})" if r.get("cwd") in SKIP_UNREAD
+                                   else "a skip_cwd_prefix folder could not be read (" + "; ".join(
+                                       f"{p}: {w}" for p, w in sorted(SKIP_PREFIX_UNREAD.items())) + ")"
+                                   if SKIP_PREFIX_UNREAD else "its folder is in skip_cwd_prefix")
+                + "; left alone, never started")
             report["left_out"].append(nm)        # not "already running": it is never started at all
             if want:
                 return 1
@@ -6633,6 +6684,8 @@ def census_data():
         # G3.51 (T216): where other accounts' processes are hidden from this one, their count is not read (null), never 0
         "other_users": None if hid else others, "other_users_why": hid,
         "left_alone": LEFT_ALONE[0],
+        "left_alone_unread": [{"folder": k, "why": v} for k, v in sorted(SKIP_UNREAD.items())],    # G5.82 (T284)
+        "skip_prefix_unread": [{"folder": k, "why": v} for k, v in sorted(SKIP_PREFIX_UNREAD.items())],
         "waiting": len([r for r in mine if r["status"] in ("waiting", "trust?")]),
         "trust": len([r for r in mine if r["status"] == "trust?"]),
         "lost": len([r for r in down if r.get("lost_since") and not r.get("ended")]),
@@ -7012,6 +7065,12 @@ def census_lines():
               "another session, or marked not interactive; none is brought back after a reboot).")
     if d.get("left_alone"):
         print(f"Left alone in a skip_cwd_prefix folder: {d['left_alone']} Claude process(es). Only their folder read; not brought back.")
+    for u in d.get("skip_prefix_unread") or []:
+        print(f"The skip_cwd_prefix folder {u['folder']} could not be read ({u['why']}): every session is left alone "
+              "until it can be.")
+    for u in d.get("left_alone_unread") or []:
+        print(f"Whether the folder {u['folder']} lies in a skip_cwd_prefix folder could not be read ({u['why']}): its "
+              "session is left alone, as one in such a folder.")
     if d["not_kept"]:
         print(f"\nRUNNING, BUT WILL NOT COME BACK after a reboot ({len(d['not_kept'])}):")
         for x in sorted(d["not_kept"], key=lambda x: x["name"].lower()):
