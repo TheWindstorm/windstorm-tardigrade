@@ -4020,7 +4020,7 @@
   },
   {
    "id": "T285",
-   "seen": "2026-12-16, read in the code (no sighting): start_lane_now, show_waiting and place_in_lost_workspace each take a session's folder where os.path.isdir answers True and the home folder where it answers False. A revive reads the folder by folder_state before its list and again right before each start, and holds back one that is not there or could not be reached; but a folder removed or unmounted between that read and the start reads False there, and the session is started in the home folder, against G2.75. Kind RUNS.",
+   "seen": "2026-12-16, read in the code and run on a stand-in, not seen on a machine: start_lane_now, show_waiting and place_in_lost_workspace each take a session's folder where os.path.isdir answers True and the home folder where it answers False. A revive reads the folder by folder_state before its list and again right before each start (G2.75); a folder removed or unmounted between that read and the start reads False there. Claude Code is not started in the home folder then: the start file's own cd to the folder fails and ends the start. But (1) the pane of that start is made or respawned in the home folder, and the person's shell start files run there before the cd fails; (2) tmux answers that it made the pane, so the revive says the session was started, then that it is not running yet and will be retried, before its own check holds it back; (3) a herdr workspace made again for a session whose folder is gone by the time the tabs are placed is made in the home folder, and stays. Kind RUNS.",
    "promise": "A session is started in its own folder or not at all. Where its folder is not a folder at the start, the start does not happen, and the line names the folder and folder_state's answer, in the words a revive's own check uses. No start, waiting screen or herdr workspace takes the home folder in place of a session's folder. Test: folder_state passes, then the folder is removed before the start (a stand-in hook between the two reads); nothing is started in the home folder, and the line names the folder (red first).",
    "codon": "G2.100",
    "owner": "maintainer",
@@ -4043,6 +4043,20 @@
    "test": "",
    "proven": "",
    "issue": 336,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T287",
+   "seen": "2026-12-16, read in the code (no sighting), in 0.1.11.1 and on the 0.1.12 build: a session the revive held back because it could not tell whether it is running is counted among 'already running', in the revive's last line and in report's counted line: its first pass puts that hold-back on the same list as the sessions running now, and the 0.1.12 build adds two more roads, the same check right before the start and a folder gone right before the start (G2.75). T88 was cured for this same false count only where a tmux session of that name is in the way or could not be read (those are counted not started since); the revive's own hold-backs were not in that cure or its test. Kind FALSE.",
+   "promise": "A session a revive holds back is counted as not started, with the reason, in the revive's last line and in report's counted line; 'already running' counts only sessions running now. Test: a hold-back for cannot tell, first pass and right before the start, and a folder gone right before the start: each is counted 'not started', never 'already running' (red first).",
+   "codon": "G5.19",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 337,
    "moved_why": "",
    "moved_by_person": ""
   }
