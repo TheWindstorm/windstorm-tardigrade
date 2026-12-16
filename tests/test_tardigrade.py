@@ -65,7 +65,8 @@ RUN_HOME = tempfile.mkdtemp(prefix="tgrun", dir=os.environ.get("TARDIGRADE_TEST_
 os.makedirs(os.path.join(RUN_HOME, "home"))
 os.environ["HOME"] = os.path.join(RUN_HOME, "home")
 os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
-for _k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMUX", "TMUX_PANE",
+# family rule 66 (e): SSH_AUTH_SOCK and DISPLAY name sockets the whole account shares; no child of the run gets them
+for _k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMUX", "TMUX_PANE", "SSH_AUTH_SOCK", "DISPLAY",
            "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
     os.environ.pop(_k, None)
 # Part 2: what answers for the ACCOUNT and not for its home resolves first to a stand-in that fails loudly and
@@ -771,9 +772,9 @@ class Base(unittest.TestCase):
                 pass
         for s in self.sockets():
             try:
-                rc, out = self.tmux(s, "display", "-p", "#{pid}")
-                if rc == 0 and out.strip().isdigit():
-                    self.kill(int(out.strip()))
+                pid = self.own_server(s)        # family rule 66: its own socket read back first
+                if pid:
+                    self.kill(pid)
             except Exception:
                 pass
         # anything else of this test's still running: a tardigrade run in flight when the run was stopped carries
@@ -860,9 +861,32 @@ class Base(unittest.TestCase):
         d = os.path.join(self.tmp, f"tmux-{os.getuid()}")
         return [os.path.join(d, n) for n in os.listdir(d)] if os.path.isdir(d) else []
 
+    # family rule 66: the tmux calls of a test that end, type into or replace something
+    TMUX_ENDS = frozenset(("kill-server", "kill-session", "kill-window", "kill-pane", "send-keys", "send-prefix",
+                           "respawn-pane", "respawn-window"))
+
+    def own_server(self, sock, env=None):
+        """family rule 66: the process number of the tmux server at sock, read together with the socket that server
+        itself says it listens on; None where no server answers there. A server whose own socket is not inside this
+        test's folder (a link, a moved path, a variable that named another) is refused: the refusal is raised and
+        kept for the guard, and nothing is sent to it."""
+        r = subprocess.run([TMUX, "-S", sock, "display", "-p", "#{pid} #{socket_path}"], capture_output=True,
+                           text=True, env=env or self.env, timeout=30)
+        pid, _, path = r.stdout.strip().partition(" ")
+        if r.returncode != 0 or not pid.isdigit():
+            return None
+        if not (os.path.realpath(path) + os.sep).startswith(os.path.realpath(self.tmp) + os.sep):
+            why = (f"{self._testMethodName}: the tmux server at {sock} listens on {path}, which is not inside the "
+                   f"test's own folder {self.tmp}; nothing was sent to it (family rule 66)")
+            GUARD["caught"].append(why)
+            raise GuardRefused(why)
+        return int(pid)
+
     def tmux(self, sock, *a, env=None):
         # G5.28 (T109): the test's own reads carry -u; the world below (LC_ALL=C, no TMUX) is the one in which
         # tmux prints "_" for a tab and for a non-ASCII letter to a client whose call does not
+        if a and a[0] in self.TMUX_ENDS and self.own_server(sock, env) is None:
+            return 1, ""        # no server answers there: the call would have found none
         r = subprocess.run([TMUX, "-u", "-S", sock, *a], capture_output=True, text=True, env=env or self.env, timeout=30)
         return r.returncode, r.stdout
 
@@ -924,10 +948,10 @@ class Base(unittest.TestCase):
             self.kill(row["pid"])
         servers = []
         for s in self.sockets():
-            rc, out = self.tmux(s, "display", "-p", "#{pid}")
-            if rc == 0 and out.strip().isdigit():
-                servers.append(int(out.strip()))
-                self.kill(servers[-1])
+            pid = self.own_server(s)            # family rule 66: its own socket read back first
+            if pid:
+                servers.append(pid)
+                self.kill(pid)
         end = time.time() + WAIT
         while time.time() < end and (any(self.tmux(s, "list-sessions")[0] == 0 for s in self.sockets())
                                      or any(running(p) for p in servers)):
@@ -16663,6 +16687,46 @@ class Signals(Base):
         self.assertNotEqual(parent_of(pid), os.getpid())
         self.addCleanup(signal_mine, pid, signal.SIGKILL, "", started)
         return pid, started
+
+    def test_G7_15_a_tmux_server_whose_own_socket_is_outside_the_test_is_sent_no_ending_call(self):
+        """family rule 66: a test's socket that leads to another tmux server (here a link in the test's socket
+        folder to a server elsewhere; on a machine, a lane's server) gets no kill, send-keys or respawn from the
+        suite: the server's own socket_path is read back first, and the call is refused with the reason kept. The
+        other server and its session are as they were. Red before the cure: the session was ended."""
+        # the other server is one this test starts itself, under its own -L name in a second folder it made; never
+        # the machine's own server. It is ended by that name (its command also names this test's folder, so the
+        # cleanup's scan ends it by exact pid where that did not)
+        other = tempfile.mkdtemp(prefix="tgother", dir=os.environ.get("TARDIGRADE_TEST_TMP", "/tmp"))
+        self.addCleanup(shutil.rmtree, other, True)
+        name = "tgother" + uuid.uuid4().hex[:8]
+        env = dict(self.env, TMUX_TMPDIR=other)
+        r = subprocess.run([TMUX, "-L", name, "new-session", "-d", "-s", "keep", f"sleep 600; : {self.tmp}"],
+                           capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.addCleanup(subprocess.run, [TMUX, "-L", name, "kill-server"], capture_output=True, env=env, timeout=30)
+        theirs = os.path.join(other, f"tmux-{os.getuid()}", name)
+        self.assertTrue(stat.S_ISSOCK(os.lstat(theirs).st_mode), theirs)
+        os.makedirs(os.path.dirname(self.sock), mode=0o700, exist_ok=True)
+        os.symlink(theirs, self.sock)
+        self.addCleanup(os.remove, self.sock)       # before the cleanup reads this test's sockets
+        refused = None
+        try:
+            self.tmux(self.sock, "kill-session", "-t", "=keep")
+        except GuardRefused as e:
+            refused = str(e)
+            GUARD["caught"].remove(refused)          # this test's own refusal is the one it asks for
+        alive = subprocess.run([TMUX, "-S", theirs, "has-session", "-t", "=keep"], capture_output=True,
+                               env=self.env, timeout=30).returncode
+        self.assertEqual(alive, 0, "the other server's session was ended")
+        self.assertIsNotNone(refused, "the ending call was not refused")
+        self.assertIn(f"listens on {theirs}, which is not inside the test's own folder", refused)
+
+    def test_G7_15_the_run_hands_no_child_the_shared_ssh_agent_or_display(self):
+        """family rule 66 (e): SSH_AUTH_SOCK and DISPLAY name sockets the whole account shares (its ssh agent, its
+        desktop); they are gone from the run's environment from its first lines, so no child of a test gets them.
+        Red before the cure: a run started with both set handed both on."""
+        out = subprocess.run(["env"], capture_output=True, text=True, timeout=30).stdout.split("\n")
+        self.assertEqual([x for x in out if x.split("=", 1)[0] in ("SSH_AUTH_SOCK", "DISPLAY")], [])
 
     def test_G7_11_the_suite_signals_a_remembered_pid_only_after_showing_it_is_still_the_tests(self):
         """T86: a pid is only a number. A signal goes out when the process is shown to be the test's still, by its
