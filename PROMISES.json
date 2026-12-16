@@ -4031,6 +4031,20 @@
    "issue": 335,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T286",
+   "seen": "2026-12-16, read in the code (no sighting): env_facts reads whether a Claude keeps its files under another HOME only where it carries no CLAUDE_CONFIG_DIR. A Claude of this account whose HOME is another folder and that carries a CLAUDE_CONFIG_DIR of its own is read as a session of this HOME: the census counts it, the record writes its row, and after a restart a revive starts it with that config dir under this HOME, so it comes back under the wrong HOME, against G1.39. Where a Tardigrade also runs under the other HOME, both records hold it, and two roads can start it twice, read in the code and not seen: on two tmux servers, each revive's check right before a start sees the other's copy only once its Claude is in the process list, so both can start it in that window, two copies acting on one conversation; on one tmux server, both take the same waiting screen as their own, and the second start ends the first one's Claude as it loads. Kind LOSES.",
+   "promise": "A Claude whose HOME is another folder is no session of this HOME, whether or not it carries CLAUDE_CONFIG_DIR, unless that config dir lies under this HOME; so only one HOME's record holds it. Its HOME is compared and never kept, as G1.39 says. Test: a stand-in Claude under another HOME with a config dir of its own is no session of this HOME: the record keeps no row for it, and this HOME's revive dry run lists it nowhere; one whose config dir lies under this HOME is held as ours (red first).",
+   "codon": "G1.42",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 336,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
