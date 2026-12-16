@@ -4006,8 +4006,8 @@
   },
   {
    "id": "T284",
-   "seen": "2026-12-15, read in the code of main against what was seen on Windows 11 over an ssh logon (Python 3.9, 3.13 and 3.14; a junction and a folder link the account made itself): under such a link realpath, stat, lstat, listdir and scandir raise OSError (errno 22, winerror 448); exists, isfile, isdir, lexists, islink and access answer False with no error; open() raises errno 22 with no winerror. On the link itself islink is True for a folder link and False for a junction. None of this runs on Windows today, because every command stops first (T185); it is the Windows version's road (T275). Read: the read of the mount a session's folder lies on calls realpath with no catch, so a census on a folder under such a link would end in a traceback; and the check of whether the tool's own folders are open to others passes over any OSError, so its warning drops with no word. Kind FALSE.",
-   "promise": "The census never ends in a traceback on a folder it cannot read: the mount of such a folder is could not be read on its row. Where whether the tool's own folders are open to others cannot be read, a line says so. Tests: the mount read and the folder check each fail as winerror 448 (red first).",
+   "seen": "2026-12-15, read in the code of main against what was seen on Windows 11 over an ssh logon (Python 3.9, 3.13 and 3.14; a junction and a folder link the account made itself): under such a link realpath, stat, lstat, listdir and scandir raise OSError (errno 22, winerror 448); exists, isfile, isdir, lexists, islink and access answer False with no error; open() raises errno 22 with no winerror. On the link itself islink is True for a folder link and False for a junction. None of this runs on Windows today, because every command stops first (T185); it is the Windows version's road (T275). Read: the read of the mount a session's folder lies on is behind isdir, whose False on such a folder drops the recorded mount from the row (corrected 2026-12-16 after reading live() and the record: the mount read is not reached there, so no traceback comes from it); the check of skip_cwd_prefix calls realpath with no catch, so a census or a record with that setting and a session's folder under such a link ends in a traceback; and the check of whether the tool's own folders are open to others passes over any OSError, so its warning drops with no word. Kind FALSE.",
+   "promise": "The census and the record never end in a traceback on a folder they cannot read: where whether a session's folder lies in a skip_cwd_prefix folder could not be read, the session is left alone and a line says so; the row says its mount could not be read, and keeps the mount recorded before. Where whether the tool's own folders are open to others cannot be read, a line says so. Tests: the skip check, the mount read and the folder check each fail as winerror 448 (red first).",
    "codon": "G5.82",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
@@ -4015,6 +4015,20 @@
    "test": "",
    "proven": "",
    "issue": 333,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T285",
+   "seen": "2026-12-16, read in the code (no sighting): start_lane_now, show_waiting and place_in_lost_workspace each take a session's folder where os.path.isdir answers True and the home folder where it answers False. A revive reads the folder by folder_state before its list and again right before each start, and holds back one that is not there or could not be reached; but a folder removed or unmounted between that read and the start reads False there, and the session is started in the home folder, against G2.75. Kind RUNS.",
+   "promise": "A session is started in its own folder or not at all. Where its folder is not a folder at the start, the start does not happen, and the line names the folder and folder_state's answer, in the words a revive's own check uses. No start, waiting screen or herdr workspace takes the home folder in place of a session's folder. Test: folder_state passes, then the folder is removed before the start (a stand-in hook between the two reads); nothing is started in the home folder, and the line names the folder (red first).",
+   "codon": "G2.100",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 335,
    "moved_why": "",
    "moved_by_person": ""
   }
