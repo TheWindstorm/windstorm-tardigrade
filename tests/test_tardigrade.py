@@ -584,6 +584,22 @@ def _first_word(line):
     return (line.split(None, 1) or [""])[0]
 
 
+def _where_against_temp(path):
+    """None when the program at path lies in the suite's temp folder; else why not: "outside", or the error that kept
+    a name from being resolved. G7.24 (T243): a folder has more than one name (Windows' short name such as RUNNER~1,
+    any letter case on Windows, a link), so the folder part of both sides is resolved and case-folded before they
+    are compared; the program's own file is not resolved, as the suite's one real program is a link to this
+    machine's own. The guard fails closed: a name it cannot resolve is never read as inside."""
+    try:
+        folder, base = os.path.split(os.path.abspath(os.fsdecode(path)))
+        p = os.path.normcase(os.path.join(os.path.realpath(folder), base))
+        roots = [os.path.normcase(os.path.realpath(r)) for r in _TEMP_ROOTS]
+    except (OSError, ValueError) as e:
+        win = getattr(e, "winerror", None)
+        return f"could not be resolved: {type(e).__name__}{f', winerror {win}' if win else ''}: {e}"
+    return None if _under(p, roots) else "outside"
+
+
 def _child_hits(argv, env, executable=None, windows=WINDOWS):
     env = os.environ if env is None else env
     one_line = isinstance(argv, (str, bytes, os.PathLike))
@@ -603,8 +619,12 @@ def _child_hits(argv, env, executable=None, windows=WINDOWS):
         hits.append(f"a child with no tmux folder of its own (TMUX_TMPDIR {tdir or 'not set'}): {line}")
     for name in PROGRAMS:
         found = shutil.which(name, path=os.defpath if path is None else path)
-        if found and not _under(os.path.abspath(found), _TEMP_ROOTS):
+        where = found and _where_against_temp(found)
+        if where == "outside":
             hits.append(f"a child whose PATH finds this machine's own {name} ({found}) before a stand-in: {line}")
+            break
+        if where:
+            hits.append(f"a child whose PATH finds a {name} the guard could not place ({found}: {where}): {line}")
             break
     if windows:
         # G7.24 (T243): Windows hands this hook the whole command line. A child is started by an absolute path
@@ -615,11 +635,14 @@ def _child_hits(argv, env, executable=None, windows=WINDOWS):
         import ntpath
         if prog and not ntpath.isabs(prog):
             hits.append(f"a child started by a bare program name ({prog}), not by an absolute path: {line}")
-        elif os.path.splitext(ntpath.basename(prog))[0].lower() in PROGRAMS and not _under(prog, _TEMP_ROOTS):
-            hits.append(f"this machine's own {ntpath.basename(prog)}, by its path: {line}")
-    elif argv and os.sep in argv[0] and os.path.basename(argv[0]) in PROGRAMS \
-            and not _under(os.path.abspath(argv[0]), _TEMP_ROOTS):
-        hits.append(f"this machine's own {os.path.basename(argv[0])}, by its path: {line}")
+        elif os.path.splitext(ntpath.basename(prog))[0].lower() in PROGRAMS:
+            where = _where_against_temp(prog)       # read once: the hit carries the answer that decided it
+            if where:
+                hits.append(f"this machine's own {ntpath.basename(prog)}, by its path ({where}): {line}")
+    elif argv and os.sep in argv[0] and os.path.basename(argv[0]) in PROGRAMS:
+        where = _where_against_temp(argv[0])
+        if where:
+            hits.append(f"this machine's own {os.path.basename(argv[0])}, by its path ({where}): {line}")
     return hits
 
 
@@ -17335,6 +17358,71 @@ class Tests(unittest.TestCase):
             self.assertIn("a child started by a bare program name (tg-no-such-program)", res.failures[0][1])
         else:
             self.assertTrue(res.wasSuccessful(), res.failures)
+
+    def test_G7_24_the_guard_knows_its_own_stand_in_by_any_name_of_its_folder_and_fails_closed(self):
+        """T243. Seen on the first Windows leg: the stand-ins folder, named by the short name Windows gives the temp
+        folder (RUNNER~1), was read as outside the suite's temp folder, which is kept by its long name, and the guard
+        called the suite's own stand-in "this machine's own tmux". A folder has more than one name (a short name, a
+        name in other letter case on Windows, a link elsewhere): the guard reads every one as the same folder. A name
+        it cannot resolve (an OSError, winerror 448 among them) is a hit that names the error, never "not under"."""
+        from unittest import mock
+        top = tempfile.mkdtemp(dir=RUN_HOME)
+        root, real = os.path.join(top, "suite-temp"), os.path.join(top, "suite-temp", "stand-ins")
+        os.makedirs(real)
+        other = os.path.join(top, "elsewhere")
+        os.makedirs(other)
+        for d in (real, other):
+            stand_in = os.path.join(d, "tmux.cmd" if WINDOWS else "tmux")
+            with open(stand_in, "w") as f:
+                f.write("@echo off\n" if WINDOWS else "#!/bin/sh\n")
+            os.chmod(stand_in, 0o755)
+        names = {}
+        if WINDOWS:
+            names["the folder in other letter case"] = real.swapcase()
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            for what, call in (("the folder by its short name", k32.GetShortPathNameW),
+                               ("the folder by its long name", k32.GetLongPathNameW)):
+                buf = ctypes.create_unicode_buffer(1024)
+                if call(real, buf, 1024) and buf.value.lower() != real.lower():
+                    names[what] = buf.value
+            # the case seen on the runner: the temp folder by its short name (RUNNER~1), so `real` is the short form
+            # and only its long name differs. Where a part of `real` is a short name, that case must be tried here
+            if "~" in real:
+                self.assertIn("the folder by its long name", names, "this Windows gave no long name for a "
+                              "short-named folder; the RUNNER~1 case was not tried")
+        else:
+            os.symlink(real, os.path.join(other, "link"))
+            names["the folder by a link from elsewhere"] = os.path.join(other, "link")
+        prog = sys.executable            # an absolute path: only the PATH read is looked at here
+
+        def own_tmux(folder):
+            with mock.patch.dict(globals(), {"_TEMP_ROOTS": [root]}):
+                return [h.split(" (", 1)[0] for h in _child_hits([prog], dict(os.environ, PATH=folder))
+                        if "tmux" in h.split(":", 1)[0]]
+        self.assertEqual(own_tmux(real), [], "the stand-ins folder by its own name")
+        for what, folder in names.items():
+            self.assertEqual(own_tmux(folder), [], what)
+        self.assertEqual(own_tmux(other), ["a child whose PATH finds this machine's own tmux"],
+                         "the control: a tmux outside the suite's temp folder is still a hit")
+        # fail closed: where a name cannot be resolved, the guard says so and names the error
+        real_realpath = os.path.realpath
+
+        def refuses(path, *a, **k):
+            if os.path.normcase(os.fsdecode(path)).startswith(os.path.normcase(real)):
+                e = OSError(22, "The path cannot be traversed because it contains an untrusted mount point")
+                e.winerror = 448
+                raise e
+            return real_realpath(path, *a, **k)
+        with mock.patch("os.path.realpath", side_effect=refuses):
+            said = own_tmux(real)
+        self.assertEqual(len(said), 1, said)
+        self.assertTrue(said[0].startswith("a child whose PATH finds a tmux the guard could not place"), said)
+        with mock.patch.dict(globals(), {"_TEMP_ROOTS": [root]}), mock.patch("os.path.realpath", side_effect=refuses):
+            whole = [h for h in _child_hits([prog], dict(os.environ, PATH=real)) if "could not place" in h]
+        self.assertEqual(len(whole), 1, whole)
+        self.assertIn("winerror 448", whole[0])
+        self.assertIn("untrusted mount point", whole[0])
 
     def test_G7_24_the_gate_counts_what_ran_what_was_marked_with_its_reason_and_what_failed(self):
         """T243. On Windows most tests cannot run and are marked with their reason; a green line that does not say
