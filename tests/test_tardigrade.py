@@ -778,6 +778,21 @@ class Base(unittest.TestCase):
             f.write("".join(x + "\n" for x in lines))
         return {"TARDIGRADE_FAKE_WINDOWS": path}
 
+    def wait_cell(self, env, sid="s" * 8, seconds=3):
+        """G5.76 (T275): the waiting screen run as a pane runs it, its stdin a pipe held open for seconds, then closed,
+        so it ends by itself (it ignores terminate; a closed stdin is its "the terminal is gone"). -> (exit code, what
+        it drew, how many screens)"""
+        p = subprocess.Popen([sys.executable, "-I", SCRIPT, "wait", sid], env=env, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            time.sleep(seconds)
+            out = p.communicate(input=b"", timeout=30)[0].decode("utf-8", "replace")      # closes stdin, then reads
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        return p.returncode, out, out.count("Windstorm Tardigrade is bringing this session back.")
+
     def ps_own_claudes(self):
         """the suite's own world for a count the census makes by program name: a ps (first on PATH) that lists every
         process as the real one does but leaves out each claude-named one that is not a stand-in this test started
@@ -2998,6 +3013,45 @@ class Revive(Base):
         self.until(lambda: "has stopped" in self.screen_text(), "the screen says its restore has stopped")
         self.assertEqual(len(self.launches()), n, "nothing was started")
         return sid
+
+    def test_G5_76_census_never_says_no_restore_is_running_where_its_progress_cannot_be_read(self):
+        """T275, through the census's own call: a restore made Alpha Lane's waiting screen and stopped (T247's world),
+        and its progress file is read as under a folder link on Windows (the stand-in). The census read it with
+        read_json, which takes any OSError for no file, and said "WAITING, STOPPED: ... no restore is running" with
+        the revive line. Now neither: the screen is named as waiting, and one line says the progress file could not
+        be read, so whether a restore runs, and which sessions it is bringing back, cannot be told."""
+        self.unmarked_screen()
+        prog = self.state("progress.json")
+        self.assertTrue(os.path.isfile(prog))
+        env = self.windows_reads("unread " + prog)
+        d = json.loads(self.tg("census", "--json", **env)[1])
+        self.assertEqual(d["sessions"]["waiting_stopped"], [], d["sessions"])
+        self.assertEqual([r["name"] for r in d["sessions"]["coming_back"]], ["Alpha Lane"], d["sessions"])
+        self.assertEqual((d["restore"], d.get("restore_unread")), (None, self.UNREAD_448))
+        out = self.tg("census", **env)[1]
+        self.assertNotIn("WAITING, STOPPED", out)
+        self.assertNotIn("no restore is running", out)
+        self.assertIn(f"The restore's progress file {prog} could not be read ({self.UNREAD_448}): whether a restore is "
+                      "running now, and which sessions it is bringing back, cannot be told.", out)
+        self.assertIn("WAITING: a waiting screen holds its place; whether its restore is still running cannot be told "
+                      "(1)", out)
+
+    def test_G5_76_the_waiting_screen_never_says_its_restore_stopped_where_its_progress_cannot_be_read(self):
+        """T275, through the waiting screen's own program: its restore's progress file is read as under a folder link
+        on Windows (the stand-in). The screen read it with read_json, which takes any OSError for no file, and said
+        "The restore that was bringing it back has stopped" with the revive line. Now it says the progress could not
+        be read and whether the restore runs cannot be told, and asks that the session not be started by hand."""
+        prog = self.state("progress.json")
+        os.makedirs(os.path.dirname(prog), exist_ok=True)
+        with open(prog, "w") as f:
+            json.dump({"pid": os.getpid(), "began": int(time.time()), "sessions": {}}, f)
+        rc, out, screens = self.wait_cell(dict(self.env, **self.windows_reads("unread " + prog)))
+        self.assertEqual(rc, 0, out)
+        self.assertGreaterEqual(screens, 1, f"the screen was drawn: {out!r}")
+        self.assertNotIn("has stopped", out)
+        self.assertNotIn("To go on, run:", out)
+        self.assertIn(f"The restore's progress could not be read ({self.UNREAD_448}):", out)
+        self.assertIn("whether it is still running cannot be told.", out)
 
     def to_down_list(self, sid):
         """the record as 0.1.9's left it: the session moved to the down list, its waiting screen still standing"""
@@ -13093,6 +13147,127 @@ end(0)
             got.append(x.strip())
         return got
 
+    # G5.76 (T275), the sweep's data: every command of the tool, each in the form it is swept with. A command the tool
+    # gains later and this table lacks fails the sweep's first check, never is passed over in silence.
+    SWEEP_FORMS = {
+        "census": [("census",), ("census", "--json")], "status": [("status",)], "report": [("report",)],
+        "record": [("record", "--dry-run")], "revive": [("revive", "--dry-run", "--all")], "open": [("open", "--dry-run")],
+        "setup": [("setup", "--dry-run")], "uninstall": [("uninstall", "--dry-run")], "let-go": [("let-go", "--dry-run")],
+        "trust": [("trust",)], "adopt": [("adopt", "no-such-session")], "wait": [("wait", "s" * 8)],
+    }
+    SWEEP_NOT = {}      # {command: why it is not swept}: none. wait reads the restore's progress file (T275)
+    SWEEP_UNREAD_WORDS = ("has stopped", "no restore is running")   # said only on a progress file that was read
+
+    def census_with_unread(self, *paths):
+        """G5.76 (T275): setup, then the census and census --json with each path read as under a folder link on
+        Windows (the stand-in). -> (the census's words, census --json's answer)"""
+        self.stand_in_services()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        env = self.windows_reads(*("unread " + p for p in paths))
+        out = self.tg("census", **env)[1]
+        return out, json.loads(self.tg("census", "--json", **env)[1])
+
+    def test_G5_76_census_says_the_installed_copy_could_not_be_read_on_windows_never_not_there(self):
+        """T275, through the census's own call: the installed copy, or the folder that holds it, is read as under a
+        folder link on Windows (the maintainer's sighting of 2026-12-15: lstat raises winerror 448, isfile answers
+        False with no error). The census read the copy by isfile and said "NO: the installed copy ... is not there
+        (run setup)". Now its answer is the third one, cannot tell, naming what was not read, with no setup step,
+        in the words and in --json."""
+        share = os.path.join(self.home, ".local", "share", "windstorm-tardigrade")
+        copy = os.path.join(share, "tardigrade.py")
+        for place in (share, copy):
+            with self.subTest(place=place):
+                out, d = self.census_with_unread(place)
+                said = f"the installed copy {copy} could not be read ({self.UNREAD_448})"
+                line = next((x for x in out.split("\n") if x.startswith("Comes back after a reboot: ")), "")
+                self.assertEqual(line, f"Comes back after a reboot: cannot tell: {said}   Last record: "
+                                 + line.rsplit("   Last record: ", 1)[-1], out)
+                self.assertEqual(d["comes_back"], f"cannot tell: {said}", d["comes_back"])
+                for x in [*out.split("\n"), d["comes_back"]]:
+                    if copy in x:
+                        self.assertNotIn("not there", x, out)
+                        self.assertNotIn("setup", x, out)
+
+    def test_G5_76_census_names_a_folder_setup_made_that_it_cannot_read_on_windows(self):
+        """T275, through the census's own call: a folder on setup's list of the folders it made (the one systemd made
+        for the timer's link) is read as under a folder link on Windows. The census read it by isdir and left it
+        out of its "Setup also put here" line, and the timer's link in it, with no word. Now both are named, each
+        as could not be read, and so does census --json."""
+        wants = os.path.join(self.home, ".config", "systemd", "user", "timers.target.wants")
+        link = os.path.join(wants, "windstorm-tardigrade-record.timer")
+        out, d = self.census_with_unread(wants)
+        line = next((x for x in out.split("\n") if x.startswith("Setup also put here: ")), "")
+        self.assertIn(f"{wants} (could not be read: {self.UNREAD_448})", line, out)
+        self.assertIn(f"{link} (could not be read: {self.UNREAD_448})", line, out)
+        self.assertIn(wants, d["setup_places"]["folders_made"], d["setup_places"])
+        self.assertEqual(d["setup_places"]["unread"].get(wants), self.UNREAD_448, d["setup_places"])
+        self.assertEqual(d["setup_places"]["unread"].get(link), self.UNREAD_448, d["setup_places"])
+
+    def test_G5_76_census_after_uninstall_names_the_log_it_cannot_read_on_windows(self):
+        """T275, through the census's own call after an uninstall: the log is read as under a folder link on Windows.
+        The census's list of what uninstall kept read it by isfile and left it out with no word ("Only what is there
+        is named"). Now it is named as could not be read. (The record that cannot be read stops the census before
+        this list, with its own words: G1.23.)"""
+        self.stand_in_services()
+        self.assertEqual(self.tg("setup")[0], 0)
+        self.assertEqual(self.tg("uninstall")[0], 0)
+        log_ = self.state("tardigrade.log")
+        self.assertTrue(os.path.isfile(log_))
+        out = self.tg("census", **self.windows_reads("unread " + log_))[1]
+        self.assertIn("Tardigrade was taken off this computer (uninstall).", out)
+        kept = out.split("Tardigrade was taken off this computer (uninstall).", 1)[1]
+        self.assertIn(f"  the log: {log_} could not be read ({self.UNREAD_448}).", kept, out)
+
+    def test_G5_76_every_command_with_a_place_of_the_tools_unread_on_windows_never_says_not_there(self):
+        """T275, the sweep: every command of the tool (SWEEP_FORMS, held against the tool's own command list), run
+        with each of the tool's places read as under a folder link on Windows (the stand-in), and with none. No cell
+        ends in a traceback, and no line says "not there" of the place that could not be read or of a path in it."""
+        tool = self.load_tool()
+        self.assertEqual(set(self.SWEEP_FORMS) | set(self.SWEEP_NOT), set(tool.COMMANDS),
+                         "every command of the tool is swept or named in SWEEP_NOT with why")
+        self.assertFalse(set(self.SWEEP_FORMS) & set(self.SWEEP_NOT))
+        self.start_lane("alpha", "Alpha Lane")
+        self.stand_in_services()
+        self.assertEqual(self.tg("setup")[0], 0)
+        share = os.path.join(self.home, ".local", "share", "windstorm-tardigrade")
+        st = os.path.dirname(self.state("x"))
+        cfg = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        units = os.path.join(self.home, ".config", "systemd", "user")
+        prog = self.state("progress.json")
+        places = [None, prog, share, os.path.join(share, "tardigrade.py"), units, os.path.join(units, "timers.target.wants"),
+                  st, self.state("tardigrade.log"), cfg, os.path.join(cfg, "lanes.json"), os.path.join(cfg, "config.json")]
+        forms = [f for c in sorted(self.SWEEP_FORMS) for f in self.SWEEP_FORMS[c]]
+        cells, bad = 0, []
+        for place in places:
+            env = self.windows_reads(*(["unread " + place] if place else []))
+            for form in forms:
+                cells += 1
+                if form[0] == "wait":       # as a pane runs it: stdin held open, then closed; it ends by itself
+                    rc, out, screens = self.wait_cell(dict(self.env, **env))
+                    if not screens:
+                        bad.append(f"{place or 'nothing unread'} | wait | exit {rc}: no screen drawn: {out[-200:]!r}")
+                else:
+                    rc, out = self.tg(*form, **env)
+                where = f"{place or 'nothing unread'} | {' '.join(form)} | exit {rc}"
+                if place and (prog == place or prog.startswith(place + os.sep)):
+                    bad += [f"{where}: said over a progress file that could not be read: {w!r}"
+                            for w in self.SWEEP_UNREAD_WORDS if w in out]
+                if "Traceback" in out:
+                    bad.append(f"{where}: traceback: {out[out.index('Traceback'):][-300:]}")
+                for x in out.split("\n"):
+                    # "which were not there before" is the census's word for the folders setup made, said of the time
+                    # before setup, not of now (G3.26): passed over on that line alone; on any other line it is a fault
+                    if "which were not there before" in x:
+                        if not x.startswith("Setup also put here: "):
+                            bad.append(f"{where}: the setup-made phrase on another line: {x.strip()[:300]}")
+                        x = x.replace("which were not there before", "which setup made")
+                    if place and "not there" in x and (place in x or place + os.sep in x):
+                        bad.append(f"{where}: {x.strip()[:300]}")
+        self.assertEqual(cells, len(places) * len(forms))
+        self.assertEqual(bad, [], f"{len(bad)} fault(s) in {cells} cells ({len(places)} places x {len(forms)} "
+                         "command forms):\n" + "\n".join(bad))
+
     def test_G5_81_uninstall_names_the_cache_folder_it_cannot_read_on_windows_and_does_not_say_it_is_off(self):
         """T283, through uninstall's own call: the cache folder beside the installed copy lies where Windows reads it
         as under a folder link (isdir False with no error, listdir raises winerror 448; the maintainer's sighting
@@ -14697,7 +14872,8 @@ end(0)
         texts = [census(full), census(full, "--save"),
                  census(dict(full, restore={}, herdr_not_running={"asked": False, "tabs": 1, "running": False, "since": now})),
                  census({"cannot_tell": "why", "record_not_written": full["record_not_written"]}),
-                 census(dict(full, other_users=None, other_users_why="why"))]       # G3.51 (T216)
+                 census(dict(full, other_users=None, other_users_why="why")),       # G3.51 (T216)
+                 census(dict(full, restore=None, restore_unread="why"))]            # G5.76 (T275)
         with mock.patch.object(tool, "STEP_LINE", [""]), mock.patch.object(tool, "comes_back", lambda: (
                 tool.STEP_LINE.__setitem__(0, "run setup: the line of a step"), "NO (run setup)")[1]):
             texts.append(census(full))
@@ -14724,6 +14900,8 @@ end(0)
                  r"^Login differs: .* Its row keeps the recorded one\..*\(That holds",
                  r"^Session file could not be read: .* Its row on the record is kept as it was; it is not taken as gone\.$",
                  r"^A RESTORE IS RUNNING: ", r"^Down during the restore: ",
+                 r"^The restore's progress file .* could not be read \(.*\): whether a restore is running now, and "
+                 r"which sessions it is bringing back, cannot be told\.$",
                  r"^Alpha \(aaaaaaaa\) was started by hand while the restore was bringing back ",
                  "^" + re.escape(tool.own_line("revive")) + "$", "^" + re.escape(tool.own_line("record --force")) + "$",
                  "^" + re.escape(tool.own_line("let-go")) + "$"]     # a step's own line: the clause is on the line above
@@ -17403,6 +17581,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(own_tmux(real), [], "the stand-ins folder by its own name")
         for what, folder in names.items():
             self.assertEqual(own_tmux(folder), [], what)
+        # T243: one line in the run's log of the name forms tried, so a Windows leg shows whether the RUNNER~1 case ran
+        print(f"\nG7.24 name forms tried: the folder by its own name{''.join('; ' + w for w in names)}"
+              f"{' (its own name holds a short name)' if '~' in real else ''}", file=sys.stderr)
         self.assertEqual(own_tmux(other), ["a child whose PATH finds this machine's own tmux"],
                          "the control: a tmux outside the suite's temp folder is still a hit")
         # fail closed: where a name cannot be resolved, the guard says so and names the error

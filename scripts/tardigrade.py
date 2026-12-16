@@ -4551,6 +4551,28 @@ def progress_path():
     return os.path.join(STATE, "progress.json")
 
 
+def progress_read():
+    """G5.76 (T275): the restore's own progress file, read by lstat first, never by a read that takes any OSError for no
+    file: ("read", its dict), ("none", {}), or ("unread", {}, why) where it is there and could not be read (on Windows,
+    under a folder link). A file that reads and is not JSON is {} as before: it is written whole or not at all."""
+    p = progress_path()
+    state, why = path_state(p)
+    if state == "none":
+        return "none", {}, ""
+    if state == "unread":
+        return "unread", {}, why
+    try:
+        with open(p, encoding="utf-8") as f:
+            pr = json.load(f)
+    except FileNotFoundError:
+        return "none", {}, ""
+    except OSError as e:
+        return "unread", {}, unread_why(e)
+    except ValueError:
+        return "read", {}, ""
+    return "read", (pr if isinstance(pr, dict) else {}), ""
+
+
 def is_waiting(sock, name, sid=None):
     """Does this tmux session hold one of our waiting screens? The mark is a tmux option on the session
     (never its name), and the pane must still run the waiting program, not Claude and not a shell.
@@ -4911,7 +4933,7 @@ def wait_screen():
                     return 0                # the terminal is gone
         except OSError:
             return 0
-        pr = read_json(progress_path(), {})
+        got, pr, why = progress_read()      # G5.76 (T275): one that could not be read is never "has stopped"
         me = (pr.get("sessions") or {}).get(sid) or {}
         # the run is alive: its process is, it has not finished, and it began after this machine started
         up = uptime_s()     # G5.61: where it could not be read, the run's own process alone says it
@@ -4919,7 +4941,11 @@ def wait_screen():
                      and (up is None or float(pr.get("began") or 0) >= time.time() - up - 5))
         lines = ["", "  Windstorm Tardigrade is bringing this session back.", "",
                  f"  Session:  \"{me.get('name') or sid[:8]}\""]
-        if me.get("state") == "elsewhere":
+        if got == "unread":
+            lines += [f"  The restore's progress could not be read ({why}):",
+                      "  whether it is still running cannot be told.",
+                      "  Please do not start it by hand: two copies of one session would both act."]
+        elif me.get("state") == "elsewhere":
             lines += [f"  It is already running somewhere else: {me.get('where', '')}.",
                       "  This screen closes by itself."]
         elif alive_run:
@@ -6642,8 +6668,11 @@ def census_data():
                 and is_waiting(r["tmux_socket"], r["tmux_session"], r["session_id"])]
     coming += standing
     going = restore_now()
-    stopped = [] if going else coming        # a waiting screen left by a restore that is no longer running
-    coming = coming if going else []
+    # G5.76 (T275): None where the progress file could not be read: its screens are neither stopped nor coming back
+    told = going is not None
+    stopped = [] if going or not told else coming        # a waiting screen left by a restore that is no longer running
+    coming = coming if going or not told else []
+    progress_unread = "" if told else progress_read()[2]
     down += [r for r in listed if r not in standing]
     # G3.16: a session started new under a new id (Claude Code had no conversation for it) runs in its old tmux
     # session, under its old name. Its old id is not down: the lane is up, and the next record takes the new id.
@@ -6664,7 +6693,7 @@ def census_data():
         if r.get("name") and r["session_id"] not in gone_ids:
             ids_by_name.setdefault(r["name"], set()).add(r["session_id"])
     same_name = {n: sorted(i) for n, i in ids_by_name.items() if len(i) > 1}
-    pr = read_json(progress_path(), {})
+    pr = progress_read()[1]     # G5.76 (T275): {} where it could not be read; the census says that once (restore_unread)
     # By hand means: the name of one coming back, but none of their ids, and not in a tmux session the restore
     # itself made (it starts a session new there, under a new id, when Claude Code has no conversation for it).
     # Two sessions can share a name, so a name maps to all the ids coming back under it.
@@ -6719,7 +6748,7 @@ def census_data():
         "down_list_print": len([r for r in down if r.get("down_since") and r.get("ended") == "print-run"]),
         "auto_revive": bool(CFG["auto_revive"]), "recorded_at": table.get("recorded_at", 0),
         "on_record": len(table["lanes"]), "last_revive": read_json(os.path.join(STATE, "last-revive.json"), {}),
-        "not_kept": not_kept, "replaced": replaced, "coming_back": len(coming), "waiting_stopped": len(stopped), "restore": going, "same_name": same_name,
+        "not_kept": not_kept, "replaced": replaced, "coming_back": len(coming), "waiting_stopped": len(stopped), "restore": going, "restore_unread": progress_unread, "same_name": same_name,
         "herdr_not_running": herdr_wait_now(),
         "unread": [{"name": display(r), "session_id": r["session_id"], "why": r["unread"],
                     "since": int(next((x.get("unread_at") or 0 for x in table["lanes"]
@@ -6760,9 +6789,12 @@ def clock(t):
 
 
 def restore_now():
-    """the restore running now, from its own progress file, or {} when none is"""
-    pr = read_json(progress_path(), {})
-    if not isinstance(pr, dict) or pr.get("done") or pr.get("boot") != boot_id() or not alive(int(pr.get("pid") or 0)):
+    """the restore running now, from its own progress file, or {} when none is. G5.76 (T275): None where that file
+    could not be read: whether one runs cannot be told"""
+    got, pr, _ = progress_read()
+    if got == "unread":
+        return None
+    if pr.get("done") or pr.get("boot") != boot_id() or not alive(int(pr.get("pid") or 0)):
         return {}
     return {k: pr.get(k) for k in ("began", "total", "back", "uptime_at_start", "boot_run", "user_up_s", "boot_wait_s",
                                    "starts_done")}
@@ -6862,7 +6894,7 @@ def census_lines():
     folders = open_folder_lines()
     d["open_folders"] = folders[1:]
     places = setup_places()
-    d["setup_places"] = {"links": places[0], "folders_made": places[1]}
+    d["setup_places"] = {"links": places[0], "folders_made": places[1], "unread": unread_places(places[0] + places[1])}
     plug = plugin_facts()
     d["plugin"] = {k: plug[k] for k in ("answer", "installed", "plugin", "rows")}
     if d.get("cannot_tell"):
@@ -6910,8 +6942,9 @@ def census_lines():
     if places[0] or places[1]:      # G3.26 (T73): what setup put here besides its copy and units
         print("Setup also put here: "
               + ("; ".join(x for x in (
-                  ("systemd's two links for it, " + " and ".join(places[0])) if places[0] else "",
-                  ("these folders, which were not there before, " + ", ".join(places[1])) if places[1] else "") if x))
+                  ("systemd's two links for it, " + " and ".join(unread_said(places[0], d))) if places[0] else "",
+                  ("these folders, which were not there before, " + ", ".join(unread_said(places[1], d)))
+                  if places[1] else "") if x))
               + ". Uninstall takes the links away, and each folder when it is empty.")
     for line in after_uninstall_lines():    # G3.32 (T92)
         print(line)
@@ -6933,6 +6966,9 @@ def census_lines():
                  "the ones that did load (questions, notes, tabs)."))
         if began_text(pr):
             print(f"  This boot's restore {began_text(pr)}.")
+    elif d.get("restore_unread"):       # G5.76 (T275): never "no restore is running" over a file that was not read
+        print(f"The restore's progress file {progress_path()} could not be read ({d['restore_unread']}): whether a restore "
+              "is running now, and which sessions it is bringing back, cannot be told.")
     for x in d["down_during_restore"]:
         print(f"Down during the restore: {x['name']} (at {clock(x['at'])}): it started, then went down; it may have "
               "failed to load. `tardigrade report` has the restore's account.")
@@ -7009,7 +7045,8 @@ def census_lines():
             print(f"  {display(r):<34} tmux {os.path.basename(r['tmux_socket'])}:{r['tmux_session']}")
     coming = d["sessions"]["coming_back"]
     if coming:
-        print(f"\nCOMING BACK: a waiting screen holds its place ({len(coming)})")
+        print(f"\nWAITING: a waiting screen holds its place; whether its restore is still running cannot be told "
+              f"({len(coming)})" if d.get("restore_unread") else f"\nCOMING BACK: a waiting screen holds its place ({len(coming)})")
         for r in sorted(coming, key=lambda x: display(x).lower()):
             print(f"  {display(r):<34} tmux {os.path.basename(r['tmux_socket'])}:{r['tmux_session']}")
     table("HIDDEN: running, but no window shows them", d["sessions"]["hidden"])
@@ -8261,6 +8298,7 @@ NO_ARGUMENTS = "launchd answered, and this version did not find the job's argume
 HAS_DROPIN = "the unit has drop-in files of your own"
 YOURS = []          # what boot_read() found on the units that is the person's own: said, never changed, no value in it
 OVER = []           # the units whose start line differs while drop-in files of the person's own stand on them
+UNREAD_PATHS = []   # G5.76 (T275): boot_read()'s unread lines that are a path of the tool's own read by lstat and not read
 
 
 OWN_AFTER = "change or remove a drop-in that is not meant, then run setup again"
@@ -8484,8 +8522,13 @@ def boot_read():
     missing, unread, seen = [], [], []
     del YOURS[:]
     del OVER[:]
+    del UNREAD_PATHS[:]
     script = os.path.join(INSTALL_DIR, "tardigrade.py")
-    if not is_ours(script, "copy"):
+    state, why = path_state(script)     # G5.76 (T275): by lstat; on Windows isfile answers False on a copy it cannot read
+    if state == "unread":
+        UNREAD_PATHS.append(f"the installed copy {script} could not be read ({why})")
+        unread.append(UNREAD_PATHS[-1])
+    elif not is_ours(script, "copy"):
         missing.append(f"the installed copy {script} is not there")
     else:
         said, why = copy_as_written(script)
@@ -8602,6 +8645,8 @@ def unread_step(unread=()):
         return "run setup again: it writes the python it is run with"
     if unread and all(u == OLDER_SETUP for u in unread):
         return "run setup again"
+    if unread and all(u in UNREAD_PATHS for u in unread):      # G5.76 (T275): setup again would write where it cannot read
+        return "nothing is to be run for it here: read it again where that path can be read"
     if unread and all(u.startswith(COPY_UNREAD) for u in unread):     # G3.42 (T158)
         return "run setup again: it writes the copy whole and keeps its size and sum"
     if unread and all(u.startswith(NO_WORD_LIST) for u in unread):
@@ -8643,6 +8688,8 @@ def comes_back():
                 STEP_LINE[0] = "\n".join(steps)
                 return word + "; ".join(missing) + "; " + said[len("NOT WHOLE: "):]
         return word + "; ".join(missing) + " (run setup)"
+    if UNREAD_PATHS:        # G5.76 (T275): a path of the tool's own that could not be read: no step is known to cure it
+        return "cannot tell: " + "; ".join(unread)
     if unread:
         return "could not be read: " + "; ".join(unread) + ". Next: " + unread_step(unread)
     said, steps = last_runs_answer()     # G3.43 (T159): after T158's reads (the copy, the files): those come first
@@ -8763,7 +8810,7 @@ def not_there_yet():
             chain.append(d)
             d = os.path.dirname(d)
         for d in reversed(chain):
-            if d not in out and not os.path.lexists(d):
+            if d not in out and path_state(d)[0] == "none":     # G5.76 (T275): by lstat; one that could not be read is not new
                 out.append(d)
     return out
 
@@ -9175,9 +9222,22 @@ def in_folder(d):
 
 def setup_places():
     """G3.26 (T73): (the links `systemctl --user enable` made for our units that are there now, the folders on
-    setup's own list that are there now)"""
-    links = [] if MAC else [link for link, unit in wants_links() if our_link(link, unit)]
-    return links, [d for d in (read_made() or []) if os.path.isdir(d)]
+    setup's own list that are there now). G5.76 (T275): read by lstat; a link or a folder that could not be read is
+    in the list too (unread_places() says why), never left out as not there"""
+    links = [] if MAC else [link for link, unit in wants_links()
+                            if path_state(link)[0] == "unread" or our_link(link, unit)]
+    return links, [d for d in (read_made() or []) if path_state(d)[0] in ("dir", "unread")]
+
+
+def unread_places(paths):
+    """G5.76 (T275): {path: why} for each of paths that could not be read by lstat"""
+    return {p: w for p, (s, w) in ((p, path_state(p)) for p in paths) if s == "unread"}
+
+
+def unread_said(paths, d):
+    """G5.76 (T275): each of paths as the census says it, with why after one that could not be read"""
+    why = d["setup_places"]["unread"]
+    return [f"{p} (could not be read: {why[p]})" if p in why else p for p in paths]
 
 
 def after_uninstall_lines():
@@ -9185,14 +9245,15 @@ def after_uninstall_lines():
     no copy is installed): what is kept, and what a setup does with each"""
     raw = read_json(os.path.join(CFG_DIR, "config.json"), None)
     if not isinstance(raw, dict) or raw.get("auto_revive") is not False \
-            or os.path.lexists(os.path.join(INSTALL_DIR, "tardigrade.py")):
+            or path_state(os.path.join(INSTALL_DIR, "tardigrade.py"))[0] != "none":    # G5.76 (T275): by lstat
         return []
     return ["Tardigrade was taken off this computer (uninstall). Kept, and what a setup does with each:"] + kept_lines()
 
 
 def kept_lines():
     """G3.31, G3.32 (T82, T92): what is in Tardigrade's settings and state folders now, each with what a setup
-    after this does with it. Only what is there is named."""
+    after this does with it. Only what is there is named. G5.76 (T275): read by lstat; a file that could not be read
+    is named as such, never left out as not there"""
     lines, named = [], set()
     cfgf = os.path.join(CFG_DIR, "config.json")
     if os.path.isfile(cfgf) or CFG_READ["state"] == "unread":
@@ -9201,19 +9262,30 @@ def kept_lines():
                      CFG_READ["state"] == "unread" else
                      f"  your settings: {cfgf}. A setup after this uses them as they are and switches automatic "
                      "revive on again.")
-    if os.path.isfile(CFG_COPY):        # kept only where the settings file could not be read
+    unread = unread_places([CFG_COPY, TABLE, LOG])
+    if CFG_COPY in unread:
+        named.add(CFG_COPY)
+        lines.append(f"  Tardigrade's copy of your settings: {CFG_COPY} could not be read ({unread[CFG_COPY]}). Nothing "
+                     "uses it.")
+    elif os.path.isfile(CFG_COPY):        # kept only where the settings file could not be read
         named.add(CFG_COPY)
         lines.append(f"  your settings as last read whole, without your own command lines: {CFG_COPY} ({CFG_READ['date']}). "
                      "A setup after this does nothing with it until the settings file reads." if CFG_READ["copy"] == "read" else
                      f"  Tardigrade's copy of your settings, which could not be read: {CFG_COPY}. Nothing uses it.")
-    if os.path.isfile(TABLE):
+    if TABLE in unread:
         named.add(TABLE)
-        unread = record_unread()        # G1.23 (T142): never "0 session(s)" of a record that could not be read
-        held = f"it could not be read: {unread}" if unread else f"{len(read_table()['lanes'])} session(s)"
+        lines.append(f"  your record: {TABLE} could not be read ({unread[TABLE]}).")
+    elif os.path.isfile(TABLE):
+        named.add(TABLE)
+        unread_rec = record_unread()        # G1.23 (T142): never "0 session(s)" of a record that could not be read
+        held = f"it could not be read: {unread_rec}" if unread_rec else f"{len(read_table()['lanes'])} session(s)"
         lines.append(f"  your record: {TABLE} ({held}). A setup after this keeps it: "
                      "the sessions still running then stay on it and are brought back after the next restart."
                      + (ONCE_MENDED if CFG_READ["state"] == "unread" or starts_nothing() else ""))
-    if os.path.isfile(LOG):
+    if LOG in unread:
+        named.add(LOG)
+        lines.append(f"  the log: {LOG} could not be read ({unread[LOG]}).")
+    elif os.path.isfile(LOG):
         named.add(LOG)
         lines.append(f"  the log: {LOG}. A setup after this goes on writing it.")
     for d in (CFG_DIR, STATE):
