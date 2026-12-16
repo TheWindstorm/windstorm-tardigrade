@@ -3162,7 +3162,7 @@
    "test": "",
    "proven": "",
    "issue": 204,
-   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11 retries the start and calls the session on its way until the restore gives up at its limit; nothing is started wrongly.",
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11 retries the start and calls the session on its way until the restore gives up at its limit, and meanwhile census tells the person not to start it by hand (for 25 minutes in the sighting); nothing is started wrongly.",
    "moved_by_person": "the skill's owner"
   },
   {
@@ -3816,7 +3816,7 @@
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11 starts the frozen one of such a pair after a restart and types its wake-up note into it; the live conversation stays in its file and nothing is lost. First back into 0.1.12 if a day frees up.",
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11 starts the frozen one of such a pair after a restart and types its wake-up note into it; where that session ran with permission checks off, it takes one turn by itself on the old conversation; the live conversation stays in its file and nothing is lost. First back into 0.1.12 if a day frees up.",
    "moved_by_person": "the skill's owner",
    "proof_owed": ""
   },
