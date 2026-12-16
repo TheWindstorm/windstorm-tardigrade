@@ -4017,6 +4017,20 @@
    "issue": 333,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T288",
+   "seen": "2026-12-16, read in the code of the 0.1.12 build, no sighting: is_ours answers False for a file whose lstat reads but whose open fails (on Linux a file of mode 000, or one another user owns with no read for this one), so a file nobody read is taken for one Tardigrade did not write. Four roads then say words that are not true of it: setup (G3.28) says NOT set up of \"a file of yours, or one of Tardigrade's that was damaged\"; uninstall keeps it under \"Kept, because Tardigrade does not know them as its own (each a file of yours, or one of Tardigrade's that was damaged)\"; setup's read back says \"the installed copy <path> is not there\" of a copy that is there; and the plugin-version check answers \"no copy\" of a copy that is there. What it does is safe: nothing is written over or removed. A path whose lstat fails already has its third answer (G5.79, G5.80). The other callers of is_ours were read the same day (the boot markers, a session's mark files, the programs each unit names, the closing of modes to others, the list of the folders setup made): each takes False as \"leave it\" and says no such words. Kind FALSE.",
+   "promise": "A file Tardigrade would write, remove or read back as its own that is there and could not be read is named \"could not be read (<error>); kept\", in setup, in uninstall, in setup's read back and in the version check; never \"a file of yours\", never \"is not there\", never \"no copy\". is_ours gains the third answer (ours, not ours, could not be read), and each caller says the third where it is so. Test: a unit file and the installed copy of mode 000 (skipped as root) in setup, uninstall, the read back and the version check, each named could not be read, each left as it was (red first).",
+   "codon": "G5.83",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12.1",
+   "ship_in": "0.1.12.1",
+   "test": "",
+   "proven": "",
+   "issue": 338,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
