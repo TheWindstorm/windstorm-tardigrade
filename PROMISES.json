@@ -3970,7 +3970,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G5_79_uninstall_never_counts_a_removal_it_cannot_read_back_on_windows_as_removed",
    "proven": "",
    "issue": 330,
    "moved_why": "",

@@ -2039,7 +2039,7 @@ class Record(Base):
         with open(other, "w") as f:
             f.write("a person's")
         self.assertFalse(tool.is_ours(other, "record lock"))
-        self.assertIn('remove_ours(RECORD_LOCK, "record lock", kept, failed, gone)', fread(SCRIPT))
+        self.assertIn('remove_ours(RECORD_LOCK, "record lock", kept, failed, gone, untold)', fread(SCRIPT))
         # 7. a writer to come that takes no lock fails the suite: in the tests a write of the record made without it
         # raises (only the error branch, which says so, writes without it)
         with self.assertRaisesRegex(AssertionError, "a write of the record without the record lock"):
@@ -4086,7 +4086,7 @@ class Revive(Base):
 
     def test_G5_78_a_progress_file_the_record_cannot_read_on_windows_keeps_the_rows_it_might_name(self):
         """T280, through the record's own call: on Windows a path under a folder link answers False to lexists with
-        no error (the maintainer's sighting logs, sha256 dde5af7eb06fac52 and the probe of 2026-12-15). A progress
+        no error (the maintainer's sighting log of 2026-12-15, sha256 dde5af7eb06fac52). A progress
         file read that way was "not there", so a session the revive was starting went to the down list, where a
         plain revive does not start it. It is could not be read: the row stays on the list a revive reads, and the
         log says so."""
@@ -6180,7 +6180,7 @@ class Revive(Base):
         # systemctl --user of whoever runs the tests
         src = fread(SCRIPT)
         u = src[src.index("def uninstall():"):src.index("def trust_cmd():")]
-        self.assertIn('remove_ours(os.path.join(cache, f), "cache", kept, failed, gone)', u)     # G3.28: our cache only
+        self.assertIn('remove_ours(os.path.join(cache, f), "cache", kept, failed, gone, untold)', u)     # G3.28: our cache only
 
     def test_G2_42_only_the_newest_few_boot_markers_are_kept_and_they_are_private(self):
         # T38: seen on a Linux machine, 14 markers in two days, at mode 664, the old ones never read again
@@ -12526,7 +12526,7 @@ end(0)
     def test_G5_78_uninstall_waits_on_a_revive_lock_it_cannot_read_on_windows_and_removes_nothing(self):
         """T280, through uninstall's own call: a revive holds its lock, and the lock lies where Windows reads it as
         under a folder link (lexists and isdir False with no error, lstat and listdir raise winerror 448; the
-        maintainer's sighting logs, sha256 dde5af7eb06fac52 and the probe of 2026-12-15). It was read as no lock,
+        maintainer's sighting log of 2026-12-15, sha256 dde5af7eb06fac52). It was read as no lock,
         and uninstall removed the boot service, the timer and the installed copy under the running revive. Now
         whether a revive holds it could not be told: uninstall waits and removes nothing, and goes on by itself
         once the lock reads."""
@@ -12564,6 +12564,60 @@ end(0)
                       "away while it cannot tell. Nothing has been removed yet.", out)
         self.assertEqual(un.returncode, 0, out)
         self.assertFalse(os.path.exists(copy), out)
+
+    def uninstall_reading(self, line):
+        """G5.79 (T281): setup, then uninstall with one line of the Windows stand-in (TARDIGRADE_FAKE_WINDOWS) on the
+        installed copy. -> (the copy, uninstall's exit code, what it said)"""
+        self.stand_in_services()
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(os.path.isfile(copy), out)
+        plant = os.path.join(self.tmp, "windows-reads")
+        with open(plant, "w", encoding="utf-8") as f:
+            f.write(f"{line} {copy}\n")
+        rc, out = self.tg("uninstall", TARDIGRADE_FAKE_WINDOWS=plant)
+        return copy, rc, out
+
+    def removed_list(self, out):
+        """the paths under uninstall's "Removed:" line"""
+        lines = out.split("\n")
+        if "Removed:" not in lines:
+            return []
+        got = []
+        for x in lines[lines.index("Removed:") + 1:]:
+            if not x.startswith("  "):
+                break
+            got.append(x.strip())
+        return got
+
+    def test_G5_79_uninstall_names_its_copy_that_it_cannot_read_on_windows_and_leaves_it(self):
+        """T281, through uninstall's own call: the installed copy lies where Windows reads it as under a folder link
+        (lexists False with no error, lstat raises winerror 448; the maintainer's sighting log of 2026-12-15, sha256
+        dde5af7eb06fac52). Uninstall's first read was lexists, so the copy was left out of every list, neither
+        kept nor failed, and uninstall said Tardigrade is off. Now it is named "could not be read, left", it is not
+        removed, and uninstall does not say it is off (exit 3)."""
+        copy, rc, out = self.uninstall_reading("unread")
+        self.assertIn(f"Could not be read, so uninstall does not say these are removed:\n  {copy}: could not be read, "
+                      "left (The path cannot be traversed because it contains an untrusted mount point)", out)
+        self.assertNotIn(copy, self.removed_list(out), out)
+        self.assertNotIn("Tardigrade is off this computer:", out)
+        self.assertEqual(rc, 3, out)
+        self.assertTrue(os.path.isfile(copy), out)
+
+    def test_G5_79_uninstall_never_counts_a_removal_it_cannot_read_back_on_windows_as_removed(self):
+        """T281, through uninstall's own call: the installed copy reads as it is until it is removed, and its read
+        back then fails as on Windows under a folder link (lexists False with no error, lstat raises winerror 448;
+        the maintainer's sighting log of 2026-12-15, sha256 dde5af7eb06fac52). Uninstall read back by lexists, so
+        it counted the copy as removed on a read that told nothing. Now it is named "its removal could not be read
+        back", it is not in the removed list, and uninstall does not say it is off (exit 3)."""
+        copy, rc, out = self.uninstall_reading("unread-once-removed")
+        self.assertIn(f"Could not be read, so uninstall does not say these are removed:\n  {copy}: its removal could "
+                      "not be read back (The path cannot be traversed because it contains an untrusted mount point)",
+                      out)
+        self.assertNotIn(copy, self.removed_list(out), out)
+        self.assertNotIn("Tardigrade is off this computer:", out)
+        self.assertEqual(rc, 3, out)
 
     def test_G3_32_what_uninstall_and_the_census_say_of_the_kept_things_is_what_setup_then_does(self):
         """T92: after an uninstall its last lines and the census say what a setup does with the settings, the record

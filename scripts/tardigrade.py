@@ -287,8 +287,8 @@ def planted_hold(point):
 
 
 # G5.76 (T275), G5.78 (T280): what a read of a path can answer on Windows, as seen on Windows 11 over an ssh logon
-# (Python 3.9, 3.13, 3.14; a junction and a folder link the account made itself; the maintainer's sighting logs,
-# sha256 dde5af7e and the probe of 2026-12-15 18:38Z): under such a link lstat, stat, listdir, scandir and mkdir raise
+# (Python 3.9 and 3.13; a junction and a folder link the account made itself; the maintainer's sighting log of
+# 2026-12-15, sha256 dde5af7e): under such a link lstat, stat, listdir, scandir and mkdir raise
 # OSError (errno 22, winerror 448); exists, isfile, isdir, lexists, islink and access answer False with no error;
 # open raises errno 22 with no winerror. So no read here takes those False answers for "not there": path_state reads
 # by lstat itself, with three answers.
@@ -324,27 +324,31 @@ def is_link(path):
 
 
 def planted_windows_reads():
-    """G5.78 (T280), tests only (both keys): TARDIGRADE_FAKE_WINDOWS names a file of lines "unread <path>" and
-    "junction <path>", read again at each call, so a test can lift a line while the run goes on. A path on an unread
+    """G5.78 (T280), G5.79 (T281), tests only (both keys): TARDIGRADE_FAKE_WINDOWS names a file of lines
+    "unread <path>", "junction <path>" and "unread-once-removed <path>", read again at each call, so a test can lift a
+    line while the run goes on. A path on an unread
     line, and every path under it, answers as a path under a folder link answered on Windows 11 over an ssh logon
     (see JUNCTION_TAG's note): lstat, stat, listdir, scandir and mkdir raise errno 22 with winerror 448; open and
     os.open raise errno 22 with no winerror; access answers False; so exists, isdir, isfile, lexists and islink
     answer False with no error, through the real os.path. A path on a junction line is read by lstat as a junction
-    (not a link to islink); what is under it reads as it is. Outside the tests this does nothing."""
+    (not a link to islink); what is under it reads as it is. A path on an unread-once-removed line reads as it is
+    until os.remove has removed it, and from then on as on an unread line. Outside the tests this does nothing."""
     spec = os.environ.get("TARDIGRADE_FAKE_WINDOWS", "") if TESTING else ""
     if not spec:
         return
-    real = {n: getattr(os, n) for n in ("lstat", "stat", "listdir", "scandir", "mkdir", "open", "access")}
+    real = {n: getattr(os, n) for n in ("lstat", "stat", "listdir", "scandir", "mkdir", "open", "access", "remove")}
     real_open = open
+    fallen = set()          # the unread-once-removed paths os.remove has removed
 
     def planted():
         try:
             with real_open(spec, encoding="utf-8") as f:
                 lines = [x.split(" ", 1) for x in f.read().split("\n") if " " in x]
         except OSError:
-            return [], []
-        return ([os.path.normpath(p) for k, p in lines if k == "unread"],
-                [os.path.normpath(p) for k, p in lines if k == "junction"])
+            return [], [], []
+        return ([os.path.normpath(p) for k, p in lines if k == "unread"] + sorted(fallen),
+                [os.path.normpath(p) for k, p in lines if k == "junction"],
+                [os.path.normpath(p) for k, p in lines if k == "unread-once-removed"])
 
     def key(path):
         if isinstance(path, int):
@@ -392,7 +396,12 @@ def planted_windows_reads():
             raise OSError(errno.EINVAL, "Invalid argument", file)
         return real_open(file, *a, **k)
 
-    os.lstat, os.open = lstat, os_open
+    def remove(path, *a, **k):         # a removal itself is not planted: what Windows does there is not seen yet
+        real["remove"](path, *a, **k)
+        if key(path) in planted()[2]:
+            fallen.add(key(path))
+
+    os.lstat, os.open, os.remove = lstat, os_open, remove
     for n in ("stat", "listdir", "scandir", "mkdir"):
         setattr(os, n, follow(n))
     os.access = lambda path, *a, **k: False if under(path) else real["access"](path, *a, **k)
@@ -8914,10 +8923,17 @@ def open_folder_lines():
     return lines
 
 
-def remove_ours(path, kind, kept, failed, gone=None):
+def remove_ours(path, kind, kept, failed, gone=None, untold=None):
     """remove path when it is ours; a person's file there is kept and named (G3.28). What went is read back from
-    the disk, never taken from the call (G5.12)."""
-    if not os.path.lexists(path):
+    the disk, never taken from the call (G5.12). G5.79 (T281): both reads are by lstat (path_state), never a False
+    from lexists, which on Windows is also the answer for a path that cannot be read: a path that could not be read
+    before is left and named so, and one whose read back could not be read is named so, never counted as removed."""
+    untold = failed if untold is None else untold
+    state, why = path_state(path)
+    if state == "none":
+        return
+    if state == "unread":
+        untold.append(f"{path}: could not be read, left ({why})")
         return
     if not is_ours(path, kind):
         kept.append(path)
@@ -8927,7 +8943,10 @@ def remove_ours(path, kind, kept, failed, gone=None):
     except OSError as e:
         failed.append(f"{path}: {e.strerror}")
         return
-    if os.path.lexists(path):
+    state, why = path_state(path)
+    if state == "unread":
+        untold.append(f"{path}: its removal could not be read back ({why})")
+    elif state != "none":
         failed.append(f"{path}: it is still there")
     elif gone is not None:
         gone.append(path)
@@ -9106,7 +9125,7 @@ def uninstall():
             [(unit, state, why, told == "stop") for unit, _, state, why, told in read])
     if any(state != "gone" for _, state, _, _ in offs):
         return not_off(offs, any(state == "there" and told == "never" for _, _, state, _, told in read))
-    kept, failed, gone = [], [], []
+    kept, failed, gone, untold = [], [], [], []
     script = os.path.join(INSTALL_DIR, "tardigrade.py")
     places = our_places(script)
     made = read_made()          # G3.26: read before the list itself goes
@@ -9124,10 +9143,10 @@ def uninstall():
                 except OSError as e:
                     failed.append(f"{link}: {e.strerror}")
     for p, kind in places[1:]:
-        remove_ours(p, kind, kept, failed, gone)
+        remove_ours(p, kind, kept, failed, gone, untold)
     if CFG_READ["state"] != "unread" and os.path.isfile(CFG_COPY):
         # G5.36: the copy holds nothing the settings file does not, so it goes; where the file could not be read it stays
-        remove_ours(CFG_COPY, "settings copy", kept, failed, gone)
+        remove_ours(CFG_COPY, "settings copy", kept, failed, gone, untold)
     if not MAC:
         run(["systemctl", "--user", "daemon-reload"], env=env)
         # a boot service stopped inside its wait is left "failed" by systemd (seen); its unit is gone, so that goes
@@ -9136,21 +9155,21 @@ def uninstall():
             if why == "systemd says: failed":
                 rc = run(["systemctl", "--user", "reset-failed", unit], env=env)[0]
                 cleared.append((what, rc) + unit_read(unit, what, env)[:2])
-    remove_ours(script, "copy", kept, failed, gone)
+    remove_ours(script, "copy", kept, failed, gone, untold)
     cache = os.path.join(INSTALL_DIR, "__pycache__")
     try:
         names = [] if is_link(cache) or not os.path.isdir(cache) else sorted(os.listdir(cache))
     except OSError:
         names = []
     for f in names:            # Python's cache of our script only; anything else in there is the person's
-        remove_ours(os.path.join(cache, f), "cache", kept, failed, gone)
+        remove_ours(os.path.join(cache, f), "cache", kept, failed, gone, untold)
     try:                       # G5.19: the marks start files left
         marks = sorted(f for f in os.listdir(launch_dir()) if f.endswith(".mark"))
     except OSError:
         marks = []
     for f in marks:
-        remove_ours(os.path.join(launch_dir(), f), "mark", kept, failed, gone)
-    remove_ours(RECORD_LOCK, "record lock", kept, failed, gone)     # G1.27 (T168): removed by nothing else
+        remove_ours(os.path.join(launch_dir(), f), "mark", kept, failed, gone, untold)
+    remove_ours(RECORD_LOCK, "record lock", kept, failed, gone, untold)     # G1.27 (T168): removed by nothing else
     stayed, went = [], []      # (folder, why) for each of our folders that is still there; folders taken away
     for d in (cache, INSTALL_DIR):
         if is_link(d) or not os.path.isdir(d):
@@ -9183,11 +9202,14 @@ def uninstall():
         # could not be read, the record stays: the read back compares with it
         drop_cfg_keys(("service_python", "service_script", "service_copy_size", "service_copy_sha256"))
     cfgf = os.path.join(CFG_DIR, "config.json")
-    if not (was_here or gone or went or failed or on or unread or kept):
+    if not (was_here or gone or went or failed or on or unread or kept or untold):
         print("Tardigrade is already off this computer: its boot service, its record timer and its installed copy "
               "are not here, and nothing of it runs.")
     elif on or unread:
         print("Tardigrade's units and installed copy are taken away as listed below, but it is not all off yet.")
+    elif untold:
+        print("Tardigrade's timer and boot service are off. What of its files could not be read is named below, and "
+              "is not said to be removed.")
     else:
         print("Tardigrade's timer and boot service are off, and its units and installed copy are removed.")
     if gone:
@@ -9257,6 +9279,10 @@ def uninstall():
         print("These are Tardigrade's, but they could not be removed:")
         for x in failed:
             print(f"  {x}")
+    if untold:      # G5.79 (T281): neither removed nor kept: not read
+        print("Could not be read, so uninstall does not say these are removed:")
+        for x in untold:
+            print(f"  {x}")
     for x in on:
         print("Still on: " + x)
     if unread:
@@ -9268,7 +9294,10 @@ def uninstall():
     if failed or on:
         print("Tardigrade is not all off this computer yet: what is left is named above.")
         return 1
-    if unread:
+    if untold:
+        print("Uninstall does not say Tardigrade is off this computer while what is named above cannot be read. Once "
+              "it can be read, run uninstall again: it removes what is still there.")
+    if unread or untold:
         return 3
     print("Tardigrade is off this computer: nothing comes back by itself any more. What stayed is named above.")
     if os.path.abspath(__file__) == script:
