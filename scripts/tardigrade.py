@@ -1226,8 +1226,8 @@ def env_facts(pid):
     settings variables named in carry_env; a name that looks like a secret's is never among them. A login
     token is reduced, in memory, to 8 hex digits of its SHA-256: enough to tell "same login or not",
     useless for getting the token back. "read" says whether the environment could be read at all. G1.39 (T244):
-    "other_home" says whether the process keeps its Claude Code files under a HOME that is not this one (its HOME
-    elsewhere and no CLAUDE_CONFIG_DIR); its HOME is compared and not kept."""
+    "other_home" says whether the process keeps its Claude Code files under a HOME that is not this one: its HOME
+    elsewhere and, G1.42 (T286), no CLAUDE_CONFIG_DIR that lies under this HOME; its HOME is compared and not kept."""
     facts = {"child": False, "token_keys": [], "config_dir": "", "token_print": "", "account": "", "carry": {},
              "read": False, "other_home": False}
     tok = []
@@ -1277,8 +1277,14 @@ def env_facts(pid):
     # and never where ours holds a blank; anything else holds as ours, the safe side.
     homes = [kv[5:] for kv in pairs if kv.startswith("HOME=")]
     its_home = homes[0] if len(homes) == 1 else ""
-    if its_home and not facts["config_dir"] and not (MAC and re.search(r"\s", HOME)):
-        facts["other_home"] = os.path.realpath(its_home) != os.path.realpath(HOME)
+    if its_home and not (MAC and re.search(r"\s", HOME)):
+        ours = os.path.realpath(HOME)
+        cd = facts["config_dir"]
+        # G1.42 (T286): a config dir of its own does not make it ours; one under this HOME does (this HOME's files). A
+        # dir that is not a full path counts as elsewhere, by choice: it is read against that process's own folder,
+        # which is not read here, and a session of this HOME runs with this HOME
+        facts["other_home"] = (os.path.realpath(its_home) != ours
+                               and not (cd and os.path.isabs(cd) and under(os.path.realpath(cd), ours)))
     if tok:
         facts["token_print"] = hashlib.sha256(
             ("tardigrade:" + "\n".join(sorted(tok))).encode("utf-8", "surrogateescape")).hexdigest()[:8]

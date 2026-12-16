@@ -4040,7 +4040,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G1_42_a_claude_under_another_home_with_a_config_dir_of_its_own_is_no_session_of_this_home",
    "proven": "",
    "issue": 336,
    "moved_why": "",

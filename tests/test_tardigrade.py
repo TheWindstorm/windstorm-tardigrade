@@ -1662,7 +1662,7 @@ class Record(Base):
                 ("/Users/you", "claude --continue", "HOME=/Users/me USER=you", True),
                 ("/Users/you", "claude --continue", "HOME=/Users/you USER=you", False),
                 ("/Users/you", "claude --continue", "USER=you", False),
-                ("/Users/you", "claude --continue", "CLAUDE_CONFIG_DIR=/x HOME=/Users/me", False),
+                ("/Users/you", "claude --continue", "CLAUDE_CONFIG_DIR=/x HOME=/Users/me", True),     # G1.42 (T286)
                 ("/Users/you two", "claude --continue", "HOME=/Users/you two USER=you", False),
                 ("/Users/you two", "claude --continue", "HOME=/Users/me USER=me", False),
                 # a HOME= in an argument (a prompt of claude -p) is not the environment's
@@ -1801,6 +1801,76 @@ class Record(Base):
                 pass
             time.sleep(0.05)
         self.fail(f"pid {p.pid} never became a zombie")
+
+    def test_G1_42_a_claude_under_another_home_with_a_config_dir_of_its_own_is_no_session_of_this_home(self):
+        """G1.42 (T286), ruled 2026-12-16 for 0.1.12. Read in the code, no sighting: "another HOME" was said only of a
+        Claude that carried no CLAUDE_CONFIG_DIR, so a Claude of this account whose HOME is another folder and whose
+        config dir is its own was read as a session of this HOME: counted, recorded, and after a restart started under
+        this HOME. Two cases. Another HOME with a config dir of its own is no session here: the record keeps no row for
+        it, and this HOME's revive dry run lists it nowhere. Another HOME whose config dir lies under this HOME uses
+        this HOME's files and is held as ours. A config dir that is not a full path cannot be shown to lie under this
+        HOME; on a Mac a HOME of ours that holds a blank still never makes "another HOME" (G1.39)."""
+        self.start_lane("alpha", "Alpha Lane")
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        oh = os.path.join(self.tmp, "otherhome")
+        os.makedirs(oh, mode=0o700)
+        other = os.path.join(os.path.dirname(self.sock), "cfg")
+        log = os.path.join(oh, "launches.jsonl")
+        own = []
+
+        def plant(world, cfg, name):
+            sid = str(uuid.uuid4())
+            before = len(fread(log).splitlines()) if os.path.exists(log) else 0
+            self.assertEqual(self.tmux(other, "new-session", "-d", "-s", world, "-c", self.work,
+                                       f"HOME={shlex.quote(oh)} CLAUDE_CONFIG_DIR={shlex.quote(cfg)} FAKE_SID={sid} "
+                                       f"FAKE_NAME={shlex.quote(name)} claude")[0], 0)
+            self.until(lambda: os.path.exists(log) and len(fread(log).splitlines()) > before,
+                       f"{world}: the planted Claude to start")
+            pid = json.loads(fread(log).splitlines()[-1])["pid"]
+            own.append(pid)
+            self.until(lambda: os.path.exists(os.path.join(cfg, "sessions", f"{pid}.json")),
+                       f"{world}: the planted Claude's own session file")
+            return sid, pid
+
+        try:
+            # 1. another HOME, a config dir of its own: no session of this HOME
+            theirs, tp = plant("theirs", os.path.join(oh, ".claude-own"), "Their Lane")
+            rc, out = self.tg("record", "--force")
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn(theirs, json.dumps(self.table()), f"this HOME's record holds a row for it:\n{out}")
+            rc, out = self.tg("revive", "--dry-run", "--all")
+            self.assertIn("Alpha Lane", out)
+            self.assertNotIn(theirs, out)
+            self.assertNotIn("Their Lane", out)
+            self.assertNotIn(oh, out, "the other HOME is never printed")
+            self.kill(tp)
+            self.until(lambda: not running(tp), "the Claude under another HOME to end")
+            # 2. another HOME, its config dir under this HOME: it uses this HOME's files and is held as ours
+            ours, _ = plant("ours", os.path.join(self.home, ".claude-alt"), "Alt Lane")
+            rc, out = self.tg("record", "--force")
+            self.assertEqual(rc, 0, out)
+            self.assertIn(ours, [r.get("session_id") for r in self.table()["lanes"]], out)
+        finally:
+            for p in own:
+                if running(p):
+                    self.kill(p)
+            self.reboot()
+        # the same read on the Mac road
+        tg = self.load_tool()           # the Mac road, read in process with ps's line given (no Mac ran this)
+        tg.MAC = True
+        for our, env, want in (
+                ("/Users/you", "CLAUDE_CONFIG_DIR=/x HOME=/Users/me", True),
+                ("/Users/you", "CLAUDE_CONFIG_DIR=/Users/me/.claude HOME=/Users/me", True),
+                ("/Users/you", "CLAUDE_CONFIG_DIR=/Users/you/.claude-alt HOME=/Users/me", False),
+                ("/Users/you", "CLAUDE_CONFIG_DIR=/Users/you HOME=/Users/me", False),
+                ("/Users/you", "CLAUDE_CONFIG_DIR=/Users/you-old/.claude HOME=/Users/me", True),
+                ("/Users/you", "CLAUDE_CONFIG_DIR=.claude HOME=/Users/me", True),
+                ("/Users/you", "CLAUDE_CONFIG_DIR=/x HOME=/Users/you", False),
+                ("/Users/you two", "CLAUDE_CONFIG_DIR=/x HOME=/Users/me", False)):
+            tg.HOME = our
+            whole = f"claude --continue {env}\n"
+            tg.run = lambda cmd, *x, w=whole, **k: (0, w if cmd[1] == "eww" else "claude --continue\n")
+            self.assertEqual(tg.env_facts(4242)["other_home"], want, (our, env))
 
     def test_G1_39_an_ended_claude_its_parent_has_not_read_yet_is_gone_to_every_wait(self):
         """G1.39 (T251), ruled 2026-12-12 for 0.1.12. Seen once in CI (Python 3.14): a wait for a stand-in Claude to
