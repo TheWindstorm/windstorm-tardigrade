@@ -8986,7 +8986,10 @@ def still_on():
 
 
 def in_folder(d):
-    """the names in folder d, a folder marked with / and how many things it holds; [] when it is not there"""
+    """the names in folder d at any depth, each file by its path inside d, never only counted (G3.69, T278: a
+    person's file in the launch folder was said as "launch/ (1 inside)"). A folder that holds nothing, or could not be
+    read, is named with / and which; a link is named by its own name and never followed. [] when d is not there or
+    could not be read."""
     try:
         names = sorted(os.listdir(d))
     except OSError:
@@ -8996,9 +8999,15 @@ def in_folder(d):
         q = os.path.join(d, n)
         if os.path.isdir(q) and not is_link(q):
             try:
-                out.append(f"{n}/ ({len(os.listdir(q))} inside)")
-            except OSError:
-                out.append(f"{n}/")
+                inner = os.listdir(q)
+            except OSError as e:
+                out.append(f"{n}/ (could not be read: {e.strerror})")
+                continue
+            deeper = in_folder(q) if inner else []
+            if deeper:
+                out.extend(os.path.join(n, x) for x in deeper)
+            else:
+                out.append(f"{n}/ (empty)")
         else:
             out.append(n)
     return out
@@ -9130,6 +9139,10 @@ def uninstall():
     places = our_places(script)
     made = read_made()          # G3.26: read before the list itself goes
     was_here = any(os.path.lexists(p) for p, _ in places)
+    # G3.70 (T279): which of the units and the copy were there before anything was removed: the first line says
+    # "removed" only of what was, never of what was not there
+    core = [p for p, kind in places if kind in ("copy", "unit", "plist")]
+    found = [p for p in core if path_state(p)[0] != "none"]
     if not MAC:
         env = user_env()
         run(["systemctl", "--user", "disable", BOOT_UNITS[1]], env=env)   # read stopped above; no stop from here on
@@ -9178,8 +9191,11 @@ def uninstall():
             os.rmdir(d)        # only when nothing is left in it
             went.append(d)
         except OSError:
-            inside = in_folder(d)
-            stayed.append((d, "it holds " + (", ".join(x.split("/ (")[0] for x in inside[:5])
+            try:            # the names at its top, as before G3.69: a folder of ours in it has its own line
+                inside = sorted(os.listdir(d))
+            except OSError:
+                inside = []
+            stayed.append((d, "it holds " + (", ".join(inside[:5])
                                              + (f" and {len(inside) - 5} more" if len(inside) > 5 else "")
                                              if inside else "something that could not be read")))
     # G3.26, G3.31: the folders setup made, by its own list, deepest first, each only when it is empty
@@ -9210,8 +9226,18 @@ def uninstall():
     elif untold:
         print("Tardigrade's timer and boot service are off. What of its files could not be read is named below, and "
               "is not said to be removed.")
-    else:
+    elif all(p in gone for p in core):
         print("Tardigrade's timer and boot service are off, and its units and installed copy are removed.")
+    elif not found:
+        print("Tardigrade's boot service, its record timer and its installed copy were not here, so uninstall removed "
+              "none of them.")
+    else:
+        absent = [p for p in core if p not in found]
+        print("Tardigrade's timer and boot service are off. "
+              + ("Of its units and installed copy, what was removed is listed under Removed"
+                 if any(p in gone for p in core) else
+                 "None of its units and its installed copy was removed; what is there is named below")
+              + ("; these were not here, so they were not removed: " + ", ".join(absent) if absent else "") + ".")
     if gone:
         print("Removed:")
         for x in gone:

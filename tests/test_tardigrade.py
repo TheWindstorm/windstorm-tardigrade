@@ -12589,6 +12589,65 @@ end(0)
         self.assertEqual(un.returncode, 0, out)
         self.assertFalse(os.path.exists(copy), out)
 
+    def test_G3_69_uninstall_names_each_file_it_leaves_in_the_launch_folder_by_its_name(self):
+        """T278, seen 2026-12-15 by a maintainer on Linux with released 0.1.11.1: a person's file in each folder
+        uninstall works in was kept, and named by its name in every folder but the launch folder under the state
+        folder, where uninstall said only "launch/ (1 inside)". Now a file left in one of Tardigrade's folders is
+        named by its path inside that folder at any depth, never only counted."""
+        self.stand_in_services()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        launch = self.state("launch")
+        os.makedirs(os.path.join(launch, "deeper"), exist_ok=True)
+        notes = {os.path.join(launch, "my-notes.txt"): "mine\n",
+                 os.path.join(launch, "deeper", "more-notes.txt"): "mine too\n"}
+        for path, text in notes.items():
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        rc, out = self.tg("uninstall")
+        self.assertEqual(rc, 0, out)
+        also = [ln for ln in out.split("\n") if ln.startswith(f"  also in {self.state('').rstrip(os.sep)}: ")]
+        self.assertEqual(len(also), 1, out)
+        for name in (os.path.join("launch", "my-notes.txt"), os.path.join("launch", "deeper", "more-notes.txt")):
+            self.assertIn(name, also[0].split(": ", 1)[1].split(", "), out)
+        self.assertNotIn(" inside)", out)
+        for path, text in notes.items():
+            self.assertEqual(fread(path), text, out)
+
+    def test_G3_70_uninstall_never_says_it_removed_a_unit_or_the_copy_that_was_not_there(self):
+        """T279, seen 2026-12-15 by a maintainer on macOS 13 with released 0.1.11.1: setup had made nothing, a
+        person's file sat in the installed copy's cache folder, and uninstall said "its units and installed copy
+        are removed", though none of them had been there. The already-off line was chosen only when nothing at all
+        was found, so the person's kept file led to the removed line; Linux runs the same code. Now uninstall says
+        "removed" only of what was there and went, and names what was not there."""
+        self.empty_home()
+        cache = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "__pycache__")
+        os.makedirs(cache)
+        note = os.path.join(cache, "my-notes.txt")
+        with open(note, "w", encoding="utf-8") as f:
+            f.write("mine\n")
+        rc, out = self.tg("uninstall")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Tardigrade's boot service, its record timer and its installed copy were not here, so "
+                      "uninstall removed none of them.", out)
+        self.assertNotIn("are removed", out)
+        self.assertNotIn("Removed:", out)
+        self.assertIn(note, out)
+        self.assertEqual(fread(note), "mine\n", out)
+        # set up, then the copy taken away by hand: the units went and are said so; the copy is said not there
+        os.remove(note)
+        self.stand_in_services()
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        os.remove(copy)
+        rc, out = self.tg("uninstall")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("are removed", out)
+        self.assertIn("Of its units and installed copy, what was removed is listed under Removed; these were not "
+                      f"here, so they were not removed: {copy}.", out)
+        self.assertNotIn(copy, self.removed_list(out), out)
+
     def uninstall_reading(self, line):
         """G5.79 (T281): setup, then uninstall with one line of the Windows stand-in (TARDIGRADE_FAKE_WINDOWS) on the
         installed copy. -> (the copy, uninstall's exit code, what it said)"""
