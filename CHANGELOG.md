@@ -119,6 +119,16 @@ Not yet released, for 0.1.12:
   the session-file read elsewhere. Now the arguments are read alone too and taken off the front, and every value
   comes from the environment alone; where the two reads do not agree, the environment counts as not read. Linux
   was not affected. No Mac has run this yet.
+- **The test suite runs on Windows, and every push runs it there (T243, #270).** CI has a job on windows-2025 with
+  native Python 3.9 and 3.14, PYTHONUTF8 and PYTHONIOENCODING taken away first, as on a person's Windows. The suite
+  imported nowhere but Linux and macOS: it asked for the account's number and for SIGHUP, which Windows does not
+  have, and for /tmp. Now it imports there, uses the system's temporary folder, and its loud stand-ins are .cmd
+  files. The run's home is moved by USERPROFILE too, which is where Python on Windows reads the home (it never reads
+  HOME there); the run's first test reads both on every system, and the guard stops, before its setUp, any test that
+  would start with the home outside the suite's own folder. A test that cannot run on Windows is marked with its
+  reason, and on Windows no test starts a child by a bare program name. The gate counts what passed, what was marked
+  as not run here and what failed; run_whole is green only when the three add up, and its green line says them.
+  Tardigrade itself is not changed by this: on Windows it still stops at its first act.
 
 ## 0.1.11 (2026-12-08)
 

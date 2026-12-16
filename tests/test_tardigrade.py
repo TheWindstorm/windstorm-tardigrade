@@ -1,7 +1,9 @@
 """Tests for Windstorm Tardigrade. Each test is named after the codon it proves (DNA-STRAND-MASTER-PLAN.md).
 
 They run a stand-in `claude` (tests/fake_claude.py) inside a private tmux folder and a private HOME, so no
-real session, no real tmux server and no service is touched. Linux only. Run: python3 -m unittest -v
+real session, no real tmux server and no service is touched. Linux only, but for the tests that read files: on Windows
+(G7.24, T243) the suite imports, the home is moved first, and each test that cannot run there is marked with its
+reason. Run: python3 -m unittest -v
 """
 import ast
 import errno
@@ -10,6 +12,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import pathlib
 import re
 import shlex
 import shutil
@@ -34,12 +37,18 @@ try:
     REAL_HOME = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
 except (ImportError, KeyError):
     REAL_HOME = os.path.realpath(os.path.expanduser("~"))
-TMP_ROOT = os.path.realpath(os.environ.get("TARDIGRADE_TEST_TMP", "/tmp"))
-if REAL_HOME != os.sep and (TMP_ROOT + os.sep).startswith(REAL_HOME + os.sep):
+# G7.24 (T243): on Windows there is no /tmp and no account number. The system's own temporary folder (TEMP) is used
+# there; it lies inside the account's profile, so it is the one part of that home the suite may use, as /tmp is on
+# Linux and macOS. Every other place inside the home still stops the run.
+WINDOWS = os.name == "nt"
+SYSTEM_TMP = tempfile.gettempdir() if WINDOWS else "/tmp"
+TMP_ROOT = os.path.realpath(os.environ.get("TARDIGRADE_TEST_TMP", SYSTEM_TMP))
+if REAL_HOME != os.sep and (TMP_ROOT + os.sep).startswith(REAL_HOME + os.sep) and not (
+        WINDOWS and (TMP_ROOT + os.sep).startswith(os.path.realpath(SYSTEM_TMP) + os.sep)):
     sys.exit("The suite stopped before making anything: its temporary folders (TARDIGRADE_TEST_TMP) would be inside "
              "the home of the account that runs it. Nothing was made or changed.")
 REAL_TMUX_DIRS = sorted({os.path.join(os.path.realpath(_d), f"tmux-{os.getuid()}")
-                         for _d in ("/tmp", os.environ.get("TMUX_TMPDIR") or "/tmp")})
+                         for _d in ("/tmp", os.environ.get("TMUX_TMPDIR") or "/tmp")}) if hasattr(os, "getuid") else []
 PROGRAMS = ("tmux", "systemctl", "crontab", "loginctl", "launchctl", "claude")
 
 
@@ -61,9 +70,13 @@ def _real_program(name):
 
 
 _REAL_TMUX = _real_program("tmux")      # read before this run's stand-ins come first on PATH
-RUN_HOME = tempfile.mkdtemp(prefix="tgrun", dir=os.environ.get("TARDIGRADE_TEST_TMP", "/tmp"))
+RUN_HOME = tempfile.mkdtemp(prefix="tgrun", dir=os.environ.get("TARDIGRADE_TEST_TMP", SYSTEM_TMP))
 os.makedirs(os.path.join(RUN_HOME, "home"))
 os.environ["HOME"] = os.path.join(RUN_HOME, "home")
+# G7.24 (T243): Python on Windows reads the home from USERPROFILE, never from HOME (os.path.expanduser); the move
+# sets it on every system, so that what a Windows Python would read is the run's home here too, and a check of it
+# means the same on every leg
+os.environ["USERPROFILE"] = os.path.join(RUN_HOME, "home")
 os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 # family rule 66 (e): SSH_AUTH_SOCK and DISPLAY name sockets the whole account shares; no child of the run gets them
 for _k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMUX", "TMUX_PANE", "SSH_AUTH_SOCK", "DISPLAY",
@@ -78,6 +91,12 @@ REAL_LINKS = os.path.join(RUN_HOME, "real")
 for _d in (STUBS, REAL_LINKS, os.path.join(RUN_HOME, "tmux")):
     os.makedirs(_d)
 for _n in PROGRAMS:
+    if WINDOWS:     # G7.24 (T243): a file with no extension is no program to Windows; a .cmd is found and run
+        with open(os.path.join(STUBS, _n + ".cmd"), "w") as _f:
+            _f.write(f'@echo off\n>>"{UNPLANNED}" echo {_n} %*\n'
+                     f">&2 echo the suite's guard: {_n} was reached and the test brought no {_n} of its own ({_n} %*)\n"
+                     "exit /b 97\n")
+        continue
     with open(os.path.join(STUBS, _n), "w") as _f:
         _f.write(f'#!/bin/sh\necho "{_n} $*" >> "{UNPLANNED}"\n'
                  f'echo "the suite\'s guard: {_n} was reached and the test brought no {_n} of its own ({_n} $*)" >&2\n'
@@ -368,7 +387,7 @@ def _on_signal(signum, _frame):
     os.kill(os.getpid(), signum)
 
 
-for _sig in (signal.SIGTERM, signal.SIGHUP):
+for _sig in (signal.SIGTERM, signal.SIGHUP) if hasattr(signal, "SIGHUP") else (signal.SIGTERM,):   # no SIGHUP on Windows
     signal.signal(_sig, _on_signal)
 import atexit  # noqa: E402
 atexit.register(_end_live)
@@ -533,6 +552,8 @@ def _python_own():
 
 
 _EXEMPT = _python_own()
+if WINDOWS:             # G7.24 (T243): the system's temporary folder, inside the profile there, is no part of the home
+    _EXEMPT = sorted(set(_EXEMPT) | {os.path.realpath(SYSTEM_TMP), TMP_ROOT})
 _PATH_EVENTS = {"open": (0,), "os.listdir": (0,), "os.scandir": (0,), "os.walk": (0,), "glob.glob": (0,),
                 "os.chmod": (0,), "os.chown": (0,), "os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,),
                 "os.utime": (0,), "os.truncate": (0,), "os.rename": (0, 1), "os.link": (0, 1), "os.symlink": (0, 1),
@@ -555,9 +576,18 @@ def _in_real_home(p):
     return _under(q, [REAL_HOME]) and not _under(q, _EXEMPT)
 
 
-def _child_hits(argv, env):
+def _first_word(line):
+    """the program of a Windows command line, read as Windows reads it: a quoted first word, or up to the first blank"""
+    line = line.lstrip()
+    if line.startswith('"'):
+        return line[1:].split('"', 1)[0]
+    return (line.split(None, 1) or [""])[0]
+
+
+def _child_hits(argv, env, executable=None, windows=WINDOWS):
     env = os.environ if env is None else env
-    if isinstance(argv, (str, bytes, os.PathLike)):
+    one_line = isinstance(argv, (str, bytes, os.PathLike))
+    if one_line:
         argv = [argv]
     argv = [os.fsdecode(a) if isinstance(a, (bytes, os.PathLike)) else str(a) for a in (argv or [])]
     line, hits = " ".join(argv)[:120], []
@@ -566,14 +596,28 @@ def _child_hits(argv, env):
         hits.append(f"a child with no HOME: {line}")
     elif os.path.realpath(home) == REAL_HOME:
         hits.append(f"a child handed the real home: {line}")
-    if not tdir or os.path.join(os.path.realpath(tdir), f"tmux-{os.getuid()}") in REAL_TMUX_DIRS:
+    if env.get("USERPROFILE") and os.path.realpath(env["USERPROFILE"]) == REAL_HOME:      # G7.24: Windows' home
+        hits.append(f"a child handed the real home as USERPROFILE: {line}")
+    if not tdir or (hasattr(os, "getuid")
+                    and os.path.join(os.path.realpath(tdir), f"tmux-{os.getuid()}") in REAL_TMUX_DIRS):
         hits.append(f"a child with no tmux folder of its own (TMUX_TMPDIR {tdir or 'not set'}): {line}")
     for name in PROGRAMS:
         found = shutil.which(name, path=os.defpath if path is None else path)
         if found and not _under(os.path.abspath(found), _TEMP_ROOTS):
             hits.append(f"a child whose PATH finds this machine's own {name} ({found}) before a stand-in: {line}")
             break
-    if argv and os.sep in argv[0] and os.path.basename(argv[0]) in PROGRAMS \
+    if windows:
+        # G7.24 (T243): Windows hands this hook the whole command line. A child is started by an absolute path
+        # only: a bare name (sh, bash, python, python3) is looked up in folders the test does not choose, the
+        # Microsoft Store's stand-in for python among them
+        prog = os.fsdecode(executable) if executable else _first_word(argv[0]) if one_line and argv else (
+            argv[0] if argv else "")
+        import ntpath
+        if prog and not ntpath.isabs(prog):
+            hits.append(f"a child started by a bare program name ({prog}), not by an absolute path: {line}")
+        elif os.path.splitext(ntpath.basename(prog))[0].lower() in PROGRAMS and not _under(prog, _TEMP_ROOTS):
+            hits.append(f"this machine's own {ntpath.basename(prog)}, by its path: {line}")
+    elif argv and os.sep in argv[0] and os.path.basename(argv[0]) in PROGRAMS \
             and not _under(os.path.abspath(argv[0]), _TEMP_ROOTS):
         hits.append(f"this machine's own {os.path.basename(argv[0])}, by its path: {line}")
     return hits
@@ -596,9 +640,9 @@ def _watch_hook(event, args):
                     WATCH["hits"].append(f"{event} in the home of the account that runs the suite: "
                                          f"{os.fsdecode(args[i])}")
         elif event == "subprocess.Popen":
-            WATCH["hits"] += _child_hits(args[1], args[3])
+            WATCH["hits"] += _child_hits(args[1], args[3], args[0])
         elif event in ("os.exec", "os.posix_spawn"):
-            WATCH["hits"] += _child_hits(args[1], args[2])
+            WATCH["hits"] += _child_hits(args[1], args[2], args[0])
     except Exception as e:                      # the hook never breaks the call it watches; it fails the test
         WATCH["hits"].append(f"the guard's hook itself failed at {event}: {e!r}")
 
@@ -645,10 +689,31 @@ def _watch_end(case):
 _case_run = unittest.TestCase.run
 
 
+def home_unmoved():
+    """G7.24 (T243): each home Python reads that is not inside the suite's own folders (the run's, or the running
+    test's own), as "what: where". Both ways are read on every system: HOME, as Linux and macOS read it, and
+    USERPROFILE, as Windows reads it (os.path.expanduser there never reads HOME), so that a move of HOME alone is
+    caught on every leg."""
+    import ntpath
+    import posixpath
+    own = [os.path.realpath(RUN_HOME)] + ([os.path.realpath(GUARD["tmp"])] if GUARD["tmp"] else [])
+    read = (("HOME, read on Linux and macOS", posixpath.expanduser("~")),
+            ("USERPROFILE, read on Windows", ntpath.expanduser("~")))
+    return [f"{what}: {got}" for what, got in read if not _under(os.path.realpath(got), own)]
+
+
 def _watched_run(self, result=None):
     before = dict(WATCH)
     WATCH.update(case=self, test=self._testMethodName, hits=[], mark=_unplanned_size())
     self.addCleanup(_watch_end, self)           # registered first, so it runs last, after the test's own cleanups
+    unmoved = home_unmoved()
+    if unmoved:
+        # G7.24 (T243): THE HOME FIRST. A test that would start with the home Python reads outside the suite's own
+        # folders is stopped before its setUp and its body: nothing of it runs, and it fails, naming the home
+        def stopped():
+            raise GuardRefused(f"guard: {self._testMethodName}: stopped before it began: the home Python reads is not "
+                               f"inside the suite's own folder ({RUN_HOME}): " + "; ".join(unmoved))
+        self.setUp = stopped
     try:
         return _case_run(self, result)
     finally:
@@ -702,7 +767,7 @@ class Base(unittest.TestCase):
         os.chmod(os.path.join(self.bin, "ps"), 0o755)
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="tg", dir=os.environ.get("TARDIGRADE_TEST_TMP", "/tmp"))
+        self.tmp = tempfile.mkdtemp(prefix="tg", dir=os.environ.get("TARDIGRADE_TEST_TMP", SYSTEM_TMP))
         GUARD.update(tmp=self.tmp, test=self._testMethodName, caught=[])
         self.addCleanup(self.guard_end)
         self.pids, self.loose = [], []
@@ -12367,7 +12432,7 @@ end(0)
         self.assertIn("Python 3.9 or newer", fread(os.path.join(ROOT, "README.md")))
         self.assertIn("Python 3.9 or newer", fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")))
         wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
-        matrix = re.findall(r'(?m)^        python: \[(.*?)\]', wf)
+        matrix = re.findall(r'(?m)^        python: \[(.*?)\]', workflow_jobs(wf)["test"])     # the Linux job's
         self.assertEqual(len(matrix), 1)
         runs = [tuple(int(x) for x in v.strip().strip('"').split(".")) for v in matrix[0].split(",")]
         self.assertEqual(min(runs), (3, 9), "CI runs the suite at the floor")
@@ -16945,7 +17010,35 @@ print(json.dumps(out))
 
 
 
+class Home(unittest.TestCase):
+    """G7.24 (T243): the run's first test (load_tests puts this class first)"""
+
+    def test_G7_24_before_any_other_test_the_home_python_reads_is_inside_the_suites_own_folder(self):
+        """The Windows design (2026-12-06) read the suite at 4a4e06f: the run's home was moved by HOME alone, and
+        Python on Windows reads the home from USERPROFILE (os.path.expanduser there never reads HOME), so a run there
+        would have had the real profile as its home. Read here both ways on every system, so that a move of HOME alone
+        fails on Linux too; and this is the runner's first test."""
+        import ntpath
+        import posixpath
+        own = os.path.realpath(RUN_HOME)
+        read = {"this Python's own (os.path.expanduser)": os.path.expanduser("~"),
+                "HOME, as Linux and macOS read it": posixpath.expanduser("~"),
+                "USERPROFILE, as Windows reads it": ntpath.expanduser("~")}
+        self.assertEqual({k: v for k, v in read.items() if not _under(os.path.realpath(v), [own])}, {},
+                         f"the home Python reads is not inside the suite's own folder ({own})")
+        self.assertNotEqual(os.path.realpath(os.path.expanduser("~")), REAL_HOME)
+        self.assertEqual(home_unmoved(), [], "the guard's own read agrees")
+        # before any other test: of every test this file holds, in the runner's order, this one comes first
+        whole = unittest.TestLoader().loadTestsFromModule(sys.modules[self.__class__.__module__])
+
+        def flat(suite):
+            for t in suite:
+                yield from (flat(t) if isinstance(t, unittest.TestSuite) else [t])
+        self.assertEqual(next(flat(whole)).id(), self.id(), "the run's first test is the read of the home")
+
+
 class Tests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs Linux: it reads /proc and stops a run by SIGTERM")
     def test_G7_1_a_run_stopped_part_way_leaves_nothing_behind(self):
         """a real run of one test, stopped by SIGTERM once its tmux server is up, as `timeout` stops it"""
         parent = tempfile.mkdtemp(prefix="tgstop")
@@ -17026,8 +17119,10 @@ class Tests(unittest.TestCase):
                          'if __name__ == "__main__":\n    res = os.environ.pop("TARDIGRADE_RUN_RESULT", None)\n'
                          f"    prog = {main}\n"
                          '    print("gate: 0 named test(s) passed in this run")\n    if res:\n'
-                         '        with open(res, "w") as f:\n'
-                         '            json.dump({"ran": prog.result.testsRun, "ok": prog.result.wasSuccessful()}, f)\n'
+                         '        r = prog.result\n        with open(res, "w") as f:\n'
+                         '            json.dump({"ran": r.testsRun, "ok": r.wasSuccessful(), "marked": len(r.skipped),\n'
+                         '                       "failed": len(r.failures) + len(r.errors),\n'
+                         '                       "passed": r.testsRun - len(r.skipped) - len(r.failures) - len(r.errors)}, f)\n'
                          "    sys.exit(0 if prog.result.wasSuccessful() else 1)\n")
             return f
 
@@ -17035,12 +17130,12 @@ class Tests(unittest.TestCase):
             r = subprocess.run([sys.executable, "-I", "-B", run_whole, *a], capture_output=True, text=True, timeout=120)
             return r.returncode, (r.stdout + r.stderr).strip().splitlines()[-1], r.stdout + r.stderr
         green = ("run_whole: GREEN: {0} tests defined and {0} run, exit 0, the summary, the gate's line and the run's "
-                 "own result are there.")
+                 "own result are there: {1} passed, {2} marked as not run here, 0 failed.")
         # the control: a run that passes is green; a test skipped on a condition of the machine counts as run
-        self.assertEqual(whole(planted("pass"))[:2], (0, green.format(3)))
-        self.assertEqual(whole(planted('self.skipTest("a real program is not here")'))[:2], (0, green.format(3)))
+        self.assertEqual(whole(planted("pass"))[:2], (0, green.format(3, 3, 0)))
+        self.assertEqual(whole(planted('self.skipTest("a real program is not here")'))[:2], (0, green.format(3, 2, 1)))
         self.assertEqual(whole(planted("pass", "\n\nclass B(A):\n    def test_4(self):\n        pass\n"))[:2],
-                         (0, green.format(7)))                  # B runs A's three as well: counted as unittest does
+                         (0, green.format(7, 7, 0)))            # B runs A's three as well: counted as unittest does
         # a run that ends early with exit 0: no summary, no gate line, no result
         rc, last, out = whole(planted("os._exit(0)"))
         self.assertEqual((rc, last), (1, 'run_whole: NOT GREEN: the runner\'s summary line ("Ran N tests in ...") is not '
@@ -17073,11 +17168,13 @@ class Tests(unittest.TestCase):
         end = fread(here).rsplit('\nif __name__ == "__main__":\n', 1)[1]
         self.assertRegex(end, r'(?s)print\(f"gate: \{len\(gate_named\(\) & PASSED\)\} named test\(s\) passed in this '
                          r'run"\)\n    ok = prog\.result\.wasSuccessful\(\) and not bad\n    if res and whole:[^\n]*\n        with open\(res, "w"\) as f:\n'
-                         r'            json\.dump\(\{"ran": prog\.result\.testsRun, "ok": ok\}, f\)\n'
+                         r'            json\.dump\(\{"ran": prog\.result\.testsRun, "ok": ok, \*\*\{k: counts\[k\] for k in '
+                         r'\("passed", "marked", "failed"\)\}\}, f\)\n'
                          r'    sys\.exit\(0 if ok else 1\)\n$')
-        # the step that decides in CI is run_whole, and no step runs the test file by itself
+        # the step that decides in CI is run_whole, in each job that runs the suite (on Linux and, G7.24, on
+        # Windows), and no step runs the test file by itself
         wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
-        self.assertEqual(re.findall(r"(?m)^\s+- run: (python\S* .*)$", wf), ["python -B tests/run_whole.py"])
+        self.assertEqual(re.findall(r"(?m)^\s+(?:- run: )?(python\S* .*tests/.*)$", wf), ["python -B tests/run_whole.py"] * 2)
         self.assertNotIn("tests/test_tardigrade.py", wf)
 
     def test_G7_12_a_pass_that_a_test_prints_is_not_counted(self):
@@ -17100,6 +17197,7 @@ class Tests(unittest.TestCase):
         self.assertEqual((len(bad), here), (1, []), bad)
         self.assertIn("test_no_such_test: did not pass in this run", bad[0])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs Linux: it reads /proc")
     def test_G7_2_a_check_that_a_process_is_gone_waits_for_its_exit_and_still_catches_one_that_stays(self):
         mark = f"tg-g72-{uuid.uuid4().hex[:8]}"
         def mine():
@@ -17127,6 +17225,7 @@ class Tests(unittest.TestCase):
         stays.kill()
         stays.wait()
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "needs Linux: it reads /proc and blocks POSIX signals")
     def test_G7_10_the_cleanup_of_a_stopped_run_ends_what_its_run_in_flight_starts_as_it_is_stopped(self):
         # T84: G7.1 failed under load (and once alone) on a session the tool's revive brought back while the run was
         # being stopped: its tmux server was started after the cleanup's one scan. Planted here without the tool: a
@@ -17198,6 +17297,138 @@ class Tests(unittest.TestCase):
                 for pid in left:                                     # find() lists what names tmp, shown again here
                     signal_mine(pid, signal.SIGKILL, tmp, test=self._testMethodName)
                 time.sleep(0.1)
+
+    def test_G7_24_the_guard_stops_a_test_that_starts_with_the_home_unmoved_or_starts_a_child_by_a_bare_name(self):
+        """T243. A planted test that would start with the home Python reads left at the account's own (by HOME, by
+        USERPROFILE, or both) is stopped by the guard before its body: nothing of it runs, and it fails, naming the
+        home. On Windows a child started by a bare program name (sh, bash, python, python3) fails the test that
+        started it; only an absolute path is taken."""
+        from unittest import mock
+        ran = []
+        for what in ("HOME", "USERPROFILE", "HOME and USERPROFILE"):
+            with mock.patch.dict(os.environ, {k: REAL_HOME for k in what.split(" and ")}):
+                res = planted(lambda: ran.append(what))
+            self.assertEqual(ran, [], f"{what} left at the real home: the planted test's body ran")
+            self.assertEqual((res.testsRun, len(res.failures), len(res.errors)), (1, 1, 0), (what, res.errors))
+            self.assertIn("guard: test_planted: stopped before it began: the home Python reads is not inside the "
+                          "suite's own folder", res.failures[0][1])
+            self.assertIn(REAL_HOME, res.failures[0][1])
+        # the control: with the home moved, the same planted test runs and passes
+        res = planted(lambda: ran.append("moved"))
+        self.assertEqual((ran, res.testsRun, res.wasSuccessful()), (["moved"], 1, True), res.failures)
+        # a child by a bare name, as Windows hands the guard its command line (one string) or as a list
+        env = dict(os.environ)
+        for argv, bare in ((["python", "-c", "pass"], "python"), ("python3 -c pass", "python3"),
+                           ('sh -c "exit 0"', "sh"), ("bash", "bash"), ('"C:\\Program Files\\Py\\python.exe" -c pass', ""),
+                           (["C:\\Python314\\python.exe", "-c", "pass"], ""), ("C:\\Git\\bin\\bash.exe -c true", "")):
+            said = [h for h in _child_hits(argv, env, windows=True) if "bare program name" in h]
+            self.assertEqual([h.split(":", 1)[0] for h in said],
+                             [f"a child started by a bare program name ({bare}), not by an absolute path"] if bare else [],
+                             argv)
+            self.assertEqual([h for h in _child_hits(argv, env, windows=False) if "bare program name" in h], [])
+        self.assertEqual([h for h in _child_hits("python -c pass", env, "C:\\Python39\\python.exe", windows=True)
+                          if "bare program name" in h], [], "the program named by its absolute path")
+        # and a real one: on Windows the guard fails the planted test that starts it; elsewhere it passes
+        res = planted(lambda: subprocess.run(["tg-no-such-program"], capture_output=True))
+        if WINDOWS:
+            self.assertEqual(len(res.failures), 1, res.errors)
+            self.assertIn("a child started by a bare program name (tg-no-such-program)", res.failures[0][1])
+        else:
+            self.assertTrue(res.wasSuccessful(), res.failures)
+
+    def test_G7_24_the_gate_counts_what_ran_what_was_marked_with_its_reason_and_what_failed(self):
+        """T243. On Windows most tests cannot run and are marked with their reason; a green line that does not say
+        how many ran hides that. The run's own result counts each test once, as passed, marked or failed, and
+        run_whole is green only when the three are there and add up to the tests the file defines, and says them."""
+        run_whole = os.path.join(ROOT, "tests", "run_whole.py")
+        sys.path.insert(0, os.path.dirname(run_whole))
+        self.addCleanup(sys.path.remove, os.path.dirname(run_whole))
+        import run_whole as rw
+        lines = "Ran 3 tests in 0.1s\nOK\ngate: 0 named test(s) passed in this run\n"
+        good = {"ran": 3, "ok": True, "passed": 1, "marked": 2, "failed": 0}
+        self.assertEqual(rw.verdict(0, lines, good, 3), [])
+        for what, result in (("no counts", {"ran": 3, "ok": True}),
+                             ("no failed", {k: v for k, v in good.items() if k != "failed"}),
+                             ("not a number", dict(good, marked="2")),
+                             ("below zero", dict(good, passed=-1, marked=4)),
+                             ("not adding up", dict(good, passed=2)),
+                             ("a failure said beside ok", dict(good, passed=0, failed=1))):
+            self.assertNotEqual(rw.verdict(0, lines, result, 3), [], what)
+        self.assertEqual(rw.verdict(0, lines, dict(good, passed=2), 3),
+                         ["the run's own counts do not add up: 2 passed, 2 marked and 0 failed are not the 3 tests it "
+                          "ran"])
+        # this file's result class: each test once, by its whole id
+        planted = type("PlantedCounts", (unittest.TestCase,), {
+            "test_a": lambda s: None,
+            "test_b": unittest.skip("needs Linux")(lambda s: None),
+            "test_c": lambda s: s.skipTest("needs Linux"),
+            "test_d": lambda s: s.skipTest("needs tmux"),
+            "test_e": lambda s: s.fail("planted"),
+            "test_f": lambda s: 1 / 0,
+            "test_g": unittest.expectedFailure(lambda s: None),             # an unexpected success: failed
+            "test_h": unittest.expectedFailure(lambda s: s.fail("planted")),  # an expected failure: passed
+        })
+        import io
+        result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=Kept, verbosity=0).run(
+            unittest.TestLoader().loadTestsFromTestCase(planted))
+        c = result.counted()
+        self.assertEqual(c, {"ran": 8, "passed": 2, "marked": 3, "failed": 3,
+                             "marks": {"needs Linux": 2, "needs tmux": 1}})
+        self.assertEqual(counted_line(c), "gate: 8 tests: 2 passed, 3 marked as not run here, 3 failed (marked: 2: "
+                                          "needs Linux; 1: needs tmux)")
+        # a failed subtest is one failed test, however many of its parts failed
+        def parts(s):
+            for i in range(3):
+                with s.subTest(i):
+                    s.assertEqual(i, -1)
+        result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=Kept, verbosity=0).run(
+            unittest.TestLoader().loadTestsFromTestCase(type("PlantedParts", (unittest.TestCase,), {"test_p": parts})))
+        self.assertEqual((len(result.failures), result.counted()["failed"], result.counted()["ran"]), (3, 1, 1))
+        # through run_whole: the green line says the three counts
+        d = tempfile.mkdtemp(prefix="tgcount")
+        self.addCleanup(shutil.rmtree, d, True)
+        f = os.path.join(d, "planted_counts.py")
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write("import json\nimport os\nimport sys\nimport unittest\n\n\nclass A(unittest.TestCase):\n"
+                     "    def test_1(self):\n        pass\n\n    def test_2(self):\n        self.skipTest('needs Linux')\n\n\n"
+                     'if __name__ == "__main__":\n    res = os.environ.pop("TARDIGRADE_RUN_RESULT", None)\n'
+                     "    r = unittest.main(exit=False, verbosity=2).result\n"
+                     '    print("gate: 0 named test(s) passed in this run")\n'
+                     '    with open(res, "w") as fh:\n'
+                     '        json.dump({"ran": r.testsRun, "ok": r.wasSuccessful(), "passed": 1, "marked": 1, "failed": 0}, fh)\n'
+                     "    sys.exit(0)\n")
+        r = subprocess.run([sys.executable, "-I", "-B", run_whole, f], capture_output=True, text=True, timeout=120)
+        self.assertEqual((r.returncode, (r.stdout + r.stderr).strip().splitlines()[-1]),
+                         (0, "run_whole: GREEN: 2 tests defined and 2 run, exit 0, the summary, the gate's line and the "
+                             "run's own result are there: 1 passed, 1 marked as not run here, 0 failed."), r.stdout + r.stderr)
+
+    def test_G7_24_every_push_runs_the_suite_on_windows_2025_with_python_3_9_and_3_14_and_utf8_mode_not_forced(self):
+        """T243. The repository had one CI workflow and no Windows leg (2026-12-10)."""
+        wf = fread(os.path.join(ROOT, ".github", "workflows", "tests.yml"))
+        self.assertEqual(windows_leg_problems(wf), [])
+        self.assertEqual(workflow_problems(wf), [], "the Windows job keeps G7.5's rules: a named image, one run per head")
+        # the check itself: each of these must be refused
+        job = workflow_jobs(wf)["windows"]
+        bad = {"no Windows job": wf.replace(job, ""),
+               "windows-latest": wf.replace("runs-on: windows-2025", "runs-on: windows-latest"),
+               "an older image": wf.replace("runs-on: windows-2025", "runs-on: windows-2022"),
+               "no floor": wf.replace('python: ["3.9", "3.14"]', 'python: ["3.14"]'),
+               "not the newest": wf.replace('python: ["3.9", "3.14"]', 'python: ["3.9", "3.13"]'),
+               "UTF-8 mode forced": wf.replace("      - shell: pwsh\n", "      - shell: pwsh\n        env:\n"
+                                               "          PYTHONUTF8: 1\n", 1),
+               "the encoding set": wf.replace("Remove-Item Env:PYTHONUTF8, Env:PYTHONIOENCODING -ErrorAction "
+                                              "SilentlyContinue", "$env:PYTHONIOENCODING = 'utf-8'"),
+               "a filtered run": wf.replace("          python -B tests/run_whole.py", "          python -B -m unittest "
+                                            "tests.test_tardigrade.Strand"),
+               "the Python by its -X": wf.replace("          python -B tests/run_whole.py", "          python -X utf8 -B "
+                                                  "tests/run_whole.py")}
+        for what, text in bad.items():
+            self.assertNotEqual(text, wf, f"{what}: the stand-in workflow is the real one")
+            self.assertNotEqual(windows_leg_problems(text), [], f"{what} passed")
+        # on that leg itself: neither setting is there and UTF-8 mode is off
+        if WINDOWS and os.environ.get("GITHUB_ACTIONS") == "true":
+            self.assertEqual([k for k in ("PYTHONUTF8", "PYTHONIOENCODING") if k in os.environ], [])
+            self.assertEqual(sys.flags.utf8_mode, 0)
 
 
 class Signals(Base):
@@ -18160,6 +18391,9 @@ class Strand(unittest.TestCase):
     def test_G5_13_the_repositorys_own_catalog_entry_is_pinned_to_the_commit_its_release_tag_points_to(self):
         """T64: a `./` source hands out whatever the default branch holds under a released label; a `sha` that is an
         annotated tag's own id is not a commit, and git only warns about it"""
+        git_path = shutil.which("git")       # G7.24 (T243): a child is started by its absolute path, never a bare name
+        if not git_path:
+            self.skipTest("needs git: it is not on this machine's PATH")
         cat = json.loads(fread(os.path.join(ROOT, ".claude-plugin", "marketplace.json")))
         mine = [e for e in cat.get("plugins", []) if e.get("name") == "windstorm-tardigrade"]
         self.assertEqual(len(mine), 1, "the entry is there once: pinned, never removed")
@@ -18168,20 +18402,21 @@ class Strand(unittest.TestCase):
         self.assertEqual(catalog_entry_problems(mine[0], lambda ref: catalog_ref_commit(ROOT, url, ref)), [])
         # the check itself: each of these must be refused
         tmp = tempfile.mkdtemp(prefix="tgcat")
-        self.addCleanup(shutil.rmtree, tmp, True)
-        git = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
-               "-c", "tag.gpgsign=false"]
+        self.addCleanup(remove_tree, tmp)       # git's objects are read-only on Windows: a silent rmtree left them
+        git = [git_path, "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c",
+               "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
         for a in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "one"], ["tag", "-a", "v9.9.9", "-m", "a release"],
                   ["tag", "v9.9.8"]):
             subprocess.run(git + a, check=True, capture_output=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull})
-        ask = lambda *a: subprocess.run(["git", "-C", tmp] + list(a), capture_output=True, text=True).stdout.strip()
+        ask = lambda *a: subprocess.run([git_path, "-C", tmp] + list(a), capture_output=True, text=True).stdout.strip()
         commit, tag_id = ask("rev-parse", "HEAD"), ask("rev-parse", "refs/tags/v9.9.9")
         self.assertNotEqual(commit, tag_id, "the stand-in release tag is an annotated one")
         self.assertEqual(catalog_ref_commit(tmp, "", "v9.9.9"), commit)
         self.assertEqual(catalog_ref_commit(tmp, "", "v9.9.8"), commit, "a plain tag is its commit")
-        self.assertEqual(catalog_ref_commit("", "file://" + tmp, "v9.9.9"), commit, "asked of the remote: the commit too")
-        self.assertEqual(catalog_ref_commit("", "file://" + tmp, "v9.9.8"), commit)
-        self.assertIsNone(catalog_ref_commit(tmp, "file://" + tmp, "v9.9.7"), "no such tag: no answer, never a guess")
+        url = pathlib.Path(tmp).as_uri()       # file:///tmp/... on Linux and macOS, file:///C:/... on Windows
+        self.assertEqual(catalog_ref_commit("", url, "v9.9.9"), commit, "asked of the remote: the commit too")
+        self.assertEqual(catalog_ref_commit("", url, "v9.9.8"), commit)
+        self.assertIsNone(catalog_ref_commit(tmp, url, "v9.9.7"), "no such tag: no answer, never a guess")
         where = lambda ref: catalog_ref_commit(tmp, "", ref)
         good = {"name": "x", "source": {"source": "url", "url": "https://github.com/o/r.git", "ref": "v9.9.9", "sha": commit}}
         self.assertEqual(catalog_entry_problems(good, where), [])
@@ -18211,17 +18446,27 @@ class Strand(unittest.TestCase):
         self.assertEqual(bad, [], "an issue is the issue's number, or null where none is filed")
 
 
+def remove_tree(path):
+    """removes a folder a test made, read-only files too (Windows marks git's objects read-only, and a plain
+    rmtree there fails on them); a folder still there afterwards is an error, never a leftover nobody hears of"""
+    def again(func, p, _err):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    shutil.rmtree(path, **({"onexc": again} if sys.version_info >= (3, 12) else {"onerror": again}))
+
+
 def catalog_ref_commit(root, url, ref):
     """the commit a release tag points to (G5.13, T64): from this clone when the tag is in it, else asked of the
     remote; None when neither says. An annotated tag's own id is never the answer."""
+    git = shutil.which("git") or "git"      # by its absolute path where it is found (G7.24)
     if root:
-        r = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", f"refs/tags/{ref}^{{commit}}"],
+        r = subprocess.run([git, "-C", root, "rev-parse", "--verify", "--quiet", f"refs/tags/{ref}^{{commit}}"],
                            capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
     if not url:
         return None
-    r = subprocess.run(["git", "ls-remote", url, f"refs/tags/{ref}", f"refs/tags/{ref}^{{}}"],
+    r = subprocess.run([git, "ls-remote", url, f"refs/tags/{ref}", f"refs/tags/{ref}^{{}}"],
                        capture_output=True, text=True, timeout=120)
     got = dict(reversed(line.split("\t", 1)) for line in r.stdout.splitlines() if "\t" in line)
     return got.get(f"refs/tags/{ref}^{{}}") or got.get(f"refs/tags/{ref}")       # the peeled line is the commit
@@ -18295,6 +18540,41 @@ def workflow_problems(wf):
             out.append(f"an older run is ended on main or a release branch, or nowhere: {cancel}")
     if len(re.findall(r"(?m)^concurrency:", wf)) + len(re.findall(r"(?m)^    concurrency:", wf)) != 1:
         out.append("more than one concurrency group")
+    return out
+
+
+def workflow_jobs(wf):
+    """{job name: its text}, the jobs cut as workflow_problems cuts them (G7.24)"""
+    import re
+    jobs = re.split(r"(?m)^(?=  [A-Za-z_][\w-]*:\s*$)", wf.split("\njobs:\n", 1)[1]) if "\njobs:\n" in wf else []
+    return {j.split(":", 1)[0].strip(): j for j in jobs if j.strip()}
+
+
+def windows_leg_problems(wf):
+    """what in a workflow breaks G7.24 (T243): one job runs the suite on windows-2025 (never latest), with native
+    Python 3.9 and the newest released, through run_whole, PYTHONUTF8 and PYTHONIOENCODING taken away first and set
+    nowhere; read as text, as workflow_problems reads"""
+    import re
+    out = []
+    win = [j for j in workflow_jobs(wf).values() if re.search(r"(?m)^    runs-on:\s*windows", j)]
+    if len(win) != 1:
+        return [f"{len(win)} jobs run on Windows: one runs the suite there"]
+    job = win[0]
+    if re.findall(r"(?m)^    runs-on:\s*(.*?)\s*$", job) != ["windows-2025"]:
+        out.append("the Windows job does not run on windows-2025")
+    m = re.findall(r'(?m)^        python: \[(.*?)\]', job)
+    runs = sorted(tuple(int(x) for x in v.strip().strip('"').split(".")) for v in m[0].split(",")) if len(m) == 1 else []
+    if runs != sorted({(3, 9), NEWEST_PYTHON}):
+        out.append(f"the Windows job's Pythons are {runs or 'not named'}, not the floor and the newest released")
+    if not re.search(r"(?m)^      - uses: actions/setup-python@v\d+\n        with:\n          python-version: "
+                     r"\$\{\{ matrix\.python \}\}\n", job):
+        out.append("the Windows job does not set up the matrix's Python alone")
+    if "\n      - shell: pwsh\n        run: |\n          Remove-Item Env:PYTHONUTF8, Env:PYTHONIOENCODING -ErrorAction " \
+            "SilentlyContinue\n          python -B tests/run_whole.py\n" not in job:
+        out.append("the Windows job does not run python -B tests/run_whole.py with PYTHONUTF8 and PYTHONIOENCODING "
+                   "taken away first")
+    if re.search(r"PYTHONUTF8\s*[:=]|PYTHONIOENCODING\s*[:=]|-X\s*utf8", wf):
+        out.append("UTF-8 mode or the streams' encoding is set in the workflow")
     return out
 
 
@@ -18407,18 +18687,67 @@ def runner_problems(named, passed, skipped):
 
 class Kept(unittest.TextTestResult):
     """G7.3, G7.12: the outcomes the gate counts, taken from the runner itself and never from the text of its report
-    (a test can write into that text)"""
+    (a test can write into that text). G7.24 (T243): and each test's one outcome, by its whole id: passed, marked as
+    not run here (with its reason), or failed (a failure, an error, a failed subtest or an unexpected success)"""
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        self.passed_names, self.skip_reasons = set(), {}
+        self.passed_names, self.skip_reasons, self.outcome = set(), {}, {}
 
     def addSuccess(self, test):
         super().addSuccess(test)
         self.passed_names.add(test.id().rsplit(".", 1)[-1])
+        self.outcome.setdefault(test.id(), "passed")
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
         self.skip_reasons[test.id().rsplit(".", 1)[-1]] = reason
+        self.outcome[test.id()] = ("marked", reason)
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self.outcome[test.id()] = "failed"
+
+    def addError(self, test, err):
+        super().addError(test, err)
+        self.outcome[test.id()] = "failed"
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is not None:
+            self.outcome[test.id()] = "failed"
+
+    def addExpectedFailure(self, test, err):
+        super().addExpectedFailure(test, err)
+        self.outcome.setdefault(test.id(), "passed")
+
+    def addUnexpectedSuccess(self, test):
+        super().addUnexpectedSuccess(test)
+        self.outcome[test.id()] = "failed"
+
+    def counted(self):
+        """G7.24: {"ran", "passed", "marked", "failed", "marks": {reason: how many}}; "ran" is the runner's own count,
+        which holds the marked ones too"""
+        said = list(self.outcome.values())
+        marks = {}
+        for o in said:
+            if isinstance(o, tuple):
+                marks[o[1]] = marks.get(o[1], 0) + 1
+        return {"ran": self.testsRun, "passed": said.count("passed"), "marked": sum(marks.values()),
+                "failed": said.count("failed"), "marks": dict(sorted(marks.items(), key=lambda m: (-m[1], m[0])))}
+
+
+def counted_line(c):
+    """G7.24 (T243): the gate's count, one line: what ran, what was marked as not run here and why, what failed"""
+    why = "; ".join(f"{n}: {reason}" for reason, n in c["marks"].items())
+    return (f"gate: {c['ran']} tests: {c['passed']} passed, {c['marked']} marked as not run here, {c['failed']} failed"
+            + (f" (marked: {why})" if why else ""))
+
+
+def load_tests(loader, tests, pattern):
+    """G7.24 (T243): the run's first test is the read of the home (class Home); then every other, in the runner's
+    own order. The same tests, only one class moved to the front."""
+    first = [t for t in tests if any(type(x) is Home for x in t)]
+    return unittest.TestSuite(first + [t for t in tests if not any(type(x) is Home for x in t)])
 
 
 if __name__ == "__main__":
@@ -18434,10 +18763,12 @@ if __name__ == "__main__":
         print("GATE:", line)
     if here:
         print(f"gate: {len(here)} named test(s) not run here: " + "; ".join(here))
+    counts = prog.result.counted()          # G7.24 (T243): what ran, what was marked and why, what failed
+    print(counted_line(counts))
     if whole:
         print(f"gate: {len(gate_named() & PASSED)} named test(s) passed in this run")
     ok = prog.result.wasSuccessful() and not bad
     if res and whole:           # the last thing a finished whole run does
         with open(res, "w") as f:
-            json.dump({"ran": prog.result.testsRun, "ok": ok}, f)
+            json.dump({"ran": prog.result.testsRun, "ok": ok, **{k: counts[k] for k in ("passed", "marked", "failed")}}, f)
     sys.exit(0 if ok else 1)

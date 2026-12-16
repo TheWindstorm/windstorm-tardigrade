@@ -3533,7 +3533,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G7_24_before_any_other_test_the_home_python_reads_is_inside_the_suites_own_folder",
    "proven": "",
    "issue": 270,
    "moved_why": "moved 0.1.13 to 0.1.12 on the skills' department head's ruling of 2026-12-13: 0.1.12 is the Windows release, after the owner's order of that day that every plugin works on Windows",

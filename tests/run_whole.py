@@ -12,7 +12,9 @@ So the run is a child of this file, and green is decided here, outside it. All o
   - the finished run wrote its own result (a file only its last statement writes; a line a test prints is not it);
   - N is the number of tests the file defines, read from the file's syntax: every test method of every TestCase
     class, inherited ones too. unittest's "Ran N" counts a skipped test as run, so a test skipped on a condition of
-    the machine does not change the count.
+    the machine does not change the count;
+  - the run's own result counts each test once, as passed, marked as not run here (a skip, with its reason), or
+    failed, and the three add up to N (G7.24, T243: on Windows most tests are marked, and the count says how many).
 A run with a filter (-k, a test's name) decides nothing, and this file takes none.
 """
 import ast
@@ -27,6 +29,7 @@ import tempfile
 SUMMARY = re.compile(r"^Ran (\d+) tests? in \d")
 OK = re.compile(r"^OK( \(.*\))?$")
 GATE_LINE = re.compile(r"^gate: \d+ named test\(s\) passed in this run$")
+COUNTS = ("passed", "marked", "failed")
 
 
 def defined(path):
@@ -73,6 +76,13 @@ def verdict(code, text, result, count):
         why.append("the run's own result does not say it passed")
     elif result.get("ran") != count:
         why.append(f"the run's own result counts {result.get('ran')} tests run; the file defines {count}")
+    elif not all(type(result.get(k)) is int and result[k] >= 0 for k in COUNTS):
+        why.append("the run's own result does not count what passed, what was marked as not run here and what failed")
+    elif sum(result[k] for k in COUNTS) != count:
+        why.append(f"the run's own counts do not add up: {result['passed']} passed, {result['marked']} marked and "
+                   f"{result['failed']} failed are not the {count} tests it ran")
+    elif result["failed"]:
+        why.append(f"the run's own result counts {result['failed']} failed")
     return why
 
 
@@ -92,9 +102,13 @@ def main(argv):
 
     def hand_on(signum, _frame):        # a stop of this file is a stop of the run: handed on to that one process
         if run.poll() is None:
-            run.send_signal(signum)
-    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(s, hand_on)
+            try:
+                run.send_signal(signum)
+            except ValueError:          # Windows hands on SIGTERM alone: any other stop ends the run that way
+                run.terminate()
+    for s in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):     # Windows has no SIGHUP
+        if s is not None:
+            signal.signal(s, hand_on)
     kept = bytearray()
     while True:
         chunk = run.stdout.read1(65536)
@@ -122,7 +136,8 @@ def main(argv):
         print("run_whole: NOT GREEN: " + "; ".join(why) + ".")
         return 1
     print(f"run_whole: GREEN: {count} tests defined and {count} run, exit 0, the summary, the gate's line and the "
-          "run's own result are there.")
+          f"run's own result are there: {result['passed']} passed, {result['marked']} marked as not run here, "
+          f"{result['failed']} failed.")
     return 0
 
 
