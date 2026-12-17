@@ -17267,13 +17267,13 @@ class WindowsRecordReal(unittest.TestCase):
         env = dict(os.environ, PYTHONHOME=sys.base_prefix)
         sleep = [sys.executable, "-c", "import time; time.sleep(120)"]
         # A starts B and ends at once: B's parent pid names a process that is gone
+        # (B ends by itself after 20 s: it is A's child, not this test's, so this test sends it nothing)
         a = subprocess.run([sys.executable, "-c", "import subprocess, sys; p = subprocess.Popen(sys.argv[1:], "
                             "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
-                            "print(p.pid)"] + sleep, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, timeout=60)
+                            "print(p.pid)", sys.executable, "-c", "import time; time.sleep(20)"], env=env,
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
         self.assertEqual(a.returncode, 0, a.stderr)
         b = int(a.stdout.strip())
-        self.addCleanup(lambda: subprocess.run(["taskkill", "/F", "/PID", str(b)], capture_output=True))
         c = subprocess.Popen(sleep, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)      # C: this test's own child, made after this process
         self.addCleanup(c.wait)
