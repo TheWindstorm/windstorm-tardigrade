@@ -4031,6 +4031,20 @@
    "issue": 338,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T289",
+   "seen": "2026-12-17, seen on a Linux machine with many sessions: three sessions revived (2026-12-13) with no name passed and the wake note on. The note was each one's first message after the start, and the note's opening became each session's title within hours (Claude Code 2.1.346, read from the conversations' own records); it was carried over at later restarts, so every tool that reads session names now shows the wake note. The README and the skill promise that a revived session comes back as itself. Kind FALSE. A limit on any cure: the recorded names of those three were Claude Code's own titles, not names a person gave, so passing the recorded name at the start would pin a title nobody chose. The cure's shape follows a read on a stock machine with Claude Code's newest version.",
+   "promise": "A session revive brings back keeps the name it had: the wake note never becomes its name. A name the person gave is passed at the start; a title Claude Code made is left as it was. Test, red first: a revived session with the wake note on, read after the note, has the name it had before the restart.",
+   "codon": "G2.101",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 341,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

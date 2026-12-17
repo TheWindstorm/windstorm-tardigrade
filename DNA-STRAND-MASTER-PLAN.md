@@ -297,6 +297,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G2.97 | Due in 0.1.13 (T267). A revive sets on the session it makes the window-size, default-size and aggressive-resize someone set on that session or window, never a global one; only a failure is said. | Not built yet. |
 | G2.98 | Due in 0.1.13 (T270; moved from 0.1.12 on the skill's owner's word of 2026-12-16). A plain or boot revive does not start the frozen interactive one of a pair whose conversation goes on in a background session; its line names both ids with their last turn and the `revive --only ID` that starts the one picked. | Not built yet. |
 | G2.99 | Due in 0.1.13 (T271). A waiting screen of Tardigrade's whose session now runs elsewhere is ended by the next record or revive, by its tmux session's id, all read again right before; never one with a second window or pane, one attached, or one whose revive still runs; nothing else is ended. | Not built yet. |
+| G2.101 | Due in 0.1.12 (T289; kind FALSE). A session revive brings back keeps the name it had: the wake note never becomes its name; a name the person gave is passed at the start, a title Claude Code made is left as it was. | Not built yet. |
 
 ### G3 Census: say what is running and what is not
 
