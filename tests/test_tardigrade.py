@@ -178,6 +178,12 @@ def names_folder(pid, folder):
 # another program's). A pid is only a number: between the moment it is written down and the moment it is signalled
 # the process can end and the number can be given to another program.
 NOT_SHOWN = []          # (test, pid, why): signals that were not sent; the test that asked fails
+# G7.11, CI run 49977379919 (G7.15's test on 3.13): the cleanup's scan listed a fork of the test's own tmux server
+# (its environment named the test's folder); before the signal it had become setgid utempter, whose environment cannot
+# be read and whose command line is "utempter del". Such a pid, listed by the scan and with the start time the scan
+# read, is let go unsignalled with one line, and the test does not fail. Nothing is sent that would not be sent before.
+LEFT_LISTED = []        # (test, pid, what its command line read): listed by the scan, same start time, no longer shown
+LEFT_LINE = "suite teardown let go unsignalled:"
 _SIGNAL = {"shown": None}
 
 
@@ -232,10 +238,14 @@ def proc_facts(pid):
     return said, flags is not None and bool(flags & PF_EXITING)
 
 
-def signal_mine(pid, sig, folder, started=None, test=""):
+def signal_mine(pid, sig, folder, started=None, test="", listed=None):
     """Send sig to pid only when it is shown to be this test's still (shown_mine). True: sent. False: the process is
     gone or has ended and waits to be read (nothing to signal), or it was not shown to be ours: then nothing is sent,
-    it is written down, and the test that asked fails when it ends."""
+    it is written down, and the test that asked fails when it ends.
+    listed: the start time the cleanup's scan read with this pid when it listed it as naming the test's folder. Its
+    start time is never a reason to send (only started is). A pid whose start time is not the listed one was given to
+    another process: nothing is sent and it is written down. A pid with the listed start time that is no longer shown
+    is let go unsignalled with one line (LEFT_LINE), and the test does not fail."""
     try:
         pid = int(pid)
     except (TypeError, ValueError):
@@ -245,6 +255,10 @@ def signal_mine(pid, sig, folder, started=None, test=""):
     was = start_time(pid)
     if was is None or not running(pid):
         return False                                    # gone: no signal to a number
+    if listed is not None and was != listed:
+        NOT_SHOWN.append((test, pid, f"{cmdline_of(pid)!r}: listed by the cleanup's scan with start time {listed}, "
+                                     f"now {was}: the pid was given to another process"))
+        return False
     if not shown_mine(pid, folder, started):
         # A process that is ending gives its memory back first: for a moment it is still listed and has no command
         # line and no environment to read, so nothing can show whose it is. It is given three seconds to finish
@@ -267,6 +281,12 @@ def signal_mine(pid, sig, folder, started=None, test=""):
             return False                                # it ended while it was being read
         if seen == "" and ending:
             return False                                # already ending (PF_EXITING): nobody's to signal now
+        if listed is not None:                          # the same process the scan listed: it changed, it is not new
+            LEFT_LISTED.append((test, pid, seen))
+            sys.stderr.write(f"\n{LEFT_LINE} {test}: pid {pid} ({seen[:200]!r}) was listed by the cleanup's scan as "
+                             "naming the test's folder and has the start time read then; its reads no longer name "
+                             f"the folder; nothing sent{'; ' + facts if facts else ''}\n")
+            return False
         NOT_SHOWN.append((test, pid, f"{seen!r}: neither this test's folder in its command line or "
                                      "environment, nor the start time remembered with it, nor a child of the suite"
                                      + (f"; {facts}" if facts else "")))
@@ -919,11 +939,12 @@ class Base(unittest.TestCase):
         is still there when the time is up."""
         end, told = time.time() + within, set()
         while True:
-            mine = self.processes_of_this_test()
+            mine = self.listed_of_this_test()
             if not mine or time.time() >= end:
-                return mine
-            for pid in mine:        # each was just shown to name this test's folder; shown again at the signal
-                signal_mine(pid, signal.SIGKILL if pid in told else signal.SIGTERM, self.tmp, test=self._testMethodName)
+                return list(mine)
+            for pid, born in mine.items():  # each was just shown to name this test's folder; shown again at the signal
+                signal_mine(pid, signal.SIGKILL if pid in told else signal.SIGTERM, self.tmp, test=self._testMethodName,
+                            listed=born)
             told.update(mine)
             wait = min(end, time.time() + 3)
             while time.time() < wait and any(running(p) for p in mine):
@@ -931,12 +952,18 @@ class Base(unittest.TestCase):
 
     def processes_of_this_test(self):
         """this user's processes whose command line or environment names this test's folder (never this one)"""
-        found, me, key = [], os.getpid(), self.tmp.encode()
+        return list(self.listed_of_this_test())
+
+    def listed_of_this_test(self):
+        """the same, each with its start time, read before and after its command line and environment and the same
+        both times (so what was read was that process's)"""
+        found, me, key = {}, os.getpid(), self.tmp.encode()
         for p in os.listdir("/proc"):
             if not p.isdigit() or int(p) == me:
                 continue
+            born = start_time(p)
             try:
-                if os.stat(f"/proc/{p}").st_uid != os.getuid():
+                if born is None or os.stat(f"/proc/{p}").st_uid != os.getuid():
                     continue
                 with open(f"/proc/{p}/cmdline", "rb") as f:
                     hit = key in f.read()
@@ -945,8 +972,8 @@ class Base(unittest.TestCase):
                         hit = key in f.read()
             except OSError:
                 continue
-            if hit:
-                found.append(int(p))
+            if hit and start_time(p) == born:
+                found[int(p)] = born
         return found
 
     def end_loose(self):
@@ -18093,6 +18120,60 @@ class Signals(Base):
                     self.assertIn(each, why)
         self.assertTrue(signal_mine(ghost, signal.SIGKILL, "", born))
         self.until(lambda: not running(ghost), "the planted process to end")
+
+    def test_G7_11_a_pid_the_cleanup_listed_that_no_longer_names_the_test_is_let_go_with_one_line_and_a_reused_pid_gets_nothing(self):
+        """CI run 49977379919 (G7.15's test on 3.13): the cleanup's scan listed a fork of the test's own tmux server,
+        its environment naming the test's folder; before the signal it had become setgid utempter, whose environment
+        cannot be read, and the guard refused it and failed the test. Now a pid the scan listed, with the start time
+        the scan read, whose reads no longer name the folder is let go: nothing sent, one line, no failure. A pid
+        whose start time is not the listed one gets nothing and is written down; a pid the scan never listed is
+        refused and fails, as before. Red before: the guard knew no listed start time and refused such a pid."""
+        import contextlib
+        import io
+        me = self._testMethodName
+        asked = lambda: [x for x in NOT_SHOWN if x[0] == me]
+        left = lambda: [x for x in LEFT_LISTED if x[0] == me]
+
+        def forget():
+            n = len(asked())
+            NOT_SHOWN[:] = [x for x in NOT_SHOWN if x[0] != me]         # made on purpose: they do not fail this test
+            return n
+        hold = tempfile.mkdtemp(prefix="tgghost")
+        self.addCleanup(shutil.rmtree, hold, True)
+        fifo = os.path.join(hold, "f")
+        os.mkfifo(fifo)
+        env = {"PATH": os.environ["PATH"], "HOME": hold, "TMUX_TMPDIR": hold, "MARK": self.tmp}   # only MARK names the test
+        # (1) listed while it names the folder; then it becomes another program with nothing of ours to read
+        pid, born = self.orphan([shutil.which("bash"), "-c", 'read -r x < "$1"; exec env -i sleep 300', "x", fifo], env)
+        self.until(lambda: self.listed_of_this_test().get(pid) == born, f"the scan to list pid {pid}")
+        with open(fifo, "w") as f:
+            f.write("go\n")
+        self.until(lambda: cmdline_of(pid).startswith("sleep"), f"pid {pid} to become sleep")
+        self.assertEqual((names_folder(pid, self.tmp), start_time(pid), pid in self.listed_of_this_test()),
+                         (False, born, False))
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):                         # planted: its line is not the run's count
+            got = signal_mine(pid, signal.SIGTERM, self.tmp, test=me, listed=born)
+        time.sleep(0.3)
+        self.assertEqual((got, running(pid), asked(), [x[1] for x in left()]), (False, True, [], [pid]))
+        self.assertEqual(said.getvalue().count(LEFT_LINE), 1, said.getvalue())
+        self.assertIn(f"pid {pid} ('sleep 300')", said.getvalue())
+        LEFT_LISTED[:] = [x for x in LEFT_LISTED if x[0] != me]
+        # (2) the same pid, never listed: refused and written down, so the test that asked fails, as before
+        self.assertFalse(signal_mine(pid, signal.SIGTERM, self.tmp, test=me))
+        self.assertEqual(([x[1] for x in asked()], running(pid)), ([pid], True))
+        self.assertEqual(forget(), 1)
+        # (3) a reused pid: listed with another start time. Here the suite's own child, which names the test's folder
+        # and would be signalled as the test's: nothing is sent, and it is written down
+        child = subprocess.Popen([shutil.which("sleep"), "300"], env=env)
+        self.addCleanup(child.wait, 30)
+        self.addCleanup(child.kill)
+        self.assertTrue(shown_mine(child.pid, self.tmp))
+        self.assertFalse(signal_mine(child.pid, signal.SIGTERM, self.tmp, test=me, listed=start_time(child.pid) + 1))
+        time.sleep(0.3)
+        self.assertIsNone(child.poll(), "a signal went to a pid the scan listed with another start time")
+        self.assertIn("the pid was given to another process", asked()[0][2])
+        self.assertEqual((forget(), left()), (1, []))
 
     def test_G7_14_a_process_that_ends_at_any_read_of_the_signal_guard_is_gone_and_is_not_written_down(self):
         """T113: before the guard writes down that a process was not shown to be the test's own, it reads that
