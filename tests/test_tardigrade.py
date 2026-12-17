@@ -15775,7 +15775,9 @@ end(0)
                   ("the tool", " Esc in that session to drop it)"): 2,          # Claude Code's own queued prompt, and its piece
                   ("the tool", "/dev/null"): 1,     # T200: tmux's -f /dev/null for the asking's own server, no step
                   # G3.51 (T216): what census --json gives where other accounts' processes are hidden; no step
-                  ("README.md", "on` gives `other_users` null with the reason in `oth"): 1}
+                  ("README.md", "on` gives `other_users` null with the reason in `oth"): 1,
+                  # G1.43 (T290): record's Windows line, whole and its piece; its test takes the step word for word
+                  ("the tool", "t back after a restart. Remove skip_cwd_prefix from the settings to ha"): 2}
 
     def test_G5_36_every_step_that_takes_a_key_back_is_true(self):
         """every step the tool prints, and every line of the README and the skill text, that tells a person to set a key
@@ -17017,6 +17019,37 @@ class WindowsRecordStandIn(Base):
         self.assertNotIn(("argv", 701), fake.asked)
         self.assertNotIn(("argv", 702), fake.asked)
 
+    def test_G1_43_on_windows_a_skip_folder_leaves_every_session_alone_and_record_says_so_each_run(self):
+        """T290: on Windows a process's folder is not read (it is in the process's own memory), so where skip_cwd_prefix
+        is set every claude.exe is left alone, inside the folder or not. Record says so on the screen at each run (in
+        the log at most once an hour): the person is never left with no session recorded and no word why. Without a
+        skip folder there is no such line."""
+        now = time.time()
+        self.plant(501, "1", self.work, now - 50)
+        procs = {501: (4, "claude.exe", "mine", "alive", now - 52, ["claude.exe"])}
+        self.cfg({"skip_cwd_prefix": [os.path.join(self.home, "agents")]})      # the session's folder is not in it
+        said = ("record: on Windows a skip folder (skip_cwd_prefix in the settings) makes Tardigrade leave every Claude "
+                "Code session alone, in that folder or not: 1 running now, none written down or brought back after a "
+                "restart. Remove skip_cwd_prefix from the settings to have sessions recorded.")
+        for run in (1, 2):
+            tg, fake = self.win_tool(procs)
+            rc, out = self.run_record(tg)
+            self.assertEqual(rc, 0, out)
+            self.assertIn(said, out, f"run {run}")
+            self.assertEqual(jload(self.lanes_file())["lanes"] if os.path.exists(self.lanes_file()) else [], [])
+            self.assertNotIn(("argv", 501), fake.asked)
+        with open(os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "tardigrade.log")) as f:
+            self.assertEqual(f.read().count(said), 1, "the log has it at most once an hour")
+        # the step, word for word: skip_cwd_prefix removed from the settings
+        cf = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        c = jload(cf)
+        del c["skip_cwd_prefix"]
+        jdump(c, cf)
+        tg, _ = self.win_tool(procs)
+        rc, out = self.run_record(tg)
+        self.assertNotIn("skip folder", out)
+        self.assertEqual([r["session_id"] for r in jload(self.lanes_file())["lanes"]], [self.SID["1"]])
+
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it calls Windows itself")
 class WindowsRecordReal(unittest.TestCase):
@@ -17193,6 +17226,30 @@ class WindowsRecordReal(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-1500:])
         self.assertNotIn("Windows is not supported yet", r.stdout)
         self.assertEqual([x["session_id"] for x in jload(lanes)["lanes"]], [sid_a], r.stdout[-1500:])
+        self.assertIsNone(a.poll())
+
+    def test_G1_43_on_windows_a_skip_folder_leaves_every_session_alone_and_record_says_so_on_a_real_windows(self):
+        """T290 on a real Windows: with skip_cwd_prefix set to a folder the session is not in, the command `record`
+        writes no row for a running claude.exe of this account and says why on the screen, at each run."""
+        self.cfg()
+        d = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        jdump({"boot_window_min": 0.01, "skip_cwd_prefix": [os.path.join(self.tmp, "agents")]},
+              os.path.join(d, "config.json"))
+        work = os.path.join(self.tmp, "w")
+        os.makedirs(work)
+        a = self.start_claude()
+        self.plant(a.pid, "1" * 8 + "-aaaa-4aaa-8aaa-" + "1" * 12, work, time.time())
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_") and k not in ("HOMEDRIVE",
+                                                                                                   "HOMEPATH")}
+        env.update(USERPROFILE=self.home, HOME=self.home, TARDIGRADE_TESTING="1")
+        lanes = os.path.join(d, "lanes.json")
+        for run in (1, 2):
+            r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "record"], env=env, cwd=self.home,
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+            self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-1500:])
+            self.assertIn("record: on Windows a skip folder (skip_cwd_prefix in the settings) makes Tardigrade leave "
+                          "every Claude Code session alone, in that folder or not: 1 running now", r.stdout, f"run {run}")
+            self.assertEqual(jload(lanes)["lanes"] if os.path.exists(lanes) else [], [], r.stdout[-1500:])
         self.assertIsNone(a.poll())
 
     def test_G1_38_on_windows_a_session_made_before_this_sign_in_that_is_gone_is_kept_never_down_on_a_real_sign_in(self):

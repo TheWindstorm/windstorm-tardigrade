@@ -1811,15 +1811,17 @@ def untold_line(unread):
 
 
 def said_hourly(name, lines):
-    """log each line at most once an hour while it stands; a line that is gone is forgotten (kept in STATE/name)"""
+    """log each line at most once an hour while it stands; a line that is gone is forgotten (kept in STATE/name).
+    Gives back the lines it logged this time."""
     p = os.path.join(STATE, name)
     said = read_json(p, {})
     said = said if isinstance(said, dict) else {}
-    now, keep = int(time.time()), {}
+    now, keep, logged = int(time.time()), {}, set()
     for x in lines:
         at = said.get(x)
         if not isinstance(at, int) or now - at >= 3600:
             log(x)
+            logged.add(x)
             at = now
         keep[x] = at
     if keep != said and not DRY:
@@ -1831,6 +1833,7 @@ def said_hourly(name, lines):
                 os.remove(p)
         except OSError:
             pass
+    return logged
 
 
 def left_off_line(u):
@@ -3150,7 +3153,7 @@ def left_alone(pid):
     not its environment, not its arguments, not its status file or conversation. (On Linux the system's ps, which
     procs() runs for the whole list, opens more of every process; reading /proc itself is T47, filed.) G1.38 (T237): on
     Windows a process's folder is not read; where skip_cwd_prefix is set, every claude.exe is left alone there, as for a
-    folder that could not be read (G5.82)."""
+    folder that could not be read (G5.82), and record says so at each run (G1.43, T290)."""
     if WIN:
         return bool(CFG.get("skip_cwd_prefix"))
     return bool(CFG.get("skip_cwd_prefix")) and in_skip_folder(proc_cwd(pid))
@@ -3833,6 +3836,15 @@ def _record():
         said_hourly("record-node.json", [f"record: {NODE_NOW[0]} Claude Code session(s) run under node.exe (an npm "
                                          "install): not on the record; the Windows version records the native "
                                          "claude.exe"] if NODE_NOW[0] else [])
+        # G1.43 (T290): a process's folder is not read on Windows (it is in the process's own memory), so a skip folder
+        # leaves every claude.exe alone (left_alone). Said on the screen at each run, in the log at most once an hour:
+        # never no session recorded and no word why
+        skip = [] if not CFG.get("skip_cwd_prefix") else [
+            "record: on Windows a skip folder (skip_cwd_prefix in the settings) makes Tardigrade leave every Claude Code "
+            f"session alone, in that folder or not: {LEFT_ALONE[0]} running now, none written down or brought back "
+            "after a restart. Remove skip_cwd_prefix from the settings to have sessions recorded."]
+        for x in set(skip) - said_hourly("record-skip-windows.json", skip):
+            print(x, flush=True)
     old = read_table()
     # T140: the record's rows that cannot be used, and running sessions not written down for their file's shape: said
     # by the record job at most once an hour each, while they stand (the census and every revive say them each time)
