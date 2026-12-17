@@ -1012,12 +1012,12 @@
    "codon": "G3.23",
    "owner": "maintainer",
    "first_ship_in": "0.1.10",
-   "ship_in": "0.1.12",
+   "ship_in": "0.1.13",
    "test": "",
    "proven": "",
    "issue": 76,
-   "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.",
-   "moved_by_person": ""
+   "moved_why": "moved a second time, 0.1.11 to 0.1.12, the maintainer's ruling 2026-11-24: 0.1.11 is cut for the way back in and for what a line claims. Before that: 0.1.10 is cut small for one row that closes a way for another account to change what runs at a person's boot; ruled by the skill family's maintainer, 2026-11-23.; moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11 shows the start flag as the mode, a word it did not read, and the session comes back in the mode Claude Code kept for it. This is its third move, and it goes first in 0.1.13's order.",
+   "moved_by_person": "the skill's owner"
   },
   {
    "id": "T71",
@@ -1598,7 +1598,7 @@
    "proven": "",
    "filed": "",
    "issue": 118,
-   "moved_why": "moved, 0.1.11 to 0.1.12, on the skills' department head's ruling of 2026-12-06: RUNS seen in a sister tool; here a line the person copies, its values from their own tmux and start files; not seen to run anything here. Read that day: about 60 printed or logged lines still set a command, some a value the tool did not write, between backticks. The 0.1.12 cure takes every backtick out of a printed line that carries such a value; the words tests change with it, and a canary name with a dollar-parenthesis and a backtick is in the test.; unfiled and due 0.1.12 on the skills' department head's ruling of 2026-12-06 (kind RUNS, seen in a sister tool), confirmed 2026-12-15; moved, 0.1.12 to 0.1.12.1, on the skill's owner's word of 2026-12-15: the Windows release keeps its date; the reworded lines need about 12 hours",
+   "moved_why": "moved, 0.1.11 to 0.1.12, on the skills' department head's ruling of 2026-12-06: RUNS seen in a sister tool; here a line the person copies, its values from their own tmux and start files; not seen to run anything here. Read that day: about 60 printed or logged lines still set a command, some a value the tool did not write, between backticks. The 0.1.12 cure takes every backtick out of a printed line that carries such a value; the words tests change with it, and a canary name with a dollar-parenthesis and a backtick is in the test.; unfiled and due 0.1.12 on the skills' department head's ruling of 2026-12-06 (kind RUNS, seen in a sister tool), confirmed 2026-12-15; moved, 0.1.12 to 0.1.12.1, on the skill's owner's word of 2026-12-15: the Windows release keeps its date; the reworded lines need about 12 hours; 2026-12-16, on the skill's owner's word: the Windows release itself moved by four days, to 2026-12-28, for an honest count of its days, and 0.1.12.1 follows it, built fresh after 0.1.12 final",
    "moved_by_person": "the skill's owner"
   },
   {
@@ -2504,12 +2504,12 @@
    "codon": "G2.76",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.12",
+   "ship_in": "0.1.13",
    "test": "",
    "proven": "",
    "issue": 185,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11 calls the change another login and starts nothing more in that session: it waits, idle, with nothing run in it, and the person starts it their usual way.",
+   "moved_by_person": "the skill's owner"
   },
   {
    "id": "T173",
@@ -3011,12 +3011,12 @@
    "codon": "G3.53",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.12",
+   "ship_in": "0.1.13",
    "test": "",
    "proven": "",
    "issue": 226,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11's census can answer NO to whether sessions come back after a reboot for figures an older setup left; the census only reads, and nothing is done on that answer.",
+   "moved_by_person": "the skill's owner"
   },
   {
    "id": "T220",
@@ -3158,12 +3158,12 @@
    "codon": "G3.48",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.12",
+   "ship_in": "0.1.13",
    "test": "",
    "proven": "",
    "issue": 204,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11 retries the start and calls the session on its way until the restore gives up at its limit, and meanwhile census tells the person not to start it by hand (for 25 minutes in the sighting); nothing is started wrongly.",
+   "moved_by_person": "the skill's owner"
   },
   {
    "id": "T210",
@@ -3229,13 +3229,13 @@
    "codon": "G5.65",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.12",
+   "ship_in": "0.1.13",
    "test": "",
    "proven": "",
    "proof_owed": "a stock virtual machine with DBUS_SESSION_BUS_ADDRESS pointed at a path that is gone, before the tag.",
    "issue": 231,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11's setup stops before any write and names logging out and in; nothing is written.",
+   "moved_by_person": "the skill's owner"
   },
   {
    "id": "T224",
@@ -3692,12 +3692,12 @@
    "codon": "G3.64",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.12",
+   "ship_in": "0.1.13",
    "test": "",
    "proven": "",
    "issue": 313,
-   "moved_why": "",
-   "moved_by_person": "",
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11 names a step that asks tmux, which does not answer either; nothing is started and no session is called down.",
+   "moved_by_person": "the skill's owner",
    "proof_owed": ""
   },
   {
@@ -3812,12 +3812,12 @@
    "codon": "G2.98",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.12",
+   "ship_in": "0.1.13",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": "",
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11 starts the frozen one of such a pair after a restart and types its wake-up note into it; where that session ran with permission checks off, it takes one turn by itself on the old conversation; the live conversation stays in its file and nothing is lost. First back into 0.1.12 if a day frees up.",
+   "moved_by_person": "the skill's owner",
    "proof_owed": ""
   },
   {
@@ -3871,12 +3871,12 @@
    "codon": "G5.75",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.12",
+   "ship_in": "0.1.13",
    "test": "",
    "proven": "",
    "issue": 320,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11's census and boot report name updating the plugin, a step that does nothing there; the copy at boot keeps working as it is.",
+   "moved_by_person": "the skill's owner"
   },
   {
    "id": "T274",
@@ -4015,6 +4015,48 @@
    "test": "test_G5_82_a_session_whose_folder_cannot_be_read_for_the_skip_check_on_windows_is_left_alone_and_said",
    "proven": "",
    "issue": 333,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T288",
+   "seen": "2026-12-16, read in the code of the 0.1.12 build, no sighting: is_ours answers False for a file whose lstat reads but whose open fails (on Linux a file of mode 000, or one another user owns with no read for this one), so a file nobody read is taken for one Tardigrade did not write. Four roads then say words that are not true of it: setup (G3.28) says NOT set up of \"a file of yours, or one of Tardigrade's that was damaged\"; uninstall keeps it under \"Kept, because Tardigrade does not know them as its own (each a file of yours, or one of Tardigrade's that was damaged)\"; setup's read back says \"the installed copy <path> is not there\" of a copy that is there; and the plugin-version check answers \"no copy\" of a copy that is there. What it does is safe: nothing is written over or removed. A path whose lstat fails already has its third answer (G5.79, G5.80). The other callers of is_ours were read the same day (the boot markers, a session's mark files, the programs each unit names, the closing of modes to others, the list of the folders setup made): each takes False as \"leave it\" and says no such words. Kind FALSE. Seen on Linux by a planted mode 000 at 5e71954; the Windows open() form from another skill's walk, log 20f0cd2e.",
+   "promise": "A file Tardigrade would write, remove or read back as its own that is there and could not be read is named \"could not be read (<error>); kept\", in setup, in uninstall, in setup's read back and in the version check; never \"a file of yours\", never \"is not there\", never \"no copy\". is_ours gains the third answer (ours, not ours, could not be read), and each caller says the third where it is so. Test: a unit file and the installed copy of mode 000 (skipped as root) in setup, uninstall, the read back and the version check, each named could not be read, each left as it was (red first).",
+   "codon": "G5.83",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12.1",
+   "ship_in": "0.1.12.1",
+   "test": "",
+   "proven": "",
+   "issue": 338,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T289",
+   "seen": "2026-12-17, seen on a Linux machine with many sessions: three sessions revived (2026-12-13) with no name passed and the wake note on. The note was each one's first message after the start, and the note's opening became each session's title within hours (Claude Code 2.1.346, read from the conversations' own records); it was carried over at later restarts, so every tool that reads session names now shows the wake note. The README and the skill promise that a revived session comes back as itself. Kind FALSE. A limit on any cure: the recorded names of those three were Claude Code's own titles, not names a person gave, so passing the recorded name at the start would pin a title nobody chose. The cure's shape follows a read on a stock machine with Claude Code's newest version.",
+   "promise": "A session revive brings back keeps the name it had: the wake note never becomes its name. A name the person gave is passed at the start; a title Claude Code made is left as it was. Test, red first: a revived session with the wake note on, read after the note, has the name it had before the restart.",
+   "codon": "G2.101",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": 341,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T291",
+   "seen": "2026-12-17, a revive on a stock Ubuntu 24.04 VM (0.1.11.1, Claude Code 2.1.351, account_command through a wrapper that refuses on purpose with exit 95): after a power cut each start ended at once in the wrapper's refusal, before Claude Code ran, and the pane kept its shell. Revive read each as a start not up yet and retried it every 60 s for retry_min (25 min); all that time census said \"A RESTORE IS RUNNING: 0 of 1 sessions back ... The others are on their way: do not start them by hand.\" Nothing could start, and the person was told something was on its way. For a person the same comes from any start command that refuses: a wrapper's stop, a login run out, an account limit, a claude that is gone or a flag it no longer takes. Each start already writes the command's exit code into its mark file (\"ended N\"); revive does not read it as a refusal. Kind FALSE.",
+   "promise": "A start that ends at once with a refusal is not a slow start. A start is refused when its mark says the start command ended with a non-zero exit code, no Claude Code process of that session was seen in its pane during that start, and the start before it, about retry_gap_s earlier, ended the same way with the same code. Then revive stops retrying it at once, and revive, census and last-revive.json name it under needs you: \"<name>: its start command ended at once with exit N, twice, before Claude Code ran. Nothing is retried. Its own words are in its window: tardigrade open, or run its start line by hand (shown by revive --dry-run).\" A restore whose sessions left are all refused is not called running. No text of the pane is printed or logged: the person reads the command's own words in its window, where they already are, and tardigrade open opens such a session's window. Three answers: a mark file that cannot be read, or an ended line that does not parse, is cannot tell: that start is retried as today and never called refused. A start that ended non-zero once and then came up is retried and comes up; a Claude Code that ran and then ended is not refused. Tests (red first): a planted start command that prints one line and exits 95: census read within the first two minutes names it under needs you with exit 95 and no RESTORE IS RUNNING line, no third start is made, and the line it printed is in no output and no file of Tardigrade's; one that fails once and then starts comes up; a Claude that starts and ends is not called refused; a mark that cannot be read is cannot tell and the start is retried.",
+   "codon": "G2.102",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 344,
    "moved_why": "",
    "moved_by_person": ""
   },
