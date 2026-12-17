@@ -17258,6 +17258,43 @@ class WindowsRecordReal(unittest.TestCase):
         self.assertEqual([x["session_id"] for x in jload(lanes)["lanes"]], [sid_a], r.stdout[-1500:])
         self.assertIsNone(a.poll())
 
+    def test_G1_44_on_windows_the_walk_reads_real_creation_times_and_a_parent_that_ended_holds_no_link(self):
+        """T292 on a real Windows, no stand-in: the walk's creation times come from Windows itself. A child whose parent
+        has ended still names that parent's pid in the snapshot, and that link does not hold (the parent is gone: no
+        time); a parent made before its child holds; a process made after the one it is named the parent of does not
+        (a freed pid given out again looks just so)."""
+        tg = self.tool()
+        env = dict(os.environ, PYTHONHOME=sys.base_prefix)
+        sleep = [sys.executable, "-c", "import time; time.sleep(120)"]
+        # A starts B and ends at once: B's parent pid names a process that is gone
+        # (B ends by itself after 20 s: it is A's child, not this test's, so this test sends it nothing)
+        a = subprocess.run([sys.executable, "-c", "import subprocess, sys; p = subprocess.Popen(sys.argv[1:], "
+                            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+                            "print(p.pid)", sys.executable, "-c", "import time; time.sleep(20)"], env=env,
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(a.returncode, 0, a.stderr)
+        b = int(a.stdout.strip())
+        c = subprocess.Popen(sleep, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)      # C: this test's own child, made after this process
+        self.addCleanup(c.wait)
+        self.addCleanup(c.kill)
+        time.sleep(1.0)
+        me = os.getpid()
+        P = tg.procs()
+        self.assertTrue(P.ok, getattr(P, "why", ""))
+        self.assertIn(b, P)
+        self.assertIn(c.pid, P)
+        a_pid = P[b][0]
+        self.assertEqual(P[c.pid][0], me)
+        walk = {x: (P.get(x, ("?", None, "?"))[2], tg.win_made(x, P)) for x in (a_pid, b, me, c.pid)}
+        self.assertEqual(tg.winapi().state(a_pid)[0] if a_pid > 0 else "gone", "gone", walk)
+        self.assertFalse(tg.win_link_holds(b, a_pid, P), f"the parent that ended holds a link: {walk}")
+        self.assertIsNotNone(walk[me][1], walk)
+        self.assertIsNotNone(walk[c.pid][1], walk)
+        self.assertLessEqual(walk[me][1], walk[c.pid][1], walk)
+        self.assertTrue(tg.win_link_holds(c.pid, me, P), f"a parent made before its child holds no link: {walk}")
+        self.assertFalse(tg.win_link_holds(me, c.pid, P), f"a process made after its child is taken as its parent: {walk}")
+
     def test_G1_43_on_windows_a_skip_folder_leaves_every_session_alone_and_record_says_so_on_a_real_windows(self):
         """T290 on a real Windows: with skip_cwd_prefix set to a folder the session is not in, the command `record`
         writes no row for a running claude.exe of this account and says why on the screen, at each run."""
