@@ -501,7 +501,7 @@ silently. A first message is never written down.
 `--remote-control` is carried. A session started with it comes back with Remote Control on, which 0.1.7 did not
 do, and the log says so the first time a record sees it.
 
-Known edge until 0.1.12 (T70): the permission mode that census and the dry run show is the start flag. A session
+Known edge until 0.1.13 (T70): the permission mode that census and the dry run show is the start flag. A session
 that Claude Code runs in another mode was shown as "default" (seen once, with auto mode), and it came back in the
 mode Claude Code kept for it.
 
