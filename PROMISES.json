@@ -3914,7 +3914,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G5_77_a_settings_file_saved_with_a_byte_order_mark_is_read_as_the_same_file_without_it",
    "proven": "",
    "issue": 323,
    "moved_why": "",

@@ -662,23 +662,34 @@ def kind_said(key):
     return "a list of patterns" if key in CFG_PATTERNS else CFG_KINDS[kind_wanted(key)[0]]
 
 
+UTF8_MARK = b"\xef\xbb\xbf"     # G5.77 (T276): the UTF-8 byte-order mark, which Windows PowerShell 5.1 writes
+
+
 def read_json_whole(path):
     """a JSON file's object with three answers: ("read", object, ""), ("not there", None, ""), ("unread", None, why).
-    The words of why name where the read stopped (line and column), and never a value from the file."""
+    The words of why name where the read stopped (line and column), and never a value from the file. G5.77 (T276): a
+    file saved with the UTF-8 byte-order mark reads as the same file without it; one saved as UTF-16 is named so."""
     try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
+        with open(path, "rb") as f:
+            raw = f.read()
     except FileNotFoundError:
         return "not there", None, ""
     except OSError as e:
         return "unread", None, f"it cannot be opened ({e.strerror or type(e).__name__})"
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return "unread", None, ("it is saved as UTF-16 (its first two bytes say so), and Tardigrade reads only UTF-8: "
+                                "save it again as UTF-8")
+    try:
+        text = raw.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeDecodeError as e:
         return "unread", None, f"it holds a byte that is not text (byte {e.start + 1})"
     try:
         d = json.loads(text)
     except ValueError as e:
         at = f"line {e.lineno}, column {e.colno}" if isinstance(e, json.JSONDecodeError) else "a place it cannot say"
-        return "unread", None, ("it is empty (0 bytes)" if not text else f"it is not JSON, and the read stopped at {at}")
+        return "unread", None, ("it is empty (0 bytes)" if not raw else
+                                f"it holds only a UTF-8 byte-order mark ({len(raw)} bytes) and no JSON" if not text else
+                                f"it is not JSON, and the read stopped at {at}")
     except RecursionError:
         return "unread", None, "it is JSON nested too deep to be read"
     if not isinstance(d, dict):
@@ -982,6 +993,17 @@ def load_now():
         return 0.0
 
 
+def write_settings(d):
+    """write the settings file whole from d. G5.77 (T276), ruled 2026-12-17 (a): the file is the person's, so a UTF-8
+    byte-order mark at its head stays there; the tool's own files are written with none"""
+    try:
+        with open(CFG_FILE, "rb") as f:
+            mark = "\ufeff" if f.read(3) == UTF8_MARK else ""
+    except OSError:
+        mark = ""
+    write_private(CFG_FILE, mark + json.dumps(d, indent=1, sort_keys=True) + "\n")
+
+
 def save_cfg_key(key, value):
     """write one key into the settings file, and nothing else. G5.36 (T143): a file that is there and could not be read
     is the person's as it is: it is never written over, and the answer is False"""
@@ -994,7 +1016,7 @@ def save_cfg_key(key, value):
     if key in d and d[key] == value:
         return True     # G5.23 (T96): nothing changes, so the person's file is not written again (it keeps its layout)
     d[key] = value
-    write_json(CFG_FILE, d)
+    write_settings(d)
     keep_settings(d)
     return True
 
@@ -1006,13 +1028,13 @@ def drop_cfg_keys(keys):
     if CFG_READ["held"]:
         return
     try:
-        with open(p, encoding="utf-8") as f:
+        with open(p, encoding="utf-8-sig") as f:      # G5.77 (T276)
             d = json.load(f)
     except (OSError, ValueError):
         return
     if isinstance(d, dict) and any(k in d for k in keys):
         left = {k: v for k, v in d.items() if k not in keys}
-        write_json(p, left)
+        write_settings(left)
         keep_settings(left)
     for k in keys:
         CFG[k] = ""
@@ -1139,7 +1161,7 @@ def write_json(path, obj):
 
 def read_json(path, default):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:      # G5.77 (T276): a byte-order mark is taken off
             return json.load(f)
     except (OSError, ValueError):
         return default
@@ -1979,7 +2001,7 @@ def record_file_whole():
     whose list of sessions is a list. A revive by hand writes no marker over anything else (what the tool does
     with such a file is row T142's, not this one's)."""
     try:
-        with open(TABLE, encoding="utf-8") as f:
+        with open(TABLE, encoding="utf-8-sig") as f:      # G5.77 (T276)
             d = json.load(f)
     except FileNotFoundError:
         return True
@@ -2942,7 +2964,7 @@ def lock_holder():
             return "free", 0
         if okind != "file" or os.path.getsize(owner) > 200:
             return "unread", "its owner file is not one Tardigrade writes"
-        with open(owner, encoding="utf-8") as f:
+        with open(owner, encoding="utf-8-sig") as f:      # G5.77 (T276)
             text = f.read()
     except (OSError, UnicodeDecodeError) as e:
         return "unread", f"its owner file could not be read: {type(e).__name__}"
@@ -3155,7 +3177,7 @@ def start_not_done(gone):
     if path_state(p)[0] == "none":      # G5.78 (T280): by lstat; on Windows lexists answers False on a file it cannot read
         return {}, ""
     try:
-        with open(p, encoding="utf-8") as f:
+        with open(p, encoding="utf-8-sig") as f:      # G5.77 (T276)
             pr = json.load(f)
         began = int(pr["began"])
         ses = pr["sessions"]
@@ -4562,7 +4584,7 @@ def progress_read():
     if state == "unread":
         return "unread", {}, why
     try:
-        with open(p, encoding="utf-8") as f:
+        with open(p, encoding="utf-8-sig") as f:      # G5.77 (T276)
             pr = json.load(f)
     except FileNotFoundError:
         return "none", {}, ""
@@ -4758,7 +4780,7 @@ def start_mark(r):
     if not is_ours(p, "mark"):
         return ""
     try:
-        with open(p, encoding="utf-8") as f:
+        with open(p, encoding="utf-8-sig") as f:      # G5.77 (T276)
             lines = [x.split() for x in cut_lines(f.read(4096)) if x.strip()]
     except (OSError, ValueError):
         return ""
@@ -4790,7 +4812,7 @@ def spawned_said(r):
     if not is_ours(p, "mark"):
         return False
     try:
-        with open(p, encoding="utf-8") as f:
+        with open(p, encoding="utf-8-sig") as f:      # G5.77 (T276)
             return any(x.startswith("spawned ") for x in cut_lines(f.read(4096)))
     except (OSError, ValueError):
         return False
@@ -9626,6 +9648,9 @@ def set_list_key(key, value):
         mode = os.stat(CFG_FILE).st_mode & 0o7777
     except (OSError, UnicodeDecodeError) as e:
         return f"it could not be read again ({getattr(e, 'strerror', None) or type(e).__name__})"
+    # G5.77 (T276), ruled 2026-12-17 (a): the file is the person's, so a byte-order mark at its head stays there
+    mark = "\ufeff" if text.startswith("\ufeff") else ""
+    text = text[len(mark):]
     try:
         spans, d = top_spans(text), json.loads(text)
     except (ValueError, IndexError, RecursionError):
@@ -9648,7 +9673,7 @@ def set_list_key(key, value):
     if not same:
         return "the change could not be made in its text alone"
     try:
-        write_whole(CFG_FILE, out, mode)
+        write_whole(CFG_FILE, mark + out, mode)
     except OSError as e:
         return f"it could not be written ({e.strerror or e})"
     CFG[key] = value

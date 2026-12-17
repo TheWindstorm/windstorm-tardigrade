@@ -3053,6 +3053,34 @@ class Revive(Base):
         self.assertIn(f"The restore's progress could not be read ({self.UNREAD_448}):", out)
         self.assertIn("whether it is still running cannot be told.", out)
 
+    def test_G5_77_a_progress_file_saved_with_a_mark_still_tells_the_census_and_the_screen_that_its_restore_runs(self):
+        """T276: no read took "utf-8-sig", so a progress file saved with a UTF-8 byte-order mark failed json and was
+        read as no restore: the census put the waiting screen under WAITING, STOPPED and the screen said its restore
+        had stopped. Now the mark is taken off and the file reads as the same file without it."""
+        self.unmarked_screen()
+        prog = self.state("progress.json")
+        pr = jload(prog)
+        pr.update(pid=os.getpid(), done=False)          # the restore runs: this test's own process stands for it
+        jdump(pr, prog)
+        plain = json.loads(self.tg("census", "--json")[1])
+        self.assertIsNotNone(plain["restore"], "the restore runs, read without a mark")
+        with open(prog, "rb") as f:
+            body = f.read()
+        with open(prog, "wb") as f:
+            f.write(b"\xef\xbb\xbf" + body)
+        d = json.loads(self.tg("census", "--json")[1])
+        self.assertEqual(d["restore"], plain["restore"])
+        self.assertEqual(d["sessions"]["waiting_stopped"], [], d["sessions"])
+        self.assertEqual([r["name"] for r in d["sessions"]["coming_back"]], ["Alpha Lane"], d["sessions"])
+        out = self.tg("census")[1]
+        self.assertNotIn("WAITING, STOPPED", out)
+        self.assertNotIn("could not be read", out)
+        rc, out, screens = self.wait_cell(self.env)
+        self.assertEqual(rc, 0, out)
+        self.assertGreaterEqual(screens, 1, f"the screen was drawn: {out!r}")
+        self.assertNotIn("has stopped", out)
+        self.assertNotIn("could not be read", out)
+
     def to_down_list(self, sid):
         """the record as 0.1.9's left it: the session moved to the down list, its waiting screen still standing"""
         path = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
@@ -14643,6 +14671,117 @@ end(0)
         self.assertIn("Trust answering is OFF", out)
         self.assertFalse(jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json"))["answer_trust"])
 
+    # ----- G5.77 (T276): a file saved with a UTF-8 byte-order mark reads as the same file without it -----
+    MARK = b"\xef\xbb\xbf"
+
+    def marked(self, path):
+        """the file as Windows PowerShell 5.1's Set-Content -Encoding UTF8 leaves it: the mark, then the same bytes
+        -> the bytes after the mark"""
+        with open(path, "rb") as f:
+            body = f.read()
+        with open(path, "wb") as f:
+            f.write(self.MARK + body)
+        return body
+
+    def test_G5_77_a_settings_file_saved_with_a_byte_order_mark_is_read_as_the_same_file_without_it(self):
+        """T276, read in the code 2026-12-15: no read took "utf-8-sig", so a settings file saved with the mark failed
+        json ("Unexpected UTF-8 BOM") and every command said it could not be read (line 1, column 1): the person's
+        settings were passed over for the copy, or for the ones that do least. Now its keys are in use, and nothing
+        is said of the mark."""
+        self.tg("trust", "on")
+        on = self.tg("trust")[1]
+        cfgf, _ = self.settings_paths()
+        self.marked(cfgf)
+        for form in (("trust",), ("census",), ("revive", "--dry-run")):
+            out = self.tg(*form)[1]
+            self.assertNotIn("could not be read", out, form)
+            self.assertNotIn("byte-order mark", out, form)
+        self.assertEqual(self.tg("trust")[1], on)
+
+    def test_G5_77_a_settings_file_holding_only_the_mark_is_not_json_and_is_said(self):
+        """T276, ruled 2026-12-17: the mark is taken off, but a file of the three bytes alone is still no settings: it
+        is said as not JSON, never read as an empty file and never as a table of no keys."""
+        self.cfg({"wake": "idle"})
+        cfgf, _ = self.settings_paths()
+        with open(cfgf, "wb") as f:
+            f.write(self.MARK)
+        out = self.tg("census")[1]
+        self.assertIn(f"Your settings file {cfgf} could not be read: it holds only a UTF-8 byte-order mark (3 bytes) "
+                      "and no JSON. ", out)
+        self.assertNotIn("it is empty (0 bytes)", out)
+
+    def test_G5_77_a_settings_file_saved_as_utf_16_is_named_so_with_the_step(self):
+        """T276: Windows PowerShell 5.1's Out-File and > write UTF-16 with its own mark (FF FE). Such a file was said
+        as holding "a byte that is not text (byte 1)". Now the line names UTF-16 and the one step."""
+        self.cfg({"wake": "idle"})
+        cfgf, _ = self.settings_paths()
+        for mark, enc in ((b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be")):
+            with open(cfgf, "wb") as f:
+                f.write(mark + json.dumps({"wake": "idle"}).encode(enc))
+            out = self.tg("census")[1]
+            self.assertIn(f"Your settings file {cfgf} could not be read: it is saved as UTF-16 (its first two bytes "
+                          "say so), and Tardigrade reads only UTF-8: save it again as UTF-8. ", out, enc)
+            self.assertNotIn("a byte that is not text", out, enc)
+
+    def test_G5_77_trust_on_keeps_the_mark_and_every_other_byte_of_a_marked_settings_file(self):
+        """T276, ruled 2026-12-17 (a): the settings file is the person's. trust on writes the file again whole (G5.23),
+        and into a marked file it writes just what it writes into the same file without the mark, with the mark kept at
+        its head."""
+        self.cfg({"wake": "idle", "settle_s": 3})
+        cfgf, _ = self.settings_paths()
+        with open(cfgf, "rb") as f:
+            body = f.read()
+        self.assertEqual(self.tg("trust", "on")[0], 0)
+        with open(cfgf, "rb") as f:
+            plain = f.read()
+        self.assertNotEqual(plain, body)
+        with open(cfgf, "wb") as f:
+            f.write(self.MARK + body)
+        rc, out = self.tg("trust", "on")
+        self.assertEqual(rc, 0, out)
+        with open(cfgf, "rb") as f:
+            got = f.read()
+        self.assertEqual(got, self.MARK + plain)
+
+    def test_G5_77_a_record_saved_with_a_byte_order_mark_is_read_and_written_again_without_it(self):
+        """T276: a record saved with the mark failed json, so the census could not tell (G1.23) and the record job
+        wrote nothing over it (T142). Now it reads as the same file without the mark, and the next record writes it
+        again with none."""
+        self.start_lane("alpha", "Alpha Lane")
+        self.start_lane("beta", "Beta Lane")
+        self.assertEqual(self.tg("record")[0], 0)
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        self.marked(lanes)
+        rc, out = self.tg("census")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("could not be read", out)
+        time.sleep(1.1)
+        rc, out = self.tg("record")
+        self.assertEqual(rc, 0, out)
+        with open(lanes, "rb") as f:
+            got = f.read()
+        self.assertFalse(got.startswith(self.MARK))
+        self.assertEqual(sorted(r["name"] for r in json.loads(got)["lanes"]), ["Alpha Lane", "Beta Lane"])
+
+    def test_G5_77_the_tool_writes_no_byte_order_mark(self):
+        """T276: the tool's own writes carry no mark. By the code: no write opens with "utf-8-sig" (it is a read's
+        encoding only). By what it makes: after a record and a census, no file under its folders starts with one."""
+        src = fread(SCRIPT)
+        for m in re.finditer(r"open\([^\n]*utf-8-sig[^\n]*", src):
+            self.assertNotRegex(m.group(0), r"""["'][wax]b?\+?["']""", m.group(0))
+        self.assertNotIn("utf_8_sig", src)
+        self.start_lane("alpha", "Alpha Lane")
+        self.assertEqual(self.tg("record")[0], 0)
+        self.tg("census")
+        seen = 0
+        for top in (os.path.join(self.home, ".config", "windstorm-tardigrade"), self.state("")):
+            for d, _, files in os.walk(top):
+                for n in files:
+                    with open(os.path.join(d, n), "rb") as f:
+                        self.assertFalse(f.read(3) == self.MARK, os.path.join(d, n))
+                    seen += 1
+        self.assertGreater(seen, 2)
+
     # ----- G5.36 (T143): the settings file has three answers, and nothing writes over one that could not be read -----
     def settings_paths(self):
         d = os.path.join(self.home, ".config", "windstorm-tardigrade")
@@ -15840,6 +15979,27 @@ class Adopt(Base):
         rc, out = self.tg("adopt", "--undo", "Docs")
         self.assertEqual(rc, 0, out)
         self.assertEqual(jload(p)["loose_keep"], [])
+
+    def test_G5_77_adopt_keeps_the_mark_and_every_other_byte_of_a_marked_settings_file(self):
+        """T276, ruled 2026-12-17 (a): adopt writes one key into the person's settings file and keeps every other byte;
+        a file saved with a UTF-8 byte-order mark keeps it at its head. Before, such a file could not be read, and
+        adopt wrote nothing."""
+        self.cfg({"loose_skip": [".*"]})
+        p = self.cfg_path()
+        with open(p, "rb") as f:
+            before = f.read()
+        with open(p, "wb") as f:
+            f.write(b"\xef\xbb\xbf" + before)
+        sid = self.start_loose("Docs")
+        rc, out = self.tg("adopt", "Docs")
+        self.assertEqual(rc, 0, out)
+        with open(p, "rb") as f:
+            got = f.read()
+        self.assertTrue(got.startswith(b"\xef\xbb\xbf"), got[:8])
+        after = got[3:]
+        k = len(os.path.commonprefix([before, after]))
+        self.assertTrue(after.endswith(before[k:]), after)
+        self.assertIn(b'"loose_keep": ["' + sid.encode() + b'"]', after[k:len(after) - len(before[k:])])
 
     def test_G3_57_none_two_or_an_unread_process_list_write_nothing_and_name_the_step(self):
         self.cfg({"loose_skip": [".*"]})
