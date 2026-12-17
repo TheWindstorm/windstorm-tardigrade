@@ -17019,6 +17019,36 @@ class WindowsRecordStandIn(Base):
         self.assertNotIn(("argv", 701), fake.asked)
         self.assertNotIn(("argv", 702), fake.asked)
 
+    def test_G1_44_on_windows_a_parent_pid_held_by_a_later_process_makes_no_session_a_helper(self):
+        """T292: on Windows a parent is named by a pid the snapshot keeps after the parent ended, and Windows gives that
+        pid out again. The walk up a session's parents follows a link only where the parent was created before the
+        process that names it; a later one is another process on a freed pid, and the walk ends there. A creation time
+        that cannot be read ends it too (the session is kept, not left out on a guess), and the walk ends at Windows
+        Terminal, its console host and explorer.exe. A real host made before its helper stays its host."""
+        now = time.time()
+        P = {501: (600, "claude.exe", "mine", "alive", now - 100, ["claude.exe"]),      # a session
+             600: (700, "pwsh.exe", None, "alive", now - 200, None),
+             700: (800, "python.exe", None, "alive", now - 300, None),                 # its parent's pid is freed ...
+             800: (4, "claude.exe", "mine", "alive", now - 50, ["claude.exe"]),         # ... and a later claude holds it
+             502: (510, "claude.exe", "mine", "alive", now - 40, ["claude.exe"]),       # a helper of 800, for real
+             510: (800, "bash.exe", None, "alive", now - 45, None),
+             503: (520, "claude.exe", "mine", "alive", now - 30, ["claude.exe"]),
+             520: (800, "cmd.exe", None, "unread", None, None),                         # its time cannot be read
+             805: (4, "claude.exe", "mine", "alive", now - 2000, ["claude.exe"]),
+             504: (530, "claude.exe", "mine", "alive", now - 20, ["claude.exe"]),
+             530: (805, "explorer.exe", None, "alive", now - 1000, None),
+             506: (540, "claude.exe", "mine", "alive", now - 20, ["claude.exe"]),
+             540: (805, "WindowsTerminal.exe", None, "alive", now - 900, None),
+             507: (541, "claude.exe", "mine", "alive", now - 20, ["claude.exe"]),
+             541: (805, "OpenConsole.exe", None, "alive", now - 900, None)}
+        for pid, n in ((501, "1"), (800, "2"), (503, "3"), (504, "4"), (805, "5"), (506, "6"), (507, "7"), (502, "8")):
+            self.plant(pid, n, self.work, P[pid][4] + 1)
+        tg, _ = self.win_tool(P)
+        rc, out = self.run_record(tg)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(r["session_id"] for r in jload(self.lanes_file())["lanes"]),
+                         sorted(self.SID[n] for n in "1234567"), out)
+
     def test_G1_43_on_windows_a_skip_folder_leaves_every_session_alone_and_record_says_so_each_run(self):
         """T290: on Windows a process's folder is not read (it is in the process's own memory), so where skip_cwd_prefix
         is set every claude.exe is left alone, inside the folder or not. Record says so on the screen at each run (in
@@ -17278,8 +17308,18 @@ class WindowsRecordReal(unittest.TestCase):
         tg.load_cfg()
         self.assertEqual(tg.record(), 0)
         t = jload(os.path.join(d, "lanes.json"))
-        self.assertEqual(sorted((r["name"], bool(r.get("lost_since"))) for r in t["lanes"]),
-                         [("before", True), ("runs", False)])
+        got = sorted((r["name"], bool(r.get("lost_since"))) for r in t["lanes"])
+        if got != [("before", True), ("runs", False)]:
+            # T292: where this fails, the CI log gets the walk up the session's parents: pid, program name and
+            # creation time at each step, names and times only
+            P, p, seen = tg.PROCS_NOW[0] if tg.PROCS_NOW else {}, a.pid, set()
+            print(f"W1 walk from the session's claude.exe (record saw {len(P)} processes):")
+            while p in P and p not in seen and len(seen) < 40:
+                seen.add(p)
+                st, made = tg.WinApi().state(p)
+                print(f"  pid {p} {P[p][2]} made {made if st == 'alive' else st} parent {P[p][0]}")
+                p = P[p][0]
+        self.assertEqual(got, [("before", True), ("runs", False)], "the running session must be recorded on every run")
         self.assertEqual([x["name"] for x in t["down"]], ["after"])
 
 

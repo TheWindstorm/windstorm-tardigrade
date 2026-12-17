@@ -4073,6 +4073,20 @@
    "issue": 343,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T292",
+   "seen": "2026-12-17, on the Windows CI leg (Python 3.9) at T237's first push: the real sign-in test (W1) failed once and passed on a re-run; record said \"0 live sessions; kept the previous record\" while a claude.exe of this account ran with its own session file. Read in the code: the only road on which such a process leaves the record with no line is the check for a run started inside another session, which walks the process's parents and takes the first claude.exe among them as its host. On Windows a parent is named by its pid from the process snapshot, which Windows never clears when the parent ends and gives out again; so a stale link anywhere above can name whatever holds that pid now, and where that is a claude.exe of this account the session is read as its helper: never recorded, not brought back after a restart, and nothing said. For a person: the desktop's own parent ends seconds after sign-in, and Windows Terminal was not among the places the walk stops, so a claude.exe that later gets that pid makes every other session of that sign-in its helper. This is the only silent path found, not the cause seen on the runner. Kind LOSES.",
+   "promise": "On Windows the walk up a process's parents follows a link only where the process named as the parent was created BEFORE the process that names it, at every step; a later one is another process holding a freed pid, and the walk ends there (no host). Where either creation time cannot be read the walk ends too, and the session is not left out on a guess. The walk also ends at Windows Terminal (WindowsTerminal.exe, OpenConsole.exe) and at explorer.exe: a session is never a helper of anything above the person's terminal or desktop. Tests (red first): a stand-in where an ancestor's parent pid now names a claude.exe created after it: the session is recorded, not a helper; a host claude.exe created before its helper stays its host; a creation time that cannot be read keeps the session; a chain through explorer.exe or Windows Terminal stops there. The real sign-in test reads that the session it starts is recorded on every run, and where it fails it prints the walk it took (pid, program name, creation time, each step), names and times only.",
+   "codon": "G1.44",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G1_44_on_windows_a_parent_pid_held_by_a_later_process_makes_no_session_a_helper",
+   "proven": "",
+   "issue": 345,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

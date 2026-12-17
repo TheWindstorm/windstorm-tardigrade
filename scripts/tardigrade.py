@@ -3189,15 +3189,49 @@ def one_shot(pid, sj, P):
     # tmux pane, Herdr, terminal window, editor or ssh login: what lies above that (a Herdr server or a terminal
     # someone opened from a Claude session) does not make the sessions inside it anyone's helpers.
     PN = PANES_NOW[0] if PANES_NOW else {}
-    p, steps = P.get(pid, (0, 0, ""))[0], 0
+    c, p, steps = pid, P.get(pid, (0, 0, ""))[0], 0
     while p in P and p > 1 and steps < 40:
+        if WIN and not win_link_holds(c, p, P):
+            return False        # G1.44 (T292): a freed pid, or a time that could not be read: no host, never a guess
         comm = P[p][2]
         if is_claude(comm):           # a claude that holds a pane itself: this run is inside that session
             return True
-        if p in PN or comm == "herdr" or comm.startswith(TERMINALS + IDES + ("sshd",)):
+        if p in PN or comm == "herdr" or comm.startswith(TERMINALS + IDES + ("sshd",)) or (
+                WIN and comm.lower() in WIN_WALK_STOPS):
             return False
-        p, steps = P[p][0], steps + 1
+        c, p, steps = p, P[p][0], steps + 1
     return False
+
+
+WIN_WALK_STOPS = ("windowsterminal.exe", "openconsole.exe", "explorer.exe")   # G1.44 (T292): the terminal, the desktop
+
+
+def win_made(pid, P):
+    """G1.44 (T292): a process's creation time for the parent walk, or None where it could not be read (or it ended).
+    Read once a scan: this account's claude.exe from the list's own read, any other through state()."""
+    made = getattr(P, "made", {})
+    if pid in made:
+        return made[pid]
+    walk = getattr(P, "walk_made", None)
+    if walk is None:
+        walk = {}
+        try:
+            P.walk_made = walk
+        except AttributeError:      # a plain dict: read each time
+            pass
+    if pid not in walk:
+        st, at = winapi().state(pid)
+        walk[pid] = at if st == "alive" else None
+    return walk[pid]
+
+
+def win_link_holds(child, parent, P):
+    """G1.44 (T292): on Windows a parent is named by a pid that the snapshot keeps after the parent ended and that
+    Windows gives out again. The link holds only where the process named as the parent was created before the child
+    that names it; a later one is another process holding a freed pid. Where either time cannot be read it does not
+    hold: the walk ends, and the session is not left out on a guess."""
+    mc, mp = win_made(child, P), win_made(parent, P)
+    return mc is not None and mp is not None and mp <= mc
 
 
 def live(with_launch=True):
