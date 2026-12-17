@@ -4045,6 +4045,20 @@
    "issue": 341,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T291",
+   "seen": "2026-12-17, a revive on a stock Ubuntu 24.04 VM (0.1.11.1, Claude Code 2.1.351, account_command through a wrapper that refuses on purpose with exit 95): after a power cut each start ended at once in the wrapper's refusal, before Claude Code ran, and the pane kept its shell. Revive read each as a start not up yet and retried it every 60 s for retry_min (25 min); all that time census said \"A RESTORE IS RUNNING: 0 of 1 sessions back ... The others are on their way: do not start them by hand.\" Nothing could start, and the person was told something was on its way. For a person the same comes from any start command that refuses: a wrapper's stop, a login run out, an account limit, a claude that is gone or a flag it no longer takes. Each start already writes the command's exit code into its mark file (\"ended N\"); revive does not read it as a refusal. Kind FALSE.",
+   "promise": "A start that ends at once with a refusal is not a slow start. A start is refused when its mark says the start command ended with a non-zero exit code, no Claude Code process of that session was seen in its pane during that start, and the start before it, about retry_gap_s earlier, ended the same way with the same code. Then revive stops retrying it at once, and revive, census and last-revive.json name it under needs you: \"<name>: its start command ended at once with exit N, twice, before Claude Code ran. Nothing is retried. Its own words are in its window: tardigrade open, or run its start line by hand (shown by revive --dry-run).\" A restore whose sessions left are all refused is not called running. No text of the pane is printed or logged: the person reads the command's own words in its window, where they already are, and tardigrade open opens such a session's window. Three answers: a mark file that cannot be read, or an ended line that does not parse, is cannot tell: that start is retried as today and never called refused. A start that ended non-zero once and then came up is retried and comes up; a Claude Code that ran and then ended is not refused. Tests (red first): a planted start command that prints one line and exits 95: census read within the first two minutes names it under needs you with exit 95 and no RESTORE IS RUNNING line, no third start is made, and the line it printed is in no output and no file of Tardigrade's; one that fails once and then starts comes up; a Claude that starts and ends is not called refused; a mark that cannot be read is cannot tell and the start is retried.",
+   "codon": "G2.102",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 344,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
