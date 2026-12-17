@@ -3209,7 +3209,6 @@ WIN_WALK_STOPS = ("windowsterminal.exe", "openconsole.exe", "explorer.exe")   # 
 def win_made(pid, P):
     """G1.44 (T292): a process's creation time for the parent walk, or None where it could not be read (or it ended).
     Read once a scan: this account's claude.exe from the list's own read, any other through state()."""
-    return 0.0      # RED ONLY (CI-only branch): the creation-time read broken
     made = getattr(P, "made", {})
     if pid in made:
         return made[pid]
