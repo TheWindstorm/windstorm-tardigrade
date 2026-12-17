@@ -23,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import uuid
 
@@ -16576,7 +16577,8 @@ class WindowsFirstAct(unittest.TestCase):
         self.addCleanup(Base.guard_end, self)
 
     def test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing(self):
-        """T185: on Windows (native Python, sys.platform win32) every command but --version and help stops at its
+        """T185: on Windows (native Python, sys.platform win32) every command but --version, help and (from G1.38, T237)
+        record stops at its
         first act with true words, as the last thing it prints before exit 1, and makes, changes and writes nothing.
         Read 2026-12-03 in the code of 0.1.10.4: every command made Tardigrade's two folders first (setup before its
         own Windows words), revive also an empty lock file, trust on the setting. The head after it imported fcntl
@@ -16589,7 +16591,8 @@ class WindowsFirstAct(unittest.TestCase):
         posix module, and the stop is proven only where a real Windows Python runs this same test (there the
         platform is left as it is and the names are missing anyway)."""
         runner = self.RUNNER % (self.POSIX_ONLY,)
-        forms = (["setup"], ["setup", "--dry-run"], [], ["census"], ["status"], ["record"], ["revive"],
+        # G1.38 (T237): record runs on Windows (WindowsRecordStandIn, WindowsRecordReal); it is no longer stopped here
+        forms = (["setup"], ["setup", "--dry-run"], [], ["census"], ["status"], ["revive"],
                  ["revive", "--dry-run"], ["revive", "--boot"], ["report"], ["wait"], ["open"], ["trust"],
                  ["trust", "on"], ["uninstall"], ["uninstall", "--dry-run"])
         for form in forms + (["--version"], ["help"]):
@@ -16690,6 +16693,537 @@ class WindowsFirstAct(unittest.TestCase):
                 self.assertEqual(out, first.encode("utf-8") + want, form)
             self.assertEqual(err, want, form)
             self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
+
+
+class FakeWin:
+    """G1.38 (T237): a stand-in for the tool's Windows calls (WinApi), for a run on Linux. procs: pid -> (parent pid,
+    program name, owner, state, made (seconds since 1970), argv). owner: "mine", "other" or "unread"; state: "alive",
+    "gone" or "unread"; argv None: its command line cannot be read. asked keeps every call, in order."""
+
+    def __init__(self, procs, snapshot_why="", logon=None, logon_why="", ticks=50000.0):
+        self.procs, self.snapshot_why, self.asked = procs, snapshot_why, []
+        self.logon, self.logon_why, self.ticks = logon, logon_why, ticks
+
+    def snapshot(self):
+        self.asked.append(("snapshot",))
+        if self.snapshot_why:
+            return None, self.snapshot_why
+        return {p: (v[0], v[1]) for p, v in self.procs.items()}, ""
+
+    def owner(self, pid):
+        self.asked.append(("owner", pid))
+        o = self.procs[pid][2] if pid in self.procs else "unread"
+        return o, ("OpenProcessToken failed (Windows error 1008: a planted refusal)" if o == "unread" else "")
+
+    def state(self, pid):
+        self.asked.append(("state", pid))
+        if pid not in self.procs:
+            return "gone", None
+        st, made = self.procs[pid][3], self.procs[pid][4]
+        return (st, made) if st == "alive" else (("gone", None) if st == "gone" else ("unread", "a planted refusal"))
+
+    def argv(self, pid):
+        self.asked.append(("argv", pid))
+        if pid not in self.procs:
+            return None, "it ended while it was read"
+        a = self.procs[pid][5]
+        return (None, "NtQueryInformationProcess failed (status 0xc0000022)") if a is None else (list(a), "")
+
+    def ticks_s(self):
+        return self.ticks
+
+    def logon_time(self):
+        return (self.logon, "") if self.logon is not None else (None, self.logon_why or "LsaGetLogonSessionData failed")
+
+
+class WindowsRecordStandIn(Base):
+    """G1.38 (T237): record's reads and rules on Windows, driven on Linux in this process through a stand-in for the
+    Windows calls (FakeWin). The same calls on a real Windows are WindowsRecordReal's (the Windows leg)."""
+    SID = {n: f"{n}{n}{n}{n}{n}{n}{n}{n}-aaaa-4aaa-8aaa-{n * 12}" for n in "123456789"}
+
+    def win_tool(self, procs, **kw):
+        tg = self.load_tool()
+        fake = FakeWin(procs, **kw)
+        tg.WIN = True
+        tg._WINAPI[:] = [fake]
+        tg.ARGS[:] = []
+        tg.DRY = False
+        tg.load_cfg()
+        return tg, fake
+
+    def plant(self, pid, n, cwd, started_s, name=""):
+        """a session file for pid as Claude Code writes one, with its .key file beside it"""
+        d = os.path.join(self.home, ".claude", "sessions")
+        os.makedirs(d, exist_ok=True)
+        jdump({"pid": pid, "sessionId": self.SID[n], "cwd": cwd, "startedAt": int(started_s * 1000),
+               "kind": "interactive", "entrypoint": "cli", "name": name, "status": "idle"},
+              os.path.join(d, f"{pid}.json"))
+        with open(os.path.join(d, f"{pid}.{'ab' * 32}.key"), "w") as f:
+            f.write("not to be opened\n")
+
+    def lanes_file(self):
+        return os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+
+    def run_record(self, tg):
+        import io
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = tg.record()
+        return rc, out.getvalue()
+
+    def test_G1_38_on_windows_record_reads_the_snapshot_and_session_files_and_never_signals(self):
+        """One snapshot gives the list. A claude.exe of this account with its own session file is a row, by its id and
+        folder, with no tmux place and its process's creation time; its permission mode and model come from its command
+        line, and nothing else of that line (a first message) reaches any file. Another account's claude.exe is counted
+        by name and nothing more of it is read. One that ended between the snapshot and its read is not running. A pid
+        Windows gave again to a new claude.exe, whose session file is the earlier process's, is not that session. A
+        claude.exe started by a claude.exe is a helper. One whose account could not be read is cannot tell. No .key file
+        is opened, no session file of a program that is not claude.exe is read, and no os.kill is made (on Windows it
+        ends a process)."""
+        from unittest import mock
+        now = time.time()
+        w1, w2 = os.path.join(self.work, "a b;c"), os.path.join(self.work, "two")
+        os.makedirs(w1)
+        os.makedirs(w2)
+        self.plant(501, "1", w1, now - 50, name="first")
+        self.plant(503, "3", w2, now - 50)
+        self.plant(504, "4", w2, now - 500)     # pid 504 given again: this process was made after that session began
+        self.plant(505, "5", w2, now - 50)      # 505 is not a claude.exe now
+        self.plant(507, "7", w2, now - 40)      # a helper: its parent is 501
+        term = (4, "WindowsTerminal.exe", None, "alive", now - 900, [])
+        tg, fake = self.win_tool({
+            600: term,
+            501: (600, "claude.exe", "mine", "alive", now - 52,
+                  ["C:\\cc\\claude.exe", "--model", "opus", "--permission-mode", "plan", "zebraprompt"]),
+            502: (600, "Claude.EXE", "other", "alive", now - 52, []),
+            503: (600, "claude.exe", "mine", "gone", None, []),
+            504: (600, "claude.exe", "mine", "alive", now - 20, ["C:\\cc\\claude.exe"]),
+            505: (600, "notepad.exe", None, "alive", now - 20, []),
+            506: (600, "claude.exe", "unread", "alive", now - 20, []),
+            507: (501, "claude.exe", "mine", "alive", now - 41, ["C:\\cc\\claude.exe", "-p", "x"]),
+        })
+        opened, real_open = [], open
+
+        def watch_open(path, *a, **k):
+            opened.append(os.fspath(path) if not isinstance(path, int) else "")
+            return real_open(path, *a, **k)
+        tg.open = watch_open
+        with mock.patch.object(os, "kill", side_effect=AssertionError("os.kill on a Windows road")):
+            rc, out = self.run_record(tg)
+            self.assertTrue(tg.alive(600))
+            self.assertFalse(tg.alive(503))
+            self.assertTrue(tg.alive(506), "a process whose state could not be read is not gone")
+        self.assertEqual(rc, 0, out)
+        t = jload(self.lanes_file())
+        self.assertEqual([(r["session_id"], r["cwd"], r["name"], r["host"], r["tmux_socket"], r["tmux_session"],
+                           r["mode"], r["model"], round(r["proc_created"])) for r in t["lanes"]],
+                         [(self.SID["1"], w1, "first", "terminal", "", "", "plan", "opus", round(now - 52))], out)
+        self.assertEqual([u["pid"] for u in tg.UNREAD_NOW], [506])
+        self.assertTrue(tg.PROCS_NOW[0].ok)
+        self.assertEqual([p for p in opened if p.endswith(".key")], [], "a .key file was opened")
+        self.assertFalse(any(p.endswith(os.sep + "505.json") for p in opened), "a non-claude pid's file was read")
+        for p in (505, 600):
+            self.assertNotIn(("owner", p), fake.asked, "the account of a program that is not Claude Code was read")
+        for k in ("argv", "state"):
+            self.assertNotIn((k, 502), fake.asked, "more than the name of another account's process was read")
+        self.assertNotIn(("argv", 506), fake.asked, "the command line of a process whose account is unread was read")
+        for root, _, files in os.walk(self.home):
+            for f in files:
+                if not f.endswith(".key") and f != "tardigrade-test-home":
+                    self.assertNotIn("zebraprompt", fread(os.path.join(root, f)), f"a first message reached {f}")
+        self.assertNotIn("zebraprompt", out)
+
+    def test_G1_38_on_windows_a_snapshot_that_cannot_be_read_is_cannot_tell_and_the_record_keeps_its_rows(self):
+        """A failed snapshot is not "nothing runs": the record writes nothing and says why (T55's rule, on Windows)."""
+        now = time.time()
+        self.plant(501, "1", self.work, now - 50)
+        tg, _ = self.win_tool({501: (4, "claude.exe", "mine", "alive", now - 52, ["claude.exe"])})
+        self.assertEqual(self.run_record(tg)[0], 0)
+        before = fread(self.lanes_file())
+        tg, _ = self.win_tool({}, snapshot_why="CreateToolhelp32Snapshot failed (Windows error 5: Access is denied.)")
+        rc, out = self.run_record(tg)
+        self.assertIn("record: skipped (the process list could not be read (CreateToolhelp32Snapshot failed", out)
+        self.assertEqual(fread(self.lanes_file()), before)
+
+    def test_G1_38_on_windows_a_claude_exe_this_account_may_not_open_is_another_accounts_and_any_other_refusal_is_unread(self):
+        """Seen on a Windows 11 seat (2026-12-17, vl026, a standard account over ssh): Windows refused it
+        OpenProcess (query only) with error 5 on every process of another account, 235 of 235, two claude.exe among
+        them, and opened each of its own, 4 of 4. The build read error 5 as "unread", so every gone session was kept
+        and none let go while another person's Claude Code ran. Error 5 there is another account's, counted by
+        name; any other refusal, or a token that cannot be read after the open, stays cannot tell."""
+        tg = self.load_tool()
+        me = "S-1-5-21-1-2-3-1004"
+
+        def api(code, sid=(me, "")):
+            w = object.__new__(tg.WinApi)
+            w.k = types.SimpleNamespace(OpenProcess=lambda acc, inh, pid: 0 if code else 77,
+                                        CloseHandle=lambda h: True)
+            w.ct = types.SimpleNamespace(get_last_error=lambda: code, FormatError=lambda e: f"text {e}")
+            w._me = (me, "")
+            w._sid = lambda h: sid
+            return w
+        self.assertEqual(api(5).owner(42), ("other", ""))
+        whose, why = api(6).owner(42)
+        self.assertEqual((whose, "Windows error 6" in why), ("unread", True), why)
+        whose, why = api(87).owner(42)
+        self.assertEqual(whose, "unread", why)
+        self.assertEqual(api(0).owner(42), ("mine", ""))
+        self.assertEqual(api(0, ("S-1-5-21-1-2-3-1005", "")).owner(42), ("other", ""))
+        whose, why = api(0, (None, "OpenProcessToken failed (Windows error 5: text 5)")).owner(42)
+        self.assertEqual((whose, why), ("unread", "OpenProcessToken failed (Windows error 5: text 5)"),
+                         "error 5 on the token after the process opened is cannot tell, never another's")
+
+    def test_G1_38_on_windows_a_command_line_that_cannot_be_read_is_flags_unread_never_no_flags(self):
+        """Its start flags are marked unread: a new row has no mode and says why; a recorded row keeps the mode and
+        flags it was recorded with, marked. Never "default" on a read that failed."""
+        now = time.time()
+        self.plant(501, "1", self.work, now - 50)
+        self.plant(502, "2", self.work, now - 50)
+        argv = ["claude.exe", "--dangerously-skip-permissions", "--model", "sonnet"]
+        tg, _ = self.win_tool({501: (4, "claude.exe", "mine", "alive", now - 52, argv)})
+        self.assertEqual(self.run_record(tg)[0], 0)
+        self.assertEqual([(r["mode"], r["model"]) for r in jload(self.lanes_file())["lanes"]], [("bypass", "sonnet")])
+        tg, _ = self.win_tool({501: (4, "claude.exe", "mine", "alive", now - 52, None),
+                               502: (4, "claude.exe", "mine", "alive", now - 52, None)})
+        rc, out = self.run_record(tg)
+        rows = {r["session_id"]: r for r in jload(self.lanes_file())["lanes"]}
+        self.assertEqual((rows[self.SID["1"]]["mode"], rows[self.SID["1"]]["model"]), ("bypass", "sonnet"))
+        self.assertEqual(rows[self.SID["2"]]["mode"], "", "an unread command line is no permission mode")
+        for n in "12":
+            self.assertIn("NtQueryInformationProcess failed", rows[self.SID[n]]["flags_unread"])
+        self.assertIn("its start flags are marked unread on the record, never taken as none", out)
+
+    def test_G1_38_on_windows_a_session_made_before_this_sign_in_that_is_gone_is_kept_never_down(self):
+        """W1: a Shut down with Fast Startup leaves the boot's start where it was and ends every session with the
+        sign-in. A recorded process made before this sign-in began that is gone stays on the record, alone or not; one
+        made inside this sign-in that is gone is down, as on Linux. The words say which and what to check."""
+        now = time.time()
+        logon = now - 600
+        for pid, n in ((501, "1"), (502, "2"), (503, "3")):
+            self.plant(pid, n, self.work, now - 3000, name=f"s{n}")
+        procs = {501: (4, "claude.exe", "mine", "alive", now - 3001, ["claude.exe"]),
+                 502: (4, "claude.exe", "mine", "alive", now - 3001, ["claude.exe"]),
+                 503: (4, "claude.exe", "mine", "alive", now - 3001, ["claude.exe"])}
+        tg, _ = self.win_tool(procs, logon=now - 7200)
+        self.assertEqual(self.run_record(tg)[0], 0)
+        t = jload(self.lanes_file())       # 502 made inside the sign-in that runs now; 503 before it
+        for r in t["lanes"]:
+            r["proc_created"] = {self.SID["2"]: now - 300, self.SID["3"]: now - 3001}.get(r["session_id"], now - 3001)
+        jdump(t, self.lanes_file())
+        tg, _ = self.win_tool({501: procs[501]}, logon=logon)
+        rc, out = self.run_record(tg)
+        t = jload(self.lanes_file())
+        self.assertEqual(sorted((r["name"], bool(r.get("lost_since"))) for r in t["lanes"]),
+                         [("s1", False), ("s3", True)], out)
+        self.assertEqual([d["name"] for d in t["down"]], ["s2"])
+        self.assertIn("record: these ended before this sign-in began (you signed in again since the last record; a Shut "
+                      "down with Fast Startup reads this way too", out)
+        self.assertIn("A session you closed yourself before signing out may be listed; revive --dry-run shows each one "
+                      "first: s3", out)
+
+    def test_G1_38_on_windows_where_the_sign_in_cannot_be_read_every_gone_session_is_kept_and_said(self):
+        now = time.time()
+        for pid, n in ((501, "1"), (502, "2")):
+            self.plant(pid, n, self.work, now - 3000, name=f"s{n}")
+        procs = {p: (4, "claude.exe", "mine", "alive", now - 3001, ["claude.exe"]) for p in (501, 502)}
+        tg, _ = self.win_tool(procs, logon=now - 7200)
+        self.assertEqual(self.run_record(tg)[0], 0)
+        t = jload(self.lanes_file())
+        t["lanes"][1]["proc_created"] = now - 5      # made inside this sign-in, by its own time
+        jdump(t, self.lanes_file())
+        tg, _ = self.win_tool({501: procs[501]}, logon_why="LsaGetLogonSessionData failed (status 0xc000005f)")
+        rc, out = self.run_record(tg)
+        t = jload(self.lanes_file())
+        self.assertEqual(sorted((r["name"], bool(r.get("untold_since"))) for r in t["lanes"]),
+                         [("s1", False), ("s2", True)], out)
+        self.assertEqual(t["down"], [])
+        self.assertIn("record: could not tell whether this computer was shut down or restarted, or you signed out, "
+                      "since these were last seen running (when this sign-in began could not be read: "
+                      "LsaGetLogonSessionData failed (status 0xc000005f))", out)
+
+    def test_G1_38_on_windows_the_boot_is_its_first_reading_kept_and_a_clock_set_forward_reads_restarted(self):
+        """The boot's start is read as the clock less the tick count, and kept at its first reading: a reading some
+        seconds off is the same boot. A clock set 10 minutes forward reads as a restart, in words only: the session that
+        runs stays on the record, nothing is started and nothing is written as gone. A file that cannot be read, or holds
+        no number, is cannot tell: the record writes nothing, no number over it, and says so; a failed write is said."""
+        now = time.time()
+        self.plant(501, "1", self.work, now - 3000, name="s1")
+        self.plant(502, "2", self.work, now - 3000, name="s2")
+        procs = {p: (4, "claude.exe", "mine", "alive", now - 3001, ["claude.exe"]) for p in (501, 502)}
+        boot_file = os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "boot-windows.txt")
+        tg, _ = self.win_tool(procs, logon=now - 7200, ticks=50000.0)
+        self.assertEqual(self.run_record(tg)[0], 0)
+        first = fread(boot_file).strip()
+        self.assertLess(abs(int(first) - (now - 50000)), 5)
+        self.assertEqual(jload(self.lanes_file())["boot"], first)
+        tg, _ = self.win_tool(procs, logon=now - 7200, ticks=50030.0)       # 30 s off: the same boot
+        self.assertEqual(self.run_record(tg)[0], 0)
+        self.assertEqual((fread(boot_file).strip(), jload(self.lanes_file())["boot"]), (first, first))
+        # the clock 10 minutes forward: the same tick count gives a start 600 s later; 502 has ended meanwhile
+        tg, _ = self.win_tool({501: procs[501]}, logon=now - 600, ticks=50000.0 - 600)
+        n0 = len(self.launches())
+        rc, out = self.run_record(tg)
+        t = jload(self.lanes_file())
+        self.assertNotEqual(t["boot"], first)
+        self.assertEqual(fread(boot_file).strip(), t["boot"])
+        self.assertIn("record: these ended before this sign-in began (this computer restarted since the last record)",
+                      out)
+        self.assertEqual(sorted((r["name"], bool(r.get("lost_since"))) for r in t["lanes"]),
+                         [("s1", False), ("s2", True)], "a running session went, or an ended one was let go")
+        self.assertEqual((t["down"], len(self.launches())), ([], n0))
+        before = fread(self.lanes_file())
+        for planted, said in (("abc\n", "holds no boot time (not a number of seconds)"), (None, "could not be read")):
+            os.remove(boot_file)
+            if planted is None:
+                os.makedirs(boot_file)          # there, and not a file that can be read
+            else:
+                with open(boot_file, "w") as f:
+                    f.write(planted)
+            tg, _ = self.win_tool(procs, logon=now - 7200)
+            rc, out = self.run_record(tg)
+            self.assertEqual(rc, 3, out)
+            self.assertIn("record: this machine's start could not be read (", out)
+            self.assertIn(said, out)
+            self.assertIn("record did nothing. Next step: once `Get-Content -LiteralPath '", out)
+            self.assertEqual(fread(self.lanes_file()), before)
+            if planted is None:
+                self.assertTrue(os.path.isdir(boot_file))
+                os.rmdir(boot_file)
+            else:
+                self.assertEqual(fread(boot_file), planted, "a number was written over a file that could not be read")
+        from unittest import mock
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_REFUSE="write boot-windows:ENOSPC"):
+            tg, _ = self.win_tool(procs, logon=now - 7200)
+            rc, out = self.run_record(tg)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"record: this boot's start could not be kept in {boot_file} (No space left on device); the next "
+                      "record reads it and tries again", out)
+
+    def test_G1_38_on_windows_claude_code_under_node_is_counted_on_its_own_line_and_never_recorded(self):
+        """W2: Claude Code installed by npm runs as node.exe. One of this account's with its own session file is said
+        on one line and gets no row (revive on Windows starts only claude.exe); its command line is never read. A
+        node.exe with no session file is no Claude Code."""
+        now = time.time()
+        self.plant(701, "7", self.work, now - 50)
+        self.plant(501, "1", self.work, now - 50)
+        tg, fake = self.win_tool({501: (4, "claude.exe", "mine", "alive", now - 52, ["claude.exe"]),
+                                  701: (4, "node.exe", "mine", "alive", now - 52, ["node.exe", "cli.js"]),
+                                  702: (4, "node.exe", "mine", "alive", now - 52, ["node.exe", "x.js"])})
+        rc, out = self.run_record(tg)
+        self.assertIn("record: 1 Claude Code session(s) run under node.exe (an npm install): not on the record; the "
+                      "Windows version records the native claude.exe", out)
+        self.assertEqual([r["session_id"] for r in jload(self.lanes_file())["lanes"]], [self.SID["1"]])
+        self.assertNotIn(("argv", 701), fake.asked)
+        self.assertNotIn(("argv", 702), fake.asked)
+
+
+@unittest.skipUnless(sys.platform == "win32", "needs Windows: it calls Windows itself")
+class WindowsRecordReal(unittest.TestCase):
+    """G1.38 (T237): record on a real Windows (the Windows leg): the Windows calls themselves, the lock, and record's
+    whole run in a scratch home over a running program named claude.exe (this Python, copied under that name). The
+    same rules driven through a stand-in on Linux are WindowsRecordStandIn's."""
+    SLEEPER = "import sys, time\ntime.sleep(float(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1][:1].isdigit() else 120)\n"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="tg", dir=os.environ.get("TARDIGRADE_TEST_TMP"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        GUARD.update(tmp=self.tmp, test=self._testMethodName, caught=[])
+        self.addCleanup(Base.guard_end, self)
+        self.home = os.path.join(self.tmp, "h oü")         # a home whose path holds a space and a non-ASCII letter
+        os.makedirs(self.home)
+        with open(os.path.join(self.home, "tardigrade-test-home"), "w", encoding="utf-8") as f:
+            f.write(MARK_TEXT + "\n")
+        self.procs = []
+
+    def tool(self):
+        """the tool loaded in this process, its home this test's (USERPROFILE: Windows' Python reads no HOME)"""
+        from unittest import mock
+        patch = mock.patch.dict(os.environ, USERPROFILE=self.home, HOME=self.home, TARDIGRADE_TESTING="1")
+        patch.start()
+        self.addCleanup(patch.stop)
+        for k in ("HOMEDRIVE", "HOMEPATH"):
+            if k in os.environ:
+                p2 = mock.patch.dict(os.environ)
+                p2.start()
+                self.addCleanup(p2.stop)
+                del os.environ[k]
+        spec = importlib.util.spec_from_file_location("tardigrade_win_record", SCRIPT)
+        tg = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tg)
+        self.assertTrue(tg.HOME == self.home and tg.WIN and tg.TESTING, (tg.HOME, tg.WIN, tg.TESTING))
+        return tg
+
+    def claude_exe(self):
+        """a folder holding this Python under the name claude.exe, with what it needs beside it: its DLLs, and for an
+        embeddable Python its zip and a ._pth of its own (Windows finds a ._pth by the program's name)"""
+        d = os.path.join(self.tmp, "cc")
+        if not os.path.isdir(d):
+            src = os.path.dirname(sys.executable)
+            os.makedirs(d)
+            shutil.copy2(sys.executable, os.path.join(d, "claude.exe"))
+            for f in os.listdir(src):
+                if f.lower().endswith((".dll", ".zip")):
+                    shutil.copy2(os.path.join(src, f), os.path.join(d, f))
+            pth = [f for f in os.listdir(src) if f.lower().endswith("._pth")]
+            if pth:
+                with open(os.path.join(src, pth[0]), encoding="utf-8") as f:
+                    lines = [x.strip() for x in f.read().splitlines()]
+                with open(os.path.join(d, "claude._pth"), "w", encoding="utf-8") as f:
+                    f.write("".join((x if not x or x.startswith("#") or x.startswith("import ") or os.path.isabs(x)
+                                     else os.path.join(src, x)) + "\n" for x in lines))
+            with open(os.path.join(d, "sleeper.py"), "w", encoding="utf-8") as f:
+                f.write(self.SLEEPER)
+        return os.path.join(d, "claude.exe")
+
+    def start_claude(self, *words):
+        """a running claude.exe of this account, started by its absolute path with a list (no shell), its own
+        arguments as given; -> its Popen"""
+        exe = self.claude_exe()
+        env = dict(os.environ, PYTHONHOME=sys.base_prefix)
+        p = subprocess.Popen([exe, os.path.join(os.path.dirname(exe), "sleeper.py"), *words], env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.procs.append(p)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        time.sleep(1.0)
+        self.assertIsNone(p.poll(), "the stand-in claude.exe did not start")
+        return p
+
+    def plant(self, pid, sid, cwd, started_s, name=""):
+        d = os.path.join(self.home, ".claude", "sessions")
+        os.makedirs(d, exist_ok=True)
+        jdump({"pid": pid, "sessionId": sid, "cwd": cwd, "startedAt": int(started_s * 1000), "kind": "interactive",
+               "entrypoint": "cli", "name": name, "status": "idle"}, os.path.join(d, f"{pid}.json"))
+        with open(os.path.join(d, f"{pid}.{'ab' * 32}.key"), "w", encoding="utf-8") as f:
+            f.write("not to be opened\n")
+
+    def cfg(self):
+        d = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        os.makedirs(d, exist_ok=True)
+        jdump({"boot_window_min": 0.01}, os.path.join(d, "config.json"))     # a CI machine may have just started
+
+    def test_G1_38_on_windows_the_reads_answer_whole_and_a_process_that_ended_with_259_is_gone(self):
+        """Each Windows read on a real Windows: a child that ended with exit code 259 (STILL_ACTIVE) while its handle is
+        still held is gone, not alive; a live one is alive with its creation time, of this account, and its command
+        line comes back word for word (a space, a quote, a non-ASCII letter, a semicolon); the snapshot names it; the
+        boot's start and this sign-in's start are read and lie in the past."""
+        tg = self.tool()
+        w = tg.WinApi()
+        c = subprocess.Popen([sys.executable, "-I", "-c", "import sys; sys.exit(259)"])
+        c.wait()
+        self.assertEqual(c.returncode, 259)
+        self.assertEqual(w.state(c.pid), ("gone", None), "its handle is still held, and it gives exit code 259")
+        live = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)", "a b", 'q"uote',
+                                 "ü;x"])
+        self.addCleanup(live.wait)
+        self.addCleanup(live.kill)
+        time.sleep(0.5)
+        st, made = w.state(live.pid)
+        self.assertEqual(st, "alive")
+        self.assertLess(abs(time.time() - made), 30)
+        self.assertEqual(w.owner(live.pid), ("mine", ""))
+        self.assertEqual(w.argv(live.pid)[0][-3:], ["a b", 'q"uote', "ü;x"])
+        snap, why = w.snapshot()
+        self.assertEqual((snap or {}).get(live.pid, (None, ""))[1].lower(), os.path.basename(sys.executable).lower(), why)
+        self.assertTrue(0 < w.ticks_s() < 20 * 365 * 86400, w.ticks_s())
+        at, why = w.logon_time()
+        self.assertTrue(at is not None and at < time.time(), why)
+
+    def test_G1_38_on_windows_the_one_lock_is_held_against_a_second_taker(self):
+        tg = self.tool()
+        p = os.path.join(self.tmp, "record.lock")
+        a, b = os.open(p, os.O_RDWR | os.O_CREAT, 0o600), os.open(p, os.O_RDWR)
+        self.addCleanup(os.close, b)
+        tg.lock_now(a)
+        with self.assertRaises(OSError) as e:
+            tg.lock_now(b)
+        self.assertIn(e.exception.errno, tg.LOCK_HELD)
+        os.close(a)
+        tg.lock_now(b)
+        self.assertEqual(os.path.getsize(p), 0, "the lock file stays empty")
+
+    def test_G1_38_on_windows_record_writes_the_running_claude_and_reads_no_key_and_sends_no_signal(self):
+        """record on a real Windows: a running claude.exe of this account with its own session file is written down by
+        its id and folder, with its permission mode from its command line; a first message on that line reaches no
+        file; the .key file beside the session file is never opened; a claude.exe whose session file began before the
+        process was made (a pid Windows gave again) is not that session; no os.kill is made, and this process (whose
+        console the job's own steps share) is still running after. Then the command itself, `record`, runs to its end
+        in that home (the first-act stop lets record through) and writes the same row."""
+        from unittest import mock
+        self.cfg()
+        work = os.path.join(self.tmp, "w a;b ü")
+        os.makedirs(work)
+        a = self.start_claude("--permission-mode", "plan", "zebraprompt")
+        b = self.start_claude()
+        tg = self.tool()
+        made_b = tg.WinApi().state(b.pid)[1]
+        sid_a, sid_b = "1" * 8 + "-aaaa-4aaa-8aaa-" + "1" * 12, "2" * 8 + "-aaaa-4aaa-8aaa-" + "2" * 12
+        self.plant(a.pid, sid_a, work, time.time(), name="first")
+        self.plant(b.pid, sid_b, work, made_b - 60)       # an earlier process's file at this pid
+        opened, real_open = [], open
+
+        def watch_open(path, *x, **k):
+            opened.append(os.fspath(path) if not isinstance(path, int) else "")
+            return real_open(path, *x, **k)
+        tg.open = watch_open
+        tg.ARGS[:] = []
+        tg.DRY = False
+        tg.load_cfg()
+        with mock.patch.object(os, "kill", side_effect=AssertionError("os.kill on a Windows road")):
+            rc = tg.record()
+        self.assertEqual(rc, 0)
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        t = jload(lanes)
+        self.assertEqual([(r["session_id"], r["cwd"], r["name"], r["mode"], r["host"]) for r in t["lanes"]],
+                         [(sid_a, work, "first", "plan", "terminal")])
+        self.assertEqual([p for p in opened if p.endswith(".key")], [], "a .key file was opened")
+        self.assertIsNone(a.poll(), "the session's process was ended")
+        for root, _, files in os.walk(self.home):
+            for f in files:
+                if not f.endswith(".key"):
+                    with open(os.path.join(root, f), encoding="utf-8", errors="replace") as g:
+                        self.assertNotIn("zebraprompt", g.read(), f"a first message reached {f}")
+        os.remove(lanes)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_") and k not in ("HOMEDRIVE",
+                                                                                                   "HOMEPATH")}
+        env.update(USERPROFILE=self.home, HOME=self.home, TARDIGRADE_TESTING="1")
+        r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "record"], env=env, cwd=self.home, capture_output=True,
+                           encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-1500:])
+        self.assertNotIn("Windows is not supported yet", r.stdout)
+        self.assertEqual([x["session_id"] for x in jload(lanes)["lanes"]], [sid_a], r.stdout[-1500:])
+        self.assertIsNone(a.poll())
+
+    def test_G1_38_on_windows_a_session_made_before_this_sign_in_that_is_gone_is_kept_never_down_on_a_real_sign_in(self):
+        """W1 on a real Windows, with this sign-in's real start: a recorded session whose process was made before it
+        and is gone stays on the record (lost, for revive), never down; one made after it and gone is down."""
+        self.cfg()
+        tg = self.tool()
+        at, why = tg.WinApi().logon_time()
+        self.assertIsNotNone(at, why)
+        a = self.start_claude()
+        sid_a = "1" * 8 + "-aaaa-4aaa-8aaa-" + "1" * 12
+        self.plant(a.pid, sid_a, self.tmp, time.time(), name="runs")
+        gone = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+        gone.wait()
+        row = {"name": "", "session_id": "", "cwd": self.tmp, "model": "", "effort": "", "mode": "default",
+               "add_dirs": [], "flags": [], "dropped": [], "host": "terminal", "tmux_socket": "", "tmux_session": "",
+               "herdr_tab": "", "herdr_workspace": "", "config_dir": "", "token_keys": [], "token_print": "",
+               "account": "", "carry_env": {}, "last_seen": int(time.time()) - 60}
+        rows = [dict(row, name="before", session_id="b" * 8 + "-aaaa-4aaa-8aaa-" + "b" * 12, proc_created=at - 60),
+                dict(row, name="after", session_id="c" * 8 + "-aaaa-4aaa-8aaa-" + "c" * 12, proc_created=time.time() - 5)]
+        d = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        jdump({"version": 1, "recorded_at": int(time.time()) - 60, "boot": tg.boot_id(), "lanes": rows, "down": []},
+              os.path.join(d, "lanes.json"))
+        tg.ARGS[:] = []
+        tg.DRY = False
+        tg.load_cfg()
+        self.assertEqual(tg.record(), 0)
+        t = jload(os.path.join(d, "lanes.json"))
+        self.assertEqual(sorted((r["name"], bool(r.get("lost_since"))) for r in t["lanes"]),
+                         [("before", True), ("runs", False)])
+        self.assertEqual([x["name"] for x in t["down"]], ["after"])
 
 
 class Names(Base):
@@ -18389,9 +18923,10 @@ class Invariants(unittest.TestCase):
         mods = set(re.findall(r"^\s*import (\w+)", self.src, re.M)) | set(re.findall(r"^\s*from (\w+) import", self.src, re.M))
         self.assertLessEqual(mods, {"errno", "glob", "grp", "hashlib", "pwd", "json", "os", "re", "shlex", "shutil", "stat", "subprocess", "sys", "time", "datetime",
                                     "signal", "termios", "select",    # the waiting screen (G4.4): standard, no network
-                                    "ctypes",    # macOS only: a process's own argument list from the kernel (G2.39)
+                                    "ctypes",    # macOS: a process's own argument list (G2.39); Windows: the process reads (G1.38)
                                     "zoneinfo",   # the zone a limit reply names, to read when it resets (G2.48)
                                     "fcntl",      # the record lock, an flock (G1.27): standard, no network
+                                    "msvcrt",     # the record lock on Windows (G1.38): standard, no network
                                     "tempfile"})  # the folder of the server it asks tmux on (G5.60): standard
 
 

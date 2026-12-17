@@ -172,11 +172,11 @@ if __name__ == "__main__" and sys.platform.startswith("win"):
     if sys.argv[1:2] in (["-h"], ["--help"], ["help"]):
         print(__doc__)
         sys.exit(0)
-    print(WINDOWS_WORDS)
-    sys.exit(1)
+    if sys.argv[1:2] != ["record"]:     # G1.38 (T237): record runs on Windows; every other command stops here until
+        print(WINDOWS_WORDS)            # its own row lifts it (census T241, revive T238, setup T239, uninstall T240)
+        sys.exit(1)
 
 import errno
-import fcntl
 import glob
 import hashlib
 import json
@@ -190,13 +190,22 @@ import subprocess
 import tempfile
 import time
 
+if sys.platform == "win32":     # G1.38 (T237): Windows has no fcntl; the record lock is msvcrt's there
+    import msvcrt
+    fcntl = None
+else:
+    import fcntl
+    msvcrt = None
+
 HOME = os.path.expanduser("~")
 MAC = sys.platform == "darwin"
+WIN = sys.platform == "win32"   # G1.38 (T237); the tests' stand-in for Windows sets it on Linux, with a stand-in WinApi
 CFG_DIR = os.path.join(HOME, ".config", "windstorm-tardigrade")
 STATE = os.path.join(HOME, ".local", "state", "windstorm-tardigrade")
 TABLE = os.path.join(CFG_DIR, "lanes.json")
 RECORD_LOCK = os.path.join(STATE, "record.lock")    # G1.27 (T168): held by every write of the record, read to write
 SKIP_PATH = os.path.join(STATE, "record-skipped.json")   # a record skipped on a failed read: since when, and why (T55)
+BOOT_WIN_FILE = os.path.join(STATE, "boot-windows.txt")   # G1.38 (T237): this boot's start as first read (Windows)
 LOG = os.path.join(STATE, "tardigrade.log")
 INSTALL_DIR = os.path.join(HOME, ".local", "share", "windstorm-tardigrade")
 ARGS = sys.argv[2:]
@@ -210,7 +219,7 @@ TEST_MARK_TEXT = "made by Windstorm Tardigrade's test suite for one run in this 
 def test_marked():
     try:
         st = os.lstat(TEST_MARK)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_size > 4096:
+        if not stat.S_ISREG(st.st_mode) or (hasattr(os, "getuid") and st.st_uid != os.getuid()) or st.st_size > 4096:
             return False
         with open(TEST_MARK, encoding="utf-8") as f:
             return f.read().startswith(TEST_MARK_TEXT)
@@ -549,7 +558,8 @@ def log(msg, bare=False):
         planted_refusal("log", LOG)
         os.makedirs(STATE, exist_ok=True)
         fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-        os.fchmod(fd, 0o600)
+        if hasattr(os, "fchmod"):       # G1.38 (T237): Windows' Python has none before 3.13
+            os.fchmod(fd, 0o600)
         # G2.57 (T114): a line may name a folder, and a byte of a folder's name that is not UTF-8 is a lone surrogate
         # here. Written strictly it raised, and a boot's revive ended at its first start line with nothing brought back.
         with os.fdopen(fd, "a", encoding="utf-8", errors="backslashreplace") as f:
@@ -1054,7 +1064,8 @@ def write_whole(path, data, mode):
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
         with os.fdopen(fd, "wb") as f:
-            os.fchmod(f.fileno(), mode)          # a .new left from before keeps its old mode otherwise
+            if hasattr(os, "fchmod"):           # G1.38 (T237): Windows' Python has none before 3.13
+                os.fchmod(f.fileno(), mode)      # a .new left from before keeps its old mode otherwise
             f.write(data[:len(data) // 2])
             planted_refusal("write " + os.path.basename(path), path)    # tests only: refused part-way
             f.write(data[len(data) // 2:])
@@ -1135,15 +1146,30 @@ def record_lock():
     while True:
         try:
             planted_refusal("record_flock", RECORD_LOCK)
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_now(fd)
             WRITE_LET[0] = True
             return fd, ""
         except OSError as e:
-            if e.errno not in (errno.EWOULDBLOCK, errno.EAGAIN) or time.monotonic() >= end:
+            if e.errno not in LOCK_HELD or time.monotonic() >= end:
                 os.close(fd)
-                return (None, "held") if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN) else \
+                return (None, "held") if e.errno in LOCK_HELD else \
                     (None, f"the system refused its lock {RECORD_LOCK} ({e.strerror or e})")
             time.sleep(0.2)
+
+
+# G1.38 (T237): what a lock another holds raises: flock's EWOULDBLOCK; on Windows msvcrt's EACCES (or EDEADLOCK)
+LOCK_HELD = (errno.EWOULDBLOCK, errno.EAGAIN) + ((errno.EACCES, errno.EDEADLK) if msvcrt is not None else ())
+
+
+def lock_now(fd):
+    """G1.27 (T168), G1.38 (T237): take the record lock on fd at once, or raise OSError. flock where there is fcntl; on
+    Windows msvcrt.locking of the file's first byte (the file stays empty: a lock may lie past its end). Both are freed
+    by the system when their holder closes the file or ends."""
+    if msvcrt is not None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def record_unlock(fd):
@@ -1189,9 +1215,389 @@ class Procs(dict):
     ok, why = True, ""
 
 
+class WinApi:
+    """G1.38 (T237): THE FEW WINDOWS CALLS THE TOOL MAKES, through ctypes (standard library only). Every read has three
+    answers: what was read; gone (Windows says there is no such process); could not be read, with why. A read that
+    failed is never "gone" and never "running". No call here sends a signal, a console event or ends anything: on
+    Windows os.kill(pid, 0) ends a process (TerminateProcess), so liveness is read with OpenProcess and a wait."""
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    SYNCHRONIZE = 0x00100000
+    TOKEN_QUERY = 0x0008
+    STILL_ACTIVE = 259
+    WAIT_OBJECT_0, WAIT_TIMEOUT = 0x0, 0x102
+    ERROR_INVALID_PARAMETER = 87
+    ERROR_ACCESS_DENIED = 5
+    TH32CS_SNAPPROCESS = 0x2
+    EPOCH_AS_FILETIME = 116444736000000000      # 1970-01-01 in 100 ns steps since 1601-01-01
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes as w
+        self.ct, self.w = ctypes, w
+        k = self.k = ctypes.WinDLL("kernel32", use_last_error=True)
+        a = self.a = ctypes.WinDLL("advapi32", use_last_error=True)
+        n = self.n = ctypes.WinDLL("ntdll")
+        s = self.s = ctypes.WinDLL("shell32", use_last_error=True)
+        self.sec = ctypes.WinDLL("secur32")
+
+        class PROCESSENTRY32W(ctypes.Structure):
+            _fields_ = [("dwSize", w.DWORD), ("cntUsage", w.DWORD), ("th32ProcessID", w.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", w.DWORD), ("cntThreads", w.DWORD),
+                        ("th32ParentProcessID", w.DWORD), ("pcPriClassBase", w.LONG), ("dwFlags", w.DWORD),
+                        ("szExeFile", w.WCHAR * 260)]
+
+        class LUID(ctypes.Structure):
+            _fields_ = [("LowPart", w.DWORD), ("HighPart", w.LONG)]
+
+        class TOKEN_STATISTICS(ctypes.Structure):
+            _fields_ = [("TokenId", LUID), ("AuthenticationId", LUID), ("ExpirationTime", ctypes.c_longlong),
+                        ("TokenType", ctypes.c_int), ("ImpersonationLevel", ctypes.c_int), ("DynamicCharged", w.DWORD),
+                        ("DynamicAvailable", w.DWORD), ("GroupCount", w.DWORD), ("PrivilegeCount", w.DWORD),
+                        ("ModifiedId", LUID)]
+
+        class LSA_UNICODE_STRING(ctypes.Structure):
+            _fields_ = [("Length", w.USHORT), ("MaximumLength", w.USHORT), ("Buffer", w.LPWSTR)]
+
+        class LOGON_DATA(ctypes.Structure):     # SECURITY_LOGON_SESSION_DATA, as far as LogonTime
+            _fields_ = [("Size", w.ULONG), ("LogonId", LUID), ("UserName", LSA_UNICODE_STRING),
+                        ("LogonDomain", LSA_UNICODE_STRING), ("AuthenticationPackage", LSA_UNICODE_STRING),
+                        ("LogonType", w.ULONG), ("Session", w.ULONG), ("Sid", ctypes.c_void_p),
+                        ("LogonTime", ctypes.c_longlong)]
+        self.PE, self.LUID, self.TS, self.LD = PROCESSENTRY32W, LUID, TOKEN_STATISTICS, LOGON_DATA
+        k.CreateToolhelp32Snapshot.argtypes, k.CreateToolhelp32Snapshot.restype = [w.DWORD, w.DWORD], w.HANDLE
+        k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [w.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+        k.Process32FirstW.restype = k.Process32NextW.restype = w.BOOL
+        k.OpenProcess.argtypes, k.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
+        k.CloseHandle.argtypes, k.CloseHandle.restype = [w.HANDLE], w.BOOL
+        k.WaitForSingleObject.argtypes, k.WaitForSingleObject.restype = [w.HANDLE, w.DWORD], w.DWORD
+        k.GetExitCodeProcess.argtypes, k.GetExitCodeProcess.restype = [w.HANDLE, ctypes.POINTER(w.DWORD)], w.BOOL
+        k.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
+        k.GetProcessTimes.restype = w.BOOL
+        k.GetCurrentProcess.argtypes, k.GetCurrentProcess.restype = [], w.HANDLE
+        k.GetTickCount64.argtypes, k.GetTickCount64.restype = [], ctypes.c_ulonglong
+        k.LocalFree.argtypes, k.LocalFree.restype = [w.HLOCAL], w.HLOCAL
+        a.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+        a.OpenProcessToken.restype = w.BOOL
+        a.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
+        a.GetTokenInformation.restype = w.BOOL
+        a.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(w.LPWSTR)]
+        a.ConvertSidToStringSidW.restype = w.BOOL
+        n.NtQueryInformationProcess.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.ULONG,
+                                                ctypes.POINTER(w.ULONG)]
+        n.NtQueryInformationProcess.restype = w.LONG
+        s.CommandLineToArgvW.argtypes = [w.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+        s.CommandLineToArgvW.restype = ctypes.POINTER(w.LPWSTR)
+        self.sec.LsaGetLogonSessionData.argtypes = [ctypes.POINTER(LUID), ctypes.POINTER(ctypes.POINTER(LOGON_DATA))]
+        self.sec.LsaGetLogonSessionData.restype = w.LONG
+        self.sec.LsaFreeReturnBuffer.argtypes = [ctypes.c_void_p]
+        self.sec.LsaFreeReturnBuffer.restype = w.LONG
+        self._me = None
+
+    def _err(self, what, e=None):
+        e = self.ct.get_last_error() if e is None else e
+        return f"{what} failed (Windows error {e}: {self.ct.FormatError(e).strip() or 'no text'})"
+
+    def snapshot(self):
+        """-> ({pid: (parent pid, program name)}, "") or (None, why): the whole list, from one snapshot"""
+        h = self.k.CreateToolhelp32Snapshot(self.TH32CS_SNAPPROCESS, 0)
+        if not h or h == self.w.HANDLE(-1).value:
+            return None, self._err("CreateToolhelp32Snapshot")
+        try:
+            e = self.PE()
+            e.dwSize = self.ct.sizeof(self.PE)
+            if not self.k.Process32FirstW(h, self.ct.byref(e)):
+                return None, self._err("Process32FirstW")
+            out = {}
+            while True:
+                out[int(e.th32ProcessID)] = (int(e.th32ParentProcessID), e.szExeFile)
+                if not self.k.Process32NextW(h, self.ct.byref(e)):
+                    break       # ERROR_NO_MORE_FILES: the end of the list
+            return (out, "") if out else (None, "the process snapshot listed no process")
+        finally:
+            self.k.CloseHandle(h)
+
+    def _open(self, pid, extra=0):
+        h = self.k.OpenProcess(self.PROCESS_QUERY_LIMITED_INFORMATION | extra, False, pid)
+        if h:
+            return h, ""
+        e = self.ct.get_last_error()
+        return (None, "gone") if e == self.ERROR_INVALID_PARAMETER else (None, self._err("OpenProcess", e))
+
+    def state(self, pid):
+        """-> ("alive", its creation time in seconds since 1970), ("gone", None) or ("unread", why). Whether it has
+        ended is read by waiting on it for no time at all: an exit code of 259 (STILL_ACTIVE) alone could be a process
+        that ended with that code."""
+        h, why = self._open(pid, self.SYNCHRONIZE)
+        if h is None:
+            return ("gone", None) if why == "gone" else ("unread", why)
+        try:
+            r = self.k.WaitForSingleObject(h, 0)
+            if r == self.WAIT_OBJECT_0:
+                return "gone", None
+            if r != self.WAIT_TIMEOUT:
+                return "unread", self._err("WaitForSingleObject")
+            code = self.w.DWORD()
+            if not self.k.GetExitCodeProcess(h, self.ct.byref(code)):
+                return "unread", self._err("GetExitCodeProcess")
+            if code.value != self.STILL_ACTIVE:
+                return "unread", f"the process has not ended and gives exit code {code.value}"
+            t = [self.w.FILETIME() for _ in range(4)]
+            if not self.k.GetProcessTimes(h, *(self.ct.byref(x) for x in t)):
+                return "unread", self._err("GetProcessTimes")
+            return "alive", (((t[0].dwHighDateTime << 32) | t[0].dwLowDateTime) - self.EPOCH_AS_FILETIME) / 1e7
+        finally:
+            self.k.CloseHandle(h)
+
+    def _token(self, h):
+        tok = self.w.HANDLE()
+        if not self.a.OpenProcessToken(h, self.TOKEN_QUERY, self.ct.byref(tok)):
+            return None, self._err("OpenProcessToken")
+        return tok, ""
+
+    def _sid(self, h):
+        tok, why = self._token(h)
+        if tok is None:
+            return None, why
+        try:
+            need = self.w.DWORD()
+            self.a.GetTokenInformation(tok, 1, None, 0, self.ct.byref(need))      # 1: TokenUser
+            buf = self.ct.create_string_buffer(need.value or 256)
+            if not self.a.GetTokenInformation(tok, 1, buf, len(buf), self.ct.byref(need)):
+                return None, self._err("GetTokenInformation")
+            sid = self.ct.cast(buf, self.ct.POINTER(self.ct.c_void_p))[0]        # TOKEN_USER.User.Sid
+            text = self.w.LPWSTR()
+            if not self.a.ConvertSidToStringSidW(sid, self.ct.byref(text)):
+                return None, self._err("ConvertSidToStringSidW")
+            try:
+                return text.value, ""
+            finally:
+                self.k.LocalFree(self.ct.cast(text, self.w.HLOCAL))
+        finally:
+            self.k.CloseHandle(tok)
+
+    def owner(self, pid):
+        """-> ("mine", "") or ("other", "") or ("unread", why): whether the process runs as this account. Only its
+        token's account is read. A process Windows will not let this account open for a query (error 5,
+        ERROR_ACCESS_DENIED) is another account's: Windows gives an account that right on the processes it starts,
+        and the integrity check does not take it away, so its own open even when elevated. Seen on a Windows 11 seat
+        (2026-12-17): a standard account got error 5 on every other account's process, 235 of 235, and opened its
+        own. The limit: a process of this account whose own code took that right from its access list would be read
+        as another's. Any other refusal, and a token that cannot be read after the open, is cannot tell."""
+        if self._me is None:
+            self._me = self._sid(self.k.GetCurrentProcess())
+        if not self._me[0]:
+            return "unread", "this process's own account: " + self._me[1]
+        h = self.k.OpenProcess(self.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not h:
+            e = self.ct.get_last_error()
+            if e == self.ERROR_ACCESS_DENIED:
+                return "other", ""
+            return "unread", ("it ended while it was read" if e == self.ERROR_INVALID_PARAMETER else
+                              self._err("OpenProcess", e))
+        try:
+            sid, why = self._sid(h)
+        finally:
+            self.k.CloseHandle(h)
+        if not sid:
+            return "unread", why
+        return ("mine" if sid == self._me[0] else "other"), ""
+
+    def argv(self, pid):
+        """-> (the process's command line as its words, "") or (None, why). ProcessCommandLineInformation (60) needs
+        only the limited query right; the words are split as Windows' own CommandLineToArgvW splits them. Asked only
+        for a claude.exe of this account (win_argv)."""
+        h, why = self._open(pid)
+        if h is None:
+            return None, ("it ended while it was read" if why == "gone" else why)
+        try:
+            need = self.w.ULONG(0)
+            self.n.NtQueryInformationProcess(h, 60, None, 0, self.ct.byref(need))
+            if not need.value:
+                return None, "NtQueryInformationProcess gave no length for the command line"
+            buf = self.ct.create_string_buffer(need.value)
+            st = self.n.NtQueryInformationProcess(h, 60, buf, need, self.ct.byref(need))
+            if st != 0:
+                return None, f"NtQueryInformationProcess failed (status {st & 0xFFFFFFFF:#010x})"
+            length = self.ct.cast(buf, self.ct.POINTER(self.ct.c_ushort))[0]        # UNICODE_STRING.Length, bytes
+            ptr = self.ct.cast(buf, self.ct.POINTER(self.ct.c_void_p))[1]           # .Buffer (after padding)
+            line = self.ct.wstring_at(ptr, length // 2) if ptr else ""
+        finally:
+            self.k.CloseHandle(h)
+        if not line:
+            return [], ""
+        n = self.ct.c_int(0)
+        words = self.s.CommandLineToArgvW(line, self.ct.byref(n))
+        if not words:
+            return None, self._err("CommandLineToArgvW")
+        try:
+            return [words[i] for i in range(n.value)], ""
+        finally:
+            self.k.LocalFree(self.ct.cast(words, self.w.HLOCAL))
+
+    def ticks_s(self):
+        """seconds since this machine started (GetTickCount64). It goes on through a Shut down with Fast Startup, which
+        Windows makes a hibernation: so the boot's start does not tell a sign-in after one (logon_time does)."""
+        return self.k.GetTickCount64() / 1000.0
+
+    def logon_time(self):
+        """-> (when this account's sign-in that runs this process began, in seconds since 1970, "") or (None, why).
+        Read from this process's own token (its logon session) through LsaGetLogonSessionData: a standard account may
+        read its own."""
+        tok, why = self._token(self.k.GetCurrentProcess())
+        if tok is None:
+            return None, why
+        try:
+            st, n = self.TS(), self.w.DWORD()
+            if not self.a.GetTokenInformation(tok, 10, self.ct.byref(st), self.ct.sizeof(st), self.ct.byref(n)):
+                return None, self._err("GetTokenInformation (TokenStatistics)")
+        finally:
+            self.k.CloseHandle(tok)
+        p = self.ct.POINTER(self.LD)()
+        r = self.sec.LsaGetLogonSessionData(self.ct.byref(st.AuthenticationId), self.ct.byref(p))
+        if r != 0 or not p:
+            return None, f"LsaGetLogonSessionData failed (status {r & 0xFFFFFFFF:#010x})"
+        try:
+            t = p.contents.LogonTime
+        finally:
+            self.sec.LsaFreeReturnBuffer(p)
+        if t <= 0:
+            return None, "LsaGetLogonSessionData gave no logon time"
+        return (t - self.EPOCH_AS_FILETIME) / 1e7, ""
+
+
+_WINAPI = []        # G1.38 (T237): the one WinApi of this run, made at its first use; the tests put a stand-in here
+
+
+def winapi():
+    if not _WINAPI:
+        _WINAPI.append(WinApi())
+    return _WINAPI[0]
+
+
+def my_uid():
+    """this account, as the process list names an owner: the user id; on Windows "mine" (win_procs)"""
+    return "mine" if WIN else os.getuid()
+
+
+def win_procs():
+    """G1.38 (T237): THE WINDOWS PROCESS LIST, from one Toolhelp snapshot: pid -> (parent pid, whose, program name).
+    whose is asked of a claude.exe and a node.exe alone, by its token's account: "mine", "other" or "unread" (another
+    account's is counted by name; nothing more of it is read); None for every other program. made: pid -> the creation
+    time of each of this account's that is alive; one that ended between the snapshot and its read is left out. unread:
+    pid -> why, for each whose account or state could not be read (cannot tell, never another's, never gone)."""
+    res = Procs()
+    res.made, res.unread = {}, {}
+    snap, why = winapi().snapshot()
+    if snap is None:
+        res.ok, res.why = False, f"the process list could not be read ({why})"
+        return res
+    for pid, (ppid, name) in snap.items():
+        whose = None
+        if name.lower() in ("claude.exe", "node.exe"):
+            whose, owhy = winapi().owner(pid)
+            if whose == "mine":
+                st, made = winapi().state(pid)
+                if st == "gone":
+                    continue
+                if st == "alive":
+                    res.made[pid] = made
+                else:
+                    whose, owhy = "unread", made        # made holds the why there
+            if whose == "unread":
+                res.unread[pid] = owhy
+        res[pid] = (ppid, whose, name)
+    return res
+
+
+WIN_PAIR_S = 2      # G1.38 (T237): a session file's startedAt is at most this much before its process's creation time
+
+
+def win_paired(pid, sj, P):
+    """G1.38 (T237): is this session file the process's own, and not an earlier process's that Windows gave the same pid?
+    -> "yes", "no" (the process was made after the file's session started: it is another), or why it cannot be told.
+    Both times were taken at the process's start, so a clock set later moves neither against the other."""
+    made, at = getattr(P, "made", {}).get(pid), sj.get("startedAt")
+    if made is None:
+        return "its process's creation time was not read"
+    if not isinstance(at, (int, float)) or isinstance(at, bool):
+        return "the session file gives no start time (startedAt) to pair with its process"
+    return "yes" if made <= at / 1000.0 + WIN_PAIR_S else "no"
+
+
+NODE_NOW = [0]      # G1.38 (T237), W2: this scan's Claude Code sessions of this account that run under node.exe
+
+
+def win_argv(pid):
+    """G1.38 (T237): a claude.exe's command line on Windows, read only for one whose account was read as this one's
+    (never another's, never one whose account could not be read). [] where it is not read; ARGV_UNREAD says why."""
+    P = PROCS_NOW[0] if PROCS_NOW else {}
+    ppid, whose, name = P.get(pid, (0, None, ""))
+    if whose != "mine" or not is_claude(name):
+        ARGV_UNREAD[pid] = "not read: it is not a claude.exe of this account"
+        return []
+    if pid not in ARGV_READ:
+        ARGV_READ[pid] = winapi().argv(pid)
+    a, why = ARGV_READ[pid]
+    if a is None:
+        ARGV_UNREAD[pid] = why
+        return []
+    return list(a)
+
+
+ARGV_READ = {}      # G1.38 (T237): pid -> what win_argv read, once a run
+ARGV_UNREAD = {}    # G1.38 (T237): pid -> why its command line could not be read (Windows)
+
+
+def win_boot_read():
+    """G1.38 (T237): THIS BOOT'S ID ON WINDOWS: its start in whole seconds, as first read. The start is the clock less
+    GetTickCount64, and moves by some seconds between reads (and with a clock set by hand), so the record keeps its first
+    reading in BOOT_WIN_FILE: a reading within WIN_BOOT_SLACK_S of it is this boot's; one further off is a new boot (the
+    record writes it there). A file that is there and cannot be read, or holds no number, is "cannot tell": None and why,
+    and the record writes no new number over it (start_stop says so). The boot is words only: no session is judged gone
+    on it; each recorded process is (W1, win_signed_out)."""
+    now_boot = time.time() - winapi().ticks_s()
+    try:
+        with open(BOOT_WIN_FILE, encoding="ascii") as f:
+            text = f.read().strip()
+    except FileNotFoundError:
+        return str(int(now_boot)), ""
+    except (OSError, UnicodeDecodeError) as e:
+        return None, f"this boot's start, kept in {BOOT_WIN_FILE}, could not be read ({type(e).__name__})"
+    if not re.fullmatch(r"\d{1,12}", text):
+        return None, f"{BOOT_WIN_FILE} holds no boot time ({'empty' if not text else 'not a number of seconds'})"
+    return (text, "") if abs(now_boot - int(text)) <= WIN_BOOT_SLACK_S else (str(int(now_boot)), "")
+
+
+WIN_BOOT_SLACK_S = 120
+
+
+def win_boot_keep():
+    """G1.38 (T237): the record, under its lock, keeps this boot's first reading in BOOT_WIN_FILE where it is not there
+    yet (a new boot, or none kept). A failed write is said; the next record reads and writes again."""
+    b = boot_id()
+    if b is None:
+        return
+    try:
+        with open(BOOT_WIN_FILE, encoding="ascii") as f:
+            if f.read().strip() == b:
+                return
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeDecodeError):
+        return          # unread: boot_id() is None above, and start_stop has stopped the run
+    try:
+        planted_refusal("write boot-windows", BOOT_WIN_FILE)      # tests only
+        write_private(BOOT_WIN_FILE, b + "\n")
+    except OSError as e:
+        log(f"record: this boot's start could not be kept in {BOOT_WIN_FILE} ({e.strerror or e}); the next record reads "
+            "it and tries again")
+
+
 def procs():
     """pid -> (parent pid, user id, program name). A process that has ended and only waits to be collected
-    (a zombie) is left out: it holds no session."""
+    (a zombie) is left out: it holds no session. G1.38 (T237): on Windows win_procs()."""
+    if WIN:
+        return win_procs()
     rc, out = run(["ps", "-axo", "pid=,ppid=,uid=,stat=,comm="])
     res = Procs()
     if rc != 0 or not out.strip():       # ps always lists itself: an empty answer is a failed read too
@@ -1208,10 +1614,13 @@ def procs():
 
 def is_claude(comm):
     # the native install runs a binary named after its version, such as 2.1.330
-    return comm == "claude" or re.fullmatch(r"\d+\.\d+\.\d+", comm or "") is not None
+    return (comm == "claude" or re.fullmatch(r"\d+\.\d+\.\d+", comm or "") is not None
+            or (WIN and (comm or "").lower() == "claude.exe"))      # G1.38 (T237): the native install's program
 
 
 def argv_of(pid):
+    if WIN:
+        return win_argv(pid)        # G1.38 (T237)
     if not MAC:
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
@@ -1255,6 +1664,13 @@ def env_facts(pid):
     tok = []
     carry = plain_names(CFG.get("carry_env"))
     acct = (plain_names([CFG.get("account_env")]) or [""])[0]
+    if WIN:
+        # G1.38 (T237): no other process's environment is read on Windows ("read" stays False). A claude started by a
+        # claude (its tool, its subagent) is told by its parent in the process list; CLAUDE_CONFIG_DIR is not read, so
+        # a Claude under a config folder of its own finds no session file here and reads as loading, never as none
+        P = PROCS_NOW[0] if PROCS_NOW else {}
+        facts["child"] = is_claude(P.get(P.get(pid, (0, None, ""))[0], (0, None, ""))[2])
+        return facts
     if MAC:
         rc, out = run(["ps", "eww", "-o", "command=", "-p", str(pid)])
         # G1.39 (T244), G2.91 (T245): that line is the arguments, then the environment. The arguments are read alone
@@ -1446,7 +1862,7 @@ def unread_claudes(P, PN=None):
     """G1.17: unread_fact() for every running Claude of this user whose own session file could not be read"""
     out, lanes = [], None
     for pid, (_, uid, comm) in sorted(P.items()):
-        if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
+        if not is_claude(comm) or uid != my_uid() or left_alone(pid):
             continue
         ef = env_facts(pid)
         if ef["other_home"]:
@@ -1481,6 +1897,8 @@ def unmatched(unread):
 
 
 def alive(pid):
+    if WIN:     # G1.38 (T237): never os.kill on Windows (it ends the process); a read that failed is not gone
+        return winapi().state(pid)[0] != "gone"
     try:
         os.kill(pid, 0)
         return True
@@ -1539,6 +1957,8 @@ def boot_id_read():
     """this boot's id -> (id, "") or (None, why). On a Mac the boot time's seconds, as every version wrote it."""
     if TESTING and os.environ.get("TARDIGRADE_FAKE_BOOT_ID"):
         return os.environ["TARDIGRADE_FAKE_BOOT_ID"], ""
+    if WIN:
+        return win_boot_read()      # G1.38 (T237)
     if MAC:
         sec, why = mac_boottime()
         return (str(sec), "") if sec is not None else (None, why)
@@ -1557,6 +1977,8 @@ def uptime_read():
     """how long this machine has been up -> (seconds, "") or (None, why)"""
     if TESTING and os.environ.get("TARDIGRADE_FAKE_UPTIME_S"):
         return float(os.environ["TARDIGRADE_FAKE_UPTIME_S"]), ""
+    if WIN:
+        return winapi().ticks_s(), ""      # G1.38 (T237)
     if MAC:
         sec, why = mac_boottime()
         return (time.time() - sec, "") if sec is not None else (None, why)
@@ -1580,7 +2002,7 @@ def others_hidden():
     ps, with no error, so a count of 0 there says nothing. An account in the mount's gid= group, and root, see every
     process. The last /proc mount (the one on top, which a path lookup sees) decides. Mount options that cannot be read
     count as hidden. A Mac has no such mount option: its ps lists every process."""
-    if MAC or os.geteuid() == 0:
+    if MAC or WIN or os.geteuid() == 0:       # G1.38 (T237): Windows' snapshot lists every account's processes
         return ""
     try:
         with open(proc_file(MOUNTINFO_FILE), encoding="utf-8", errors="replace", newline="") as f:
@@ -1626,6 +2048,8 @@ def start_unread():
     why = "; ".join(dict.fromkeys(w for w in (b_why, u_why) if w))
     if MAC:
         return why, f"{SYSCTL} -n kern.boottime"
+    if WIN:         # G1.38 (T237): a line for PowerShell (family rule 57), the path in single quotes, each ' doubled
+        return why, "Get-Content -LiteralPath '" + BOOT_WIN_FILE.replace("'", "''") + "'"
     return why, "cat " + " ".join(f for f, v in ((BOOT_ID_FILE, b), (UPTIME_FILE, u)) if v is None)
 
 
@@ -1834,7 +2258,7 @@ def manager_start():
         if f.startswith("unread:"):
             return ("unread", None, f[len("unread:"):])
         return ("read", float(f), "")
-    if MAC:
+    if MAC or WIN:      # G1.38 (T237): Windows has no service manager of the account's own (the sign-in task is T239's)
         return ("none", None, "")
     if "v" not in MANAGER_READ:
         MANAGER_READ["v"] = _manager_start()
@@ -1895,7 +2319,7 @@ BOOT_SERVICE_READ = {}
 def boot_service_now():
     """G1.26 (T152), part C: the boot service's state now, as this account's service manager holds it (so of this
     life by construction) -> (ActiveState, enabled) or None where it could not be read. Linux only; read once a run."""
-    if MAC:
+    if MAC or WIN:
         return None
     if "v" not in BOOT_SERVICE_READ:
         rc, out, _ = run_err(["systemctl", "--user", "show", BOOT_UNITS[0], "-p", "ActiveState", "-p", "UnitFileState"],
@@ -1949,6 +2373,8 @@ def boot_run_installed():
     only not once and first)."""
     if CFG["auto_revive"]:
         return True
+    if WIN:
+        return False    # G1.38 (T237): until T239 no setup on Windows installs a sign-in run; so the record never waits
     missing, unread, _ = boot_read_now()
     if missing and not all(m.startswith(HELD_BUT) for m in missing):
         return False
@@ -2092,8 +2518,10 @@ def record_sockets():
 
 
 def panes():
-    """pane pid -> (socket, tmux session name, windows attached). Read only."""
+    """pane pid -> (socket, tmux session name, windows attached). Read only. G1.38 (T237): none on Windows (no tmux)."""
     res = Panes()
+    if WIN:
+        return res
     ours = None
     for s in sockets():
         rc, out, err = 99, "", ""
@@ -2137,7 +2565,10 @@ def has_session(sock, name):
 
 # ---------- what is running ----------
 def where(pid, P, PN):
-    """Where a session lives: (kind, detail). kind: tmux, herdr, terminal, ide, ssh or none."""
+    """Where a session lives: (kind, detail). kind: tmux, herdr, terminal, ide, ssh or none. G1.38 (T237): on Windows
+    every session has a window of its own (there is no multiplexer): terminal."""
+    if WIN:
+        return "terminal", None
     p, steps = pid, 0
     while p in P and p > 1 and steps < 40:
         if p in PN:
@@ -2556,6 +2987,12 @@ def ended_on_limit(r):
 
 def launch_facts(pid, sj, config_dir):
     a = argv_of(pid)
+    if WIN and pid in ARGV_UNREAD:
+        # G1.38 (T237): its command line could not be read: its start flags are not known, which is never "none". The
+        # model is the one its conversation last ran on; the permission mode is left empty and flags_unread says why
+        since, last = last_model(sj.get("sessionId", ""), sj.get("startedAt") or 0, config_dir)
+        return {"model": since or last or "", "effort": "", "mode": "", "add_dirs": [], "flags": [], "dropped": [],
+                "flags_unread": ARGV_UNREAD[pid]}
 
     def opt(name):
         return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else ""
@@ -2711,12 +3148,19 @@ def in_skip_folder(path):
 def left_alone(pid):
     """G1.15: is this process working inside a folder named in skip_cwd_prefix? Then this code reads nothing more of it:
     not its environment, not its arguments, not its status file or conversation. (On Linux the system's ps, which
-    procs() runs for the whole list, opens more of every process; reading /proc itself is T47, filed.)"""
+    procs() runs for the whole list, opens more of every process; reading /proc itself is T47, filed.) G1.38 (T237): on
+    Windows a process's folder is not read; where skip_cwd_prefix is set, every claude.exe is left alone there, as for a
+    folder that could not be read (G5.82)."""
+    if WIN:
+        return bool(CFG.get("skip_cwd_prefix"))
     return bool(CFG.get("skip_cwd_prefix")) and in_skip_folder(proc_cwd(pid))
 
 
 def has_tty(pid):
-    """Is this process's input a terminal? An interactive Claude Code session always reads one."""
+    """Is this process's input a terminal? An interactive Claude Code session always reads one. G1.38 (T237): on
+    Windows not read (every session there has its console): True, never a session left out on a guess."""
+    if WIN:
+        return True
     if not MAC:
         try:
             t = os.readlink(f"/proc/{pid}/fd/0")
@@ -2757,15 +3201,32 @@ def live(with_launch=True):
     """(my live sessions, number of other users' Claude processes, number of helper sessions)"""
     P, PN = procs(), panes()
     PANES_NOW[:], PROCS_NOW[:] = [PN], [P]
-    me, mine, others, helpers = os.getuid(), [], 0, 0
+    me, mine, others, helpers = my_uid(), [], 0, 0
     LEFT_ALONE[0] = 0
     UNREAD_NOW[:] = []
     LEFT_OFF[:] = []
+    NODE_NOW[0] = 0
+    ARGV_READ.clear()
+    ARGV_UNREAD.clear()
     table = read_table()        # T140: rows that cannot be used are set apart there
     known = {r["session_id"]: r for r in table["down"] + table["lanes"]}
     lanes = table["lanes"]
     for pid, (_, uid, comm) in sorted(P.items()):
+        if WIN and (comm or "").lower() == "node.exe":
+            # G1.38 (T237), W2: Claude Code installed by npm runs as node.exe. One of this account's whose own session
+            # file is there, paired with it, is counted on a line of its own and never put on the record (revive on
+            # Windows starts only the native claude.exe); its command line is never read
+            if uid == "mine" and not left_alone(pid):
+                sj, state, _ = session_file(pid)
+                NODE_NOW[0] += state == "ok" and win_paired(pid, sj, P) == "yes"
+            continue
         if not is_claude(comm):
+            continue
+        if WIN and uid == "unread":
+            # G1.38 (T237): whose claude.exe this is could not be read: cannot tell, never another account's. Any
+            # recorded session not seen running may be it (cannot_tell_rows), as for a session file that cannot be read
+            UNREAD_NOW.append({"pid": pid, "why": f"whose process it is could not be read ({P.unread.get(pid)})",
+                               "row": None, "in_tmux": False, "new": False})
             continue
         if uid != me:
             others += 1        # counted by program name; nothing else read here
@@ -2777,6 +3238,15 @@ def live(with_launch=True):
         if ef["other_home"]:
             continue        # G1.39 (T244): a Claude under another HOME is no session of this one: it holds no row here
         sj, state, why = session_file(pid, ef["config_dir"])
+        if WIN and state == "ok":
+            # G1.38 (T237): Windows gives pids again. A file whose session began before this process was made is an
+            # earlier process's: this one is loading (no file of its own yet). Where the two cannot be paired, the file
+            # is the third answer, could not be read (G1.17): never taken as this process's, never as none
+            pair = win_paired(pid, sj, P)
+            if pair == "no":
+                sj, state, why = {}, "absent", ""
+            elif pair != "yes":
+                sj, state, why = {}, "unread", pair
         sid = sj.get("sessionId")
         starting, unread = False, ""
         if state == "unread":
@@ -2862,6 +3332,8 @@ def live(with_launch=True):
             was_mount = known.get(row["session_id"], {}).get("mount")
             if isinstance(was_mount, str) and was_mount:
                 row["mount"] = was_mount
+        if WIN:
+            row["proc_created"] = P.made.get(pid)     # G1.38 (T237), W1: when its process was made, for a later record
         if with_launch:
             row.update(launch_facts(pid, sj, ef["config_dir"]))
         mine.append(row)
@@ -2896,7 +3368,7 @@ def running_sids(P=None):
     held, unread = set(), False
     P = P or procs()
     for pid, (_, uid, comm) in P.items():
-        if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
+        if not is_claude(comm) or uid != my_uid() or left_alone(pid):
             continue
         sj, state, _ = session_file(pid, env_facts(pid)["config_dir"])
         sid = sj.get("sessionId")
@@ -2915,7 +3387,7 @@ def holder_text(sid, P):
     """where the live process that holds this session id runs: its tmux session, else its process id"""
     PN = panes()
     for pid, (_, uid, comm) in P.items():
-        if not is_claude(comm) or uid != os.getuid() or left_alone(pid):
+        if not is_claude(comm) or uid != my_uid() or left_alone(pid):
             continue
         if session_json(pid, env_facts(pid)["config_dir"]).get("sessionId") == sid or argv_sid(pid) == sid:
             kind, detail = where(pid, P, PN)
@@ -3242,6 +3714,8 @@ def record():
             "moment may cross this one)")
         WRITE_LET[0] = True
     try:
+        if WIN:
+            win_boot_keep()     # G1.38 (T237)
         return _record()
     finally:
         record_unlock(fd)
@@ -3355,6 +3829,10 @@ def _record():
         os.remove(SKIP_PATH)       # the reads work again
     except OSError:
         pass
+    if WIN:     # G1.38 (T237), W2
+        said_hourly("record-node.json", [f"record: {NODE_NOW[0]} Claude Code session(s) run under node.exe (an npm "
+                                         "install): not on the record; the Windows version records the native "
+                                         "claude.exe"] if NODE_NOW[0] else [])
     old = read_table()
     # T140: the record's rows that cannot be used, and running sessions not written down for their file's shape: said
     # by the record job at most once an hour each, while they stand (the census and every revive say them each time)
@@ -3392,13 +3870,19 @@ def _record():
         if left_out_why(r):
             continue
         o = old_by.get(r["session_id"], {})
-        if not r["env_read"] and not o:
+        if not r["env_read"] and not o and not WIN:
             # G2.51: a new session whose environment could not be read. Which login it is on, and whether another
             # session started it as its helper, is not known: nothing is written down for it this pass.
             log(f"record: {display(r)}: its environment could not be read and it has no row yet; nothing is written "
                 "down for it until it can be read")
             continue
-        login, login_keys, said = login_carried(r, o, PROCS_NOW[0], take=force or r["session_id"] == accept)
+        if WIN:
+            # G1.38 (T237): no environment is read on Windows (by design, not a failed read): no login is carried, and
+            # nothing of a login is said or emptied
+            login, login_keys, said = ({k: (o.get(k) if o else None) or type(v)() for k, v in LOGIN_FACTS.items()},
+                                       {}, [])
+        else:
+            login, login_keys, said = login_carried(r, o, PROCS_NOW[0], take=force or r["session_id"] == accept)
         for line in said:
             log(f"record: {display(r)}: {line}")
             accepted = accepted or r["session_id"] == accept
@@ -3412,12 +3896,22 @@ def _record():
             ws = CFG.get("herdr_default_workspace") or ""
         if r["host"] == "tmux":
             sock, name = r["tmux_socket"], r["tmux_session"]
+        elif WIN:   # G1.38 (T237): no tmux on Windows: each session has a window of its own, and comes back in its own
+            sock, name = "", ""     # tab (T238)
         else:   # not in tmux today: it comes back in tmux (loose_socket), so it outlives its window
             sock = own_socket()
             name = str(CFG.get("loose_prefix") or "") + (slug(r["name"]) or f"claude-{r['session_id'][:8]}")
             if (sock, name) in used:
                 name = f"{name}-{r['session_id'][:4]}"
         used.add((sock, name))
+        if r.get("flags_unread"):
+            # G1.38 (T237): its command line could not be read this pass. A row that has them keeps the flags it was
+            # recorded with, marked; a new row has none, marked; either way it is never "started with no flags"
+            if o and not o.get("flags_unread"):
+                r = dict(r, **{k: o.get(k, r[k]) for k in ("model", "effort", "mode", "add_dirs", "flags", "dropped")})
+            if not o.get("flags_unread"):
+                log(f"record: {display(r)}: its command line could not be read ({r['flags_unread']}); its start flags "
+                    "are marked unread on the record, never taken as none")
         rows.append({
             "name": r["name"], "session_id": r["session_id"], "cwd": r["cwd"], "model": r["model"],
             "effort": r["effort"], "mode": r["mode"], "add_dirs": r["add_dirs"], "flags": r["flags"],
@@ -3429,6 +3923,8 @@ def _record():
             # G2.75 (T171): the volume its folder was on when last seen, so a start tells "not mounted" from "gone"
             **({"mount": r["mount"]} if r.get("mount") else {}),
             **({"mount_unread": r["mount_unread"]} if r.get("mount_unread") else {}),     # G5.82 (T284)
+            **({"flags_unread": r["flags_unread"]} if r.get("flags_unread") else {}),     # G1.38 (T237)
+            **({"proc_created": r["proc_created"]} if r.get("proc_created") else {}),     # G1.38 (T237), W1
         })
     if accept and not accepted:
         log(f"record --accept: {display(old_by[accept])}: its row already has the login it runs on "
@@ -3480,7 +3976,7 @@ def _record():
     # sessions to bring back for lost_keep_h hours. `record --force` says: what runs now is the truth.
     # A recorded session whose own tmux session now holds another session was replaced there (a new
     # conversation in the same place, or a session that came back new): it is not down, it is over.
-    taken = {(r["tmux_socket"], r["tmux_session"]) for r in rows}
+    taken = set() if WIN else {(r["tmux_socket"], r["tmux_session"]) for r in rows}     # G1.38: no places there
     gone = [r for r in old["lanes"] if r["session_id"] not in live_ids and r["session_id"] not in known_down
             and (r["tmux_socket"], r["tmux_session"]) not in taken and not in_skip_folder(r.get("cwd", ""))]
     # A session its owner ended with /exit (after a record last saw it running) is over, at once, and never
@@ -3535,6 +4031,9 @@ def _record():
                 r["tmux_socket"], r["tmux_session"], r["session_id"]):
             gone.remove(r)
             not_started.append(r)
+    signed_out = []
+    if WIN and not force:       # G1.38 (T237), W1
+        gone, signed_out = win_signed_out(gone, exits, now, old.get("boot"))
     fresh = [r for r in gone if not r.get("lost_since") and not exits[r["session_id"]]]
     untold = isinstance(here, str)      # G2.89 (T234): whether this boot's revive ran could not be told
     crash = not force and not untold and len(fresh) >= 3 and len(fresh) * 2 > len(old["lanes"])
@@ -3556,7 +4055,7 @@ def _record():
             d = dict({k: v for k, v in r.items() if k != "lost_since"}, down_since=now)
             if exits[r["session_id"]]:
                 d.update(ended="exit", ended_at=int(exits[r["session_id"]]))
-            elif not crash and has_session(r["tmux_socket"], r["tmux_session"]) and tmux(
+            elif not crash and not WIN and has_session(r["tmux_socket"], r["tmux_session"]) and tmux(
                     r["tmux_socket"], "display", "-p", "-t", tgt(r["tmux_socket"], r["tmux_session"]) + ":",
                     "#{pane_current_command}")[1].strip() in SHELLS:
                 d.update(ended="shell")
@@ -3569,7 +4068,7 @@ def _record():
     if untold_names:
         log("record: could not tell whether these ended or wait for this boot's revive; they stay on the list a "
             "revive reads: " + ", ".join(untold_names))
-    rows += lost + not_started
+    rows += lost + not_started + signed_out
     if DRY:
         for r in rows:
             log("record (dry): " + json.dumps(r, sort_keys=True))
@@ -3579,6 +4078,48 @@ def _record():
     log(f"record: {len(rows)} session(s), {len(down)} down -> {TABLE} (tardigrade {VERSION})")
     write_tsv(rows)
     return 0
+
+
+def win_signed_out(gone, exits, now, old_boot):
+    """G1.38 (T237), W1 (ruled 2026-12-17): ON WINDOWS A SIGN-IN, NOT THE BOOT, TELLS WHO ENDED A SESSION. A Shut down
+    with Fast Startup (on by default) is a hibernation: GetTickCount64 runs on through it, so the boot's start does not
+    move, while every session ended with the sign-in. So a recorded process that is gone and was made before this
+    sign-in began left with a sign-out, a shut down or a restart, never by its owner's hand: it stays on the record as
+    lost (its lost_since set; the rule below keeps it lost_keep_h hours, crash or not), whether it vanished alone or
+    with others. One made inside this sign-in goes on as on Linux. Where this sign-in's start cannot be read, each such
+    session is kept and marked (untold), never moved, and the words say so. Its /exit and a print-mode run go on as on
+    Linux. -> (the gone list for the rules below, the rows kept here and untold)."""
+    at, why = winapi().logon_time()
+    untold, moved, new = [], [], []
+    for r in gone:
+        if exits[r["session_id"]] or print_run(r):
+            continue
+        made = r.get("proc_created")
+        if at is not None and isinstance(made, (int, float)) and not isinstance(made, bool) and made >= at:
+            continue
+        if at is None:
+            new += [] if r.get("untold_since") else [display(r)]
+            untold.append(dict(r, untold_since=r.get("untold_since") or now))
+        else:
+            new += [] if r.get("lost_since") else [display(r)]
+            moved.append(r["session_id"])
+    gone = [dict(r, lost_since=r.get("lost_since") or now) if r["session_id"] in moved else r
+            for r in gone if r not in untold and not any(u["session_id"] == r["session_id"] for u in untold)]
+    if new:
+        restarted = old_boot not in (None, boot_id())
+        when = ("this computer restarted since the last record" if restarted else
+                "you signed in again since the last record; a Shut down with Fast Startup reads this way too, as "
+                "Windows keeps the computer's start through it")
+        closed = ("A session you closed yourself before signing out may be listed; revive --dry-run shows each one "
+                  "first: ")
+        if at is None:
+            log(f"record: could not tell whether this computer was shut down or restarted, or you signed out, since "
+                f"these were last seen running (when this sign-in began could not be read: {why}); they stay on the "
+                f"list a revive reads. {closed}" + ", ".join(new))
+        else:
+            log(f"record: these ended before this sign-in began ({when}): they stay on the record for "
+                f"{CFG['lost_keep_h']} h, and `revive` brings them back. {closed}" + ", ".join(new))
+    return gone, untold
 
 
 def tsv_labels():
@@ -4655,7 +5196,7 @@ def claude_in(sock, name):
     if not P.ok or not PN.ok:
         return None
     for pid, (_, uid, comm) in P.items():
-        if is_claude(comm) and uid == os.getuid() and not left_alone(pid):
+        if is_claude(comm) and uid == my_uid() and not left_alone(pid):
             kind, detail = where(pid, P, PN)
             if kind == "tmux" and tuple(detail[:2]) == (sock, name):
                 return True
