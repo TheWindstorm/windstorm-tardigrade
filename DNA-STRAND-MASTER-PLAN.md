@@ -303,6 +303,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G2.100 | Due in 0.1.12 (T285; kind RUNS). A session is started in its own folder or not at all: no start, waiting screen or herdr workspace takes the home folder in place of a folder that is not there at the start. | `test_G2_100_a_folder_that_goes_between_the_check_and_the_start_is_never_swapped_for_the_home_folder` |
 | G2.101 | Due in 0.1.12 (T289; kind FALSE). A session revive brings back keeps the name it had: the wake note never becomes its name; a name the person gave is passed at the start, a title Claude Code made is left as it was. | Not built yet. |
 | G2.102 | Due in 0.1.13 (T291; kind FALSE). A start command that ends at once with a refusal (a non-zero exit, before Claude Code ran, twice in a row about retry_gap_s apart) is not a slow start: no more retries, and revive, census and last-revive.json name it under needs you with its exit code and where its own words are; no pane text is printed or logged. A mark that cannot be read is cannot tell, never refused. | Not built yet. |
+| G2.103 | Due in 0.1.13 (T294; kind FALSE). On a Mac, revive reads whether this account has a screen login before it starts a session: yes, it starts; no, it starts nothing and names why with the one step; could not be read, it starts nothing and says so. A session that came up Not logged in is never counted LOADED: it is needs you, with the reason. | Not built yet. |
 
 ### G3 Census: say what is running and what is not
 

@@ -621,7 +621,10 @@ Setup tells you this for your machine. It never changes it for you.
   a restart, in this order: unlock the disk; log in at the Mac's screen as yourself (an unlock over ssh logs nobody
   in); run `tardigrade census`, and if it lists sessions down, `tardigrade revive` (safe to run twice). Why: until
   that login nothing comes back by itself, because the boot agent and the five-minute record run only in it; a
-  revive typed over ssh does start the sessions, but the five-minute record does not run until that login. And the
+  revive typed over ssh does start the sessions, but the five-minute record does not run until that login.
+  Known edge until 0.1.13 (T294): on a Mac, a revive typed over ssh can start sessions that cannot sign in
+  (Claude Code says Not logged in), and the count can still call them LOADED. Meanwhile, on a Mac run revive at
+  the screen, or let the boot agent bring them back after you log in. And the
   boot window below is counted from the Mac's start, which with FileVault on was seen, once, on one Apple silicon
   Mac, to be the moment its disk-password screen came up (it had waited there three days), so after a long wait
   there the boot agent does nothing. The census says which of these your Mac is. The 40 minutes of `boot_window_min` hold on a Mac too, counted from the

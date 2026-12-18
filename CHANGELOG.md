@@ -2,6 +2,11 @@
 
 Not yet released, for 0.1.13:
 
+- **Known, not built yet, due in 0.1.13 no later than Mon 2027-01-04 (T294, #348).** On a Mac, a revive typed
+  over ssh can start sessions that cannot sign in (Claude Code says Not logged in), and the count can still call
+  them LOADED. Meanwhile, on a Mac run revive at the screen, or let the boot agent bring them back after you log
+  in.
+
 - **A failed read of the service manager's start no longer makes the record say a finished revive has not finished
   (T234, #252).** The boot run ran, ended and wrote its marker, named by the boot id and the start of the account's
   service manager. Then `/proc` was remounted with `hidepid`, the manager's start could not be read any more, the

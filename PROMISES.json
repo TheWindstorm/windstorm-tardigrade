@@ -4143,6 +4143,22 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T294",
+   "seen": "2026-12-18, read in the code of 0.1.11.1 and of the 0.1.12 build against a lab finding on a real Mac (macOS 13): over plain ssh the account's login Keychain was there but locked, and Claude Code said \"Not logged in\". Tardigrade's boot and timer jobs are LaunchAgents loaded into the account's own login session at the screen, so after a restart they start nothing until the person has logged in there. But `revive` typed by hand over ssh starts tmux, and its sessions, from that ssh shell, and it does not read whether the account has a screen login first. A session started that way can come up \"Not logged in\", and the count's LOADED means only that Claude Code wrote the session's own file, not that it signed in. To be seen on a Mac: whether a tmux server started over ssh keeps the sessions started into it later in that context, and whether `claude --resume` writes its file while not logged in. Kind FALSE: no conversation is lost, but the count says a session came back that cannot work. Already shipped in 0.1.11; 0.1.12 adds no road to it.",
+   "promise": "Before it starts a session on a Mac, revive reads whether this account has a screen login (`launchctl print gui/<uid>`). Yes: it starts. No: it starts nothing, names why, and gives the one step (log in at this Mac's screen, or let the boot job bring the sessions back after you log in). Could not be read: it starts nothing and says so. A session that came up \"Not logged in\" is never counted LOADED: it is \"needs you\", with the reason. The census says the same of a session whose tmux server runs outside the screen login. Until then the README and the release notes say: \"On a Mac, a revive typed over ssh can start sessions that cannot sign in (Claude Code says Not logged in), and the count can still call them LOADED. Meanwhile, on a Mac run revive at the screen, or let the boot agent bring them back after you log in.\" Tests (red first), with a planted launchctl: an account with no screen login, a revive starts nothing and names why and the step; a read that fails, it starts nothing and says it could not read; a screen login, it starts as today; a stand-in Claude that comes up Not logged in is needs you in revive's count, the census and last-revive.json, never LOADED.",
+   "codon": "G2.103",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": 348,
+   "note": "Due in 0.1.13, no later than Mon 2027-01-04 (seven days after the 0.1.12 tag), on the skills' department head's ruling of 2026-12-18: a fault 0.1.11 already ships, to which 0.1.12 adds no road, does not hold the 0.1.12 tag when the README and the release notes name it with what to do meanwhile and its cure has a dated release.",
+   "proof_owed": "On a clean Mac test account made for the test: revive typed over ssh with no screen login and with one; whether a tmux server started over ssh keeps the sessions started into it later in that context; whether `claude --resume` writes its session file while not logged in.",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
