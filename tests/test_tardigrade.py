@@ -8082,7 +8082,7 @@ class Revive(Base):
         value is planted with its neighbour beside it (the same without the last character): a tmux name and a
         folder. Each comes back once, in its own folder, under its own name; the printed line attaches the one it
         names; the neighbour is never started twice or attached in its place."""
-        semi = lambda v: v[:-1] + "\;" if v.endswith(";") else v     # the plant hands tmux each value whole
+        semi = lambda v: v[:-1] + "\\;" if v.endswith(";") else v     # the plant hands tmux each value whole
         plan = [("ab", "Neighbour Lane", "fa"), ("ab;", "Semicolon Lane", "fb"),
                 ("fx", "Folder Neighbour", "x"), ("fxs", "Folder Semicolon", "x;")]
         os.makedirs(os.path.dirname(self.sock), mode=0o700, exist_ok=True)
@@ -8155,11 +8155,11 @@ class Revive(Base):
         tg.run = lambda argv, timeout=30, env=None: (seen.append(list(argv)), (0, ""))[1]
         tg.CFG["tmux"] = "tmux"
         tg.tmux("/s", "send-keys", "-t", "=ab;", "-l", "a note;")
-        tg.tmux("/s", "select-pane", "-t", "=c\;", "-T", "a title;", tg.SEP, "set-option", "x", ";")
-        self.assertEqual(seen, [["tmux", "-u", "-S", "/s", "send-keys", "-t", "=ab\;", "-l", "a note\;"],
-                                ["tmux", "-u", "-S", "/s", "select-pane", "-t", "=c\\\;", "-T", "a title\;", ";",
-                                 "set-option", "x", "\;"]])
-        self.assertEqual(tg.q_target("ab;"), "'=ab\;'")
+        tg.tmux("/s", "select-pane", "-t", "=c\\;", "-T", "a title;", tg.SEP, "set-option", "x", ";")
+        self.assertEqual(seen, [["tmux", "-u", "-S", "/s", "send-keys", "-t", "=ab\\;", "-l", "a note\\;"],
+                                ["tmux", "-u", "-S", "/s", "select-pane", "-t", "=c\\\\;", "-T", "a title\\;", ";",
+                                 "set-option", "x", "\\;"]])
+        self.assertEqual(tg.q_target("ab;"), "'=ab\\;'")
         self.assertEqual(tg.q_target("ab"), "'=ab'")
 
     def test_G5_38_under_a_persons_destroy_unattached_the_asking_lives_until_its_answer_and_every_title_is_whole(self):
@@ -16276,7 +16276,7 @@ class Windows(Base):
             target = f"={n}" if tg.plain_name(n) else ids[n]
             self.assertEqual(argv[:-1], ["osascript"] + script, "the script's text is the same for every name")
             self.assertEqual(shlex.split(argv[-1]), [tg.CFG["tmux"], "-S", sock, "attach", "-t",
-                                                     target[:-1] + "\;" if target.endswith(";") else target], n)
+                                                     target[:-1] + "\\;" if target.endswith(";") else target], n)
         lines = out.split("\n")
         for i in (0, 1, 4):
             self.assertIn(f"opened a window for Lane {i}", lines)
