@@ -899,11 +899,29 @@ def to_replace():
             and CFG_READ["state"] != "unread" and CFG_READ["raw"] is not None and installed_copy()[0] == "older")
 
 
+BREW_AT = {"arm64": "/opt/homebrew/bin/brew", "x86_64": "/usr/local/bin/brew"}    # Homebrew's own place on each Mac
+
+
+def mac_machine():
+    return os.uname().machine
+
+
 def tmux_install():
     """T174 (seen 2026-12-03 on a fresh desktop): the line that installs tmux as typed, each command alone on its line,
-    typed in a terminal of the person's own, where a password can be typed"""
+    typed in a terminal of the person's own, where a password can be typed. T293 (seen 2026-12-18 on a new Mac): on a
+    Mac the line works as typed in each Homebrew world: brew on the PATH; Homebrew's file there but not on the PATH (its
+    whole path); Homebrew not installed (its page named, never its installer, then the whole path). Setup finds a
+    tmux in Homebrew's folder off the PATH too (load_cfg)."""
     if MAC:
-        return "Install it in a terminal of your own, then run setup again. With Homebrew:\nbrew install tmux"
+        head = "Install it in a terminal of your own, then run setup again."
+        if shutil.which("brew"):
+            return head + " With Homebrew:\nbrew install tmux"
+        there = next((b for b in BREW_AT.values() if os.access(b, os.X_OK)), None)
+        if there:
+            return head + " Homebrew is installed but is not on this PATH, so type its whole path:\n" + there + " install tmux"
+        return (head + " Homebrew, which installs tmux, is not installed: its page, https://brew.sh, gives the line that "
+                "installs it, typed in a terminal of your own because it asks for your password. Then:\n"
+                + BREW_AT.get(mac_machine(), BREW_AT["arm64"]) + " install tmux")
     return ("Install it in a terminal of your own, because it asks for your password (typed after ! in Claude Code it "
             "finds no terminal to ask in), then run setup again. On Debian or Ubuntu:\nsudo apt install tmux\n"
             "On Fedora:\nsudo dnf install tmux")

@@ -11851,12 +11851,18 @@ end(0)
     def test_G5_47_the_tmux_stop_and_the_readme_give_install_lines_that_work_as_typed_in_a_terminal_of_your_own(self):
         """T174: seen 2026-12-03 on a fresh desktop with no tmux: "apt install tmux" fails as typed without sudo, and an
         agent passed it on through Claude Code's ! prefix, which has no terminal for the password"""
+        from unittest import mock
         tg = self.load_tool()
+        on_path = tempfile.mkdtemp(dir=self.home)        # the Mac world here is brew on the PATH (the others: G5.84)
+        with open(os.path.join(on_path, "brew"), "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(os.path.join(on_path, "brew"), 0o755)
         for mac, lines, never in ((False, ["sudo apt install tmux", "sudo dnf install tmux"], "brew install tmux"),
                                   (True, ["brew install tmux"], "sudo")):
             tg.MAC = mac
             try:
-                text = tg.tmux_install()
+                with mock.patch.dict(os.environ, PATH=on_path):
+                    text = tg.tmux_install()
             finally:
                 tg.MAC = sys.platform == "darwin"
             got = text.splitlines()
@@ -11888,6 +11894,72 @@ end(0)
         for s in ("give the person the install line it prints, word for word, and wait", "Never run it yourself",
                   "not through Claude Code's ! prefix"):
             self.assertIn(s, step)
+
+    def test_G5_84_on_a_mac_the_tmux_stop_leads_each_homebrew_world_to_a_line_that_works_as_typed(self):
+        """T293: seen 2026-12-18, a stranger-style install of the released 0.1.11.1 on a new Mac (Apple silicon, macOS
+        27.3): no tmux, and Homebrew at /opt/homebrew/bin/brew but not on the PATH of the shell that ran setup. The stop
+        said only "brew install tmux", which fails as typed there, and where Homebrew is not installed at all. Three
+        worlds, each led to a line that works as typed; Homebrew's own installer is named by its page, never printed."""
+        from unittest import mock
+        tg = self.load_tool()
+        d = tempfile.mkdtemp(dir=self.home)
+        on_path, empty, arm, intel = (os.path.join(d, x) for x in ("on-path", "empty", "arm", "intel"))
+        for x in (on_path, empty, arm, intel):
+            os.makedirs(x)
+
+        def brew(folder):
+            p = os.path.join(folder, "brew")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+            os.chmod(p, 0o755)
+            return p
+
+        def stop(path, machine):
+            tg.MAC = True
+            try:
+                with mock.patch.dict(os.environ, PATH=path), mock.patch.object(tg, "mac_machine", lambda: machine,
+                                                                              create=True):
+                    return tg.tmux_install()
+            finally:
+                tg.MAC = sys.platform == "darwin"
+
+        tg.BREW_AT = {"arm64": os.path.join(arm, "brew"), "x86_64": os.path.join(intel, "brew")}
+        brew(on_path)
+        worlds = {"on the PATH": stop(on_path, "arm64")}
+        a = brew(arm)
+        worlds["off the PATH, Apple silicon"] = stop(empty, "arm64")
+        os.remove(a)
+        i = brew(intel)
+        worlds["off the PATH, Intel"] = stop(empty, "x86_64")
+        os.remove(i)
+        worlds["not installed, Apple silicon"] = stop(empty, "arm64")
+        worlds["not installed, Intel"] = stop(empty, "x86_64")
+        want = {"on the PATH": "brew install tmux",
+                "off the PATH, Apple silicon": a + " install tmux", "off the PATH, Intel": i + " install tmux",
+                "not installed, Apple silicon": a + " install tmux", "not installed, Intel": i + " install tmux"}
+        for world, text in worlds.items():
+            got = text.splitlines()
+            self.assertEqual(got[-1], want[world], f"{world}: {text}")        # the line typed, alone on its line (T110)
+            self.assertIn("in a terminal of your own", got[0], f"{world}: {text}")
+            self.assertIn("then run setup again", got[0], f"{world}: {text}")
+            self.assertNotIn("sudo", text, world)
+            for never in ("curl", "install.sh", "/bin/bash -c"):           # Homebrew's own installer: its page tells it
+                self.assertNotIn(never, text, world)
+        for world in ("off the PATH, Apple silicon", "off the PATH, Intel"):
+            self.assertNotIn("brew install tmux", worlds[world].splitlines(), worlds[world])
+            self.assertIn("not on this PATH", worlds[world], worlds[world])
+        for world in ("not installed, Apple silicon", "not installed, Intel"):
+            text = worlds[world]
+            for s in ("Homebrew", "is not installed", "https://brew.sh", "in a terminal of your own",
+                      "asks for your password"):
+                self.assertIn(s, " ".join(text.split()), text)
+        real = self.load_tool()
+        self.assertEqual(real.BREW_AT, {"arm64": "/opt/homebrew/bin/brew", "x86_64": "/usr/local/bin/brew"})
+        readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add TheWindstorm")]
+        for s in ("`/opt/homebrew/bin/brew install tmux`", "https://brew.sh", "is not on the `PATH`",
+                  "is not installed"):
+            self.assertIn(s, need)
 
     def test_G5_49_the_readmes_needs_name_git_with_the_line_that_installs_it(self):
         """T177: seen 2026-12-03 on a fresh desktop with no git: the plugin's install failed with "Executable not found

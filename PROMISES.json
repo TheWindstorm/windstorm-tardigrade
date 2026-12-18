@@ -4129,6 +4129,20 @@
    "issue": 345,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T293",
+   "seen": "2026-12-18, a stranger-style install of the released 0.1.11.1 on a new Mac (Apple silicon, macOS 27.3, Claude Code 2.1.352, Apple's python3 3.9.6): no tmux, and Homebrew at /opt/homebrew/bin/brew but not on the PATH of the shell that ran setup. setup --dry-run stopped as built and said to type \"brew install tmux\", which fails as typed there (\"command not found\"), and fails the same way where Homebrew is not installed: the stop's one next step led nowhere in two of the three worlds.",
+   "promise": "On a Mac, setup's tmux stop names the line that works as typed in each world: where brew is on the PATH, `brew install tmux`; where it is not on the PATH but Homebrew's own file is there (/opt/homebrew/bin/brew on Apple silicon, /usr/local/bin/brew on Intel), that whole path, `/opt/homebrew/bin/brew install tmux`; where Homebrew is not installed, it says so, names Homebrew's page https://brew.sh for the line that installs it, typed in a terminal of the person's own because it asks for a password, and then the whole-path line. Homebrew's own install command is never printed: its page tells it. Setup run again finds that tmux, on the PATH or not. The README says the same. A test reads the three worlds with stand-in brew files and PATHs.",
+   "codon": "G5.84",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G5_84_on_a_mac_the_tmux_stop_leads_each_homebrew_world_to_a_line_that_works_as_typed",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

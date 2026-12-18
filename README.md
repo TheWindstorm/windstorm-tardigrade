@@ -35,7 +35,10 @@ Not seen by us: a computer where another program, such as an agent gateway, star
 
 You need Linux or macOS, Python 3.9 or newer, and [tmux](https://github.com/tmux/tmux/wiki): `sudo apt install tmux`
 (Debian, Ubuntu), `sudo dnf install tmux` (Fedora) or `brew install tmux` (macOS, with Homebrew), typed in a terminal
-of your own, since the sudo lines ask for your password.
+of your own, since the sudo lines ask for your password. On a Mac where `brew` is not on the `PATH`, type
+Homebrew's whole path: `/opt/homebrew/bin/brew install tmux` (Apple silicon) or `/usr/local/bin/brew install tmux`
+(Intel). Where Homebrew is not installed, setup says so: its page, https://brew.sh, gives the line that
+installs it, typed in a terminal of your own, then the whole-path line.
 You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: sudo apt install git,
 typed in a terminal of your own. On Fedora: sudo dnf install git, the same way. On a Mac: the line for a Mac without
 git is not seen yet. On Windows, Claude Code's `claude plugin marketplace add` below fails without it, with "Failed
@@ -870,7 +873,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 439 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 440 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
