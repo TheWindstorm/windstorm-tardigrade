@@ -23,6 +23,12 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **A revive says it is watching as soon as a session it started waits, and then watches for the whole time it names
+  (T257, #309; T218, #224).** Seen in the suite under load: when the starts took long, the run ended with no
+  "watching" line, or printed it after a give-up, and the watch after the last start was cut short. Now the line
+  comes when a session first waits, the end of the starts prints the clock time the watch ends ("until 03:41:12 at
+  the latest"), the census names that time while the run watches, and the run keeps it.
+
 - **A waiting screen left without its mark is known as Tardigrade's, and its step brings its session back (T247,
   #281).** Seen on a real Mac running 0.1.9: one session stood about two days at its waiting screen ("The restore
   that was bringing it back has stopped"). The mark that tells a revive the screen is its own was not on it, so every

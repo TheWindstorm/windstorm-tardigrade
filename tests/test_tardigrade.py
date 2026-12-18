@@ -5579,7 +5579,7 @@ class Revive(Base):
                                    stderr=subprocess.STDOUT)
         try:
             end = time.time() + WAIT
-            while time.time() < end and "watching 2 session(s) until loaded" not in fread(out_path):
+            while time.time() < end and " every start is done; " not in fread(out_path):
                 self.assertIsNone(run.poll(), fread(out_path))
                 time.sleep(0.1)
             self.ps_fail()
@@ -6860,18 +6860,82 @@ class Revive(Base):
         self.assertIn("Beta Lane: GAVE UP after", out)
         said = [x for x in out.splitlines() if " watching " in x and "until loaded" in x]
         self.assertEqual(len(said), 1, out)
-        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S* watching 1 session\(s\) until loaded, for up to ([\d.]+) min"
-                     r"(?: \(failed starts are tried again for up to ([\d.]+) min of that\))?$", said[0])
+        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S* watching the sessions that came up until loaded, for up to "
+                     r"([\d.]+) min after the last start ends(?: \(failed starts are tried again for up to ([\d.]+) min first\))?$",
+                     said[0])
         self.assertTrue(m, said[0])
+        at, until = self.starts_end(out)
         stamps = [re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", x) for x in out.splitlines()]
         last = [x.group(1) for x in stamps if x][-1]
         t = lambda x: time.mktime(time.strptime(x, "%Y-%m-%dT%H:%M:%S"))
-        took = t(last) - t(m.group(1))
-        # the run's last lines (the count, the exit line) follow the end of the look within a few seconds
-        self.assertLessEqual(took, float(m.group(2)) * 60 + 5, out)
-        self.assertGreaterEqual(took, at_least, out)    # the tries do go on for retry_min: the limit is not met by luck
-        self.assertTrue(m.group(3), said[0])          # the line names the tries that are part of it
+        # the run's last lines (the count, the exit line) follow the end it printed within a few seconds
+        self.assertLessEqual(t(last), until + 5, out)
+        self.assertLessEqual(until - at, float(m.group(2)) * 60 + 1, out)      # the end printed is within the "up to" named
+        self.assertGreaterEqual(t(last) - t(m.group(1)), at_least, out)    # the tries do go on for retry_min: not by luck
+        self.assertTrue(m.group(3), said[0])          # the line names the tries that come first
         self.assertGreaterEqual(float(m.group(3)) * 60, at_least + 5, said[0])
+
+    def starts_end(self, out):
+        """G2.86 (T218): the one line that ends the starts -> (its time, the watch's end it names), in seconds"""
+        done = [x for x in out.splitlines() if " every start is done; " in x]
+        self.assertEqual(len(done), 1, out)
+        e = re.match(r"(\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d))\S* every start is done; the sessions that came up are watched "
+                     r"until loaded, until (\d\d:\d\d:\d\d) at the latest$", done[0])
+        self.assertTrue(e, done[0])
+        hms = lambda x: sum(int(v) * k for v, k in zip(x.split(":"), (3600, 60, 1)))
+        at = time.mktime(time.strptime(e.group(1), "%Y-%m-%dT%H:%M:%S"))
+        return at, at + (hms(e.group(3)) - hms(e.group(2))) % 86400
+
+    def test_G2_86_the_watch_keeps_its_whole_time_after_the_last_start_and_the_census_names_its_end(self):
+        """T218, seen 2026-12-18 in the suite under load: the starts are one pass of the run's loop, and the watch was
+        counted from the last session that came up, inside that pass. A long pass cut the watch after the last start
+        short: here the starts are made one at a time, each one's look waits 16 s and the watch is 12 s, so after the
+        last start there was none at all. Now the end of the starts prints the clock time the watch ends, the census
+        names it while the run watches, and the run keeps all of it and no more."""
+        self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        self.cfg({"retry_min": 0, "retry_gap_s": 1, "settle_s": 16, "watch_min": 0.2, "wake": "idle", "starts_at_once": 1})
+        zone = "America/New_York"
+        with open(os.path.join(self.home, "failsid"), "w") as f:
+            f.write(b)
+        with open(os.path.join(self.home, "slow"), "w") as f:
+            f.write("600")                      # up, and never loaded while the run looks
+        out_path = os.path.join(self.home, "revive-out.txt")
+        with open(out_path, "w") as f:
+            # a zone that is not UTC: the end printed, the run's own stamps and the census are one local clock
+            run = subprocess.Popen([sys.executable, "-I", SCRIPT, "revive"], env=dict(self.env, TZ=zone), stdout=f,
+                                   stderr=subprocess.STDOUT)
+        try:
+            end = time.time() + 120
+            while time.time() < end and " every start is done; " not in fread(out_path):
+                self.assertIsNone(run.poll(), fread(out_path))
+                time.sleep(0.1)
+            census = self.tg("census", TZ=zone)[1]
+            run.wait(timeout=WAIT)
+        finally:
+            if run.poll() is None:
+                run.kill()
+                run.wait(timeout=WAIT)
+        os.remove(os.path.join(self.home, "failsid"))
+        os.remove(os.path.join(self.home, "slow"))
+        out = fread(out_path)
+        at, until = self.starts_end(out)
+        done = [x for x in out.splitlines() if " every start is done; " in x][0]
+        self.assertRegex(done, r"^\S+-0[45]00 every start is done; ", out)      # the zone was taken: not UTC
+        named = re.search(r"until (\d\d:\d\d):\d\d at the latest$", done).group(1)
+        self.assertIn(f"It is still watching the ones that did load (questions, notes, tabs) until {named}.", census)
+        self.assertGreaterEqual(until - at, 12 - 1, out)         # the whole watch, from the end of the starts
+        self.assertLessEqual(until - at, 12 + 1, out)            # the end and the line's own stamp are one clock
+        t = lambda x: time.mktime(time.strptime(x[:19], "%Y-%m-%dT%H:%M:%S"))
+        lines = out.splitlines()
+        gave = [x for x in lines if "Beta Lane: GAVE UP after" in x]
+        count = [x for x in lines if " count: started=" in x]
+        self.assertTrue(gave and count, out)
+        self.assertGreaterEqual(t(count[0]) - t(gave[0]), 12 - 1, out)      # and the run keeps it
+        self.assertLessEqual(t(count[0]), until + 5, out)                    # and no more
+        self.assertIn("UP-NOT-LOADED Alpha Lane", out)
 
     def test_G2_86_the_watching_line_names_the_longest_the_run_can_take_and_the_run_keeps_it(self):
         """T218: the line said "watching 1 session(s) until loaded, for up to 15 min" while a start that failed was
@@ -6888,12 +6952,42 @@ class Revive(Base):
     def test_G2_92_a_give_up_before_any_session_waits_leaves_the_watching_line_in(self):
         """T257: the give-up line's text was kept in the watching line's own flag, so a start that was given up
         before any session was seen up and waiting meant no watching line at all in that run, while the run still
-        watched (seen 2026-12-13 in this test world, before the fix)."""
+        watched (seen 2026-12-13 in this test world, before the fix). Here no session waits before the give-ups:
+        Alpha's start takes longer than its look, so both are given up at the end of the tries, and Alpha comes up in
+        that same pass (held there, tests only). Until 2026-12-18 this test's world had Alpha waiting before the
+        give-up; that is the next test's case, where the line comes first."""
+        a = self.start_lane("alpha", "Alpha Lane")
+        b = self.start_lane("beta", "Beta Lane")
+        self.tg("record", "--force")
+        self.reboot()
+        late = self.script("late-start", f'#!/bin/sh\ncase "$*" in *{a}*) sleep 4;; esac\nexec claude "$@"\n')
+        self.cfg({"retry_min": 0, "retry_gap_s": 1, "settle_s": 1, "watch_min": 0.1, "wake": "idle", "claude_command": late})
+        with open(os.path.join(self.home, "failsid"), "w") as f:
+            f.write(b)
+        with open(os.path.join(self.home, "slow"), "w") as f:
+            f.write("600")                      # up, and never loaded while the run looks
+        rc, out = self.tg("revive", TARDIGRADE_FAKE_PAUSE_AT="gave_up:8")
+        os.remove(os.path.join(self.home, "failsid"))
+        os.remove(os.path.join(self.home, "slow"))
+        lines = out.splitlines()
+        gave = [i for i, x in enumerate(lines) if ": GAVE UP after" in x]
+        said = [i for i, x in enumerate(lines) if " watching the sessions that came up until loaded" in x]
+        self.assertEqual(len(gave), 2, out)
+        self.assertIn("Alpha Lane: up (came up after it was given up)", out)
+        self.assertEqual(len(said), 1, out)
+        self.assertGreater(said[0], max(gave), out)     # the case itself: the give-ups came first
+        self.assertIn("UP-NOT-LOADED Alpha Lane", out)
+
+    def test_G2_92_a_session_up_before_a_give_up_has_the_watching_line_before_it(self):
+        """T257, seen 2026-12-18 in the suite under load: the starts are one pass of the run's loop, and the line was
+        said only at a pass's end. A long pass (here each start's look waits 10 s, the watch is 6 s) ended the run with
+        no watching line while Alpha waited, or said it after Beta's give-up made in that pass. The line comes when
+        Alpha first waits: once, and before the give-up."""
         self.start_lane("alpha", "Alpha Lane")
         b = self.start_lane("beta", "Beta Lane")
         self.tg("record", "--force")
         self.reboot()
-        self.cfg({"retry_min": 0, "retry_gap_s": 1, "watch_min": 0.1, "wake": "idle"})
+        self.cfg({"retry_min": 0, "retry_gap_s": 1, "settle_s": 10, "watch_min": 0.1, "wake": "idle"})
         with open(os.path.join(self.home, "failsid"), "w") as f:
             f.write(b)
         with open(os.path.join(self.home, "slow"), "w") as f:
@@ -6903,10 +6997,10 @@ class Revive(Base):
         os.remove(os.path.join(self.home, "slow"))
         lines = out.splitlines()
         gave = [i for i, x in enumerate(lines) if "Beta Lane: GAVE UP after" in x]
-        said = [i for i, x in enumerate(lines) if " watching 1 session(s) until loaded" in x]
+        said = [i for i, x in enumerate(lines) if " watching the sessions that came up until loaded" in x]
         self.assertEqual(len(gave), 1, out)
         self.assertEqual(len(said), 1, out)
-        self.assertGreater(said[0], gave[0], out)       # the case itself: the give-up came first
+        self.assertLess(said[0], gave[0], out)          # the case itself: Alpha waited before the give-up
         self.assertIn("UP-NOT-LOADED Alpha Lane", out)
 
     def test_G2_92_a_give_up_after_the_watching_line_does_not_print_it_again(self):
@@ -6937,7 +7031,7 @@ class Revive(Base):
         os.remove(os.path.join(self.home, "slow"))
         lines = out.splitlines()
         gave = [i for i, x in enumerate(lines) if "Hash Lane: GAVE UP after" in x]
-        said = [i for i, x in enumerate(lines) if " watching 1 session(s) until loaded" in x]
+        said = [i for i, x in enumerate(lines) if " watching the sessions that came up until loaded" in x]
         self.assertEqual(len(gave), 1, out)
         self.assertEqual(len(said), 1, out)
         self.assertLess(said[0], gave[0], out)          # the case itself: the line came first, the give-up after it

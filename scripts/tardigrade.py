@@ -6599,21 +6599,33 @@ def _revive(boot):
             write_progress(prog)
     w.on_loaded = loaded
     w.tabs()                   # each tab at once, to its session's waiting screen
-    next_try, last_up, tries_done, said = 0.0, time.time(), False, False
-    # G2.86 (T218): the end the watching line names. The line once named the watch alone ("for up to 15 min") while
-    # failed starts were still tried for retry_min, and a boot run that said 15 minutes looked for 25. The line now
-    # names the tries left and the watch together, and the run looks no longer than the time it named.
-    watch_end = 0.0
+    next_try, tries_done, said = 0.0, False, False
+    # G2.86 (T218), G2.92 (T257): the watch's clock starts when the last start ends. The line once named the watch
+    # alone ("for up to 15 min") while failed starts were still tried for retry_min, and a boot run that said 15
+    # minutes looked for 25. Then the line was said only at the end of a pass of the loop below, and the starts are
+    # one pass: a long one ended the run with no watching line, or said it after a give-up made in it, and the watch
+    # after the last start was cut short (seen 2026-12-18 in the suite under load). Now the line comes when a session
+    # first waits, the end of the starts prints the clock time the watch ends, and the run keeps that time.
+    watch_until = 0.0
     cannot_tell = ""      # T52: why the last pass started nothing, when its read failed
 
     inflight = {}          # session id -> (row, when it was started): started, not yet seen up
     at_once = max(1, int(float(CFG.get("starts_at_once") or 1)))
 
+    def say_watching():
+        """G2.92 (T257): the watching line, once, as soon as a session waits: in the pass of the starts too, never
+        held back to that pass's end. It names no count: the count at the end does that (G2.86, T218)."""
+        nonlocal said
+        if said:
+            return
+        left = max(0.0, deadline - time.time()) if pending and not tries_done else 0.0
+        log(f"watching the sessions that came up until loaded, for up to {up_to_min(watch_s)} min after the last start "
+            "ends" + (f" (failed starts are tried again for up to {up_to_min(left)} min first)" if left else ""))
+        said = True
+
     def up(r, pid):
-        nonlocal last_up
         sid, nm = r["session_id"], display(r)
         came.append(r)
-        last_up = time.time()
         child = ("CLAUDE_CODE_CHILD_SESSION PRESENT (BAD: this session does not save its transcript)"
                  if env_facts(pid)["child"] else "child marker absent")
         same = same_login(r, pid)
@@ -6637,7 +6649,6 @@ def _revive(boot):
         write_progress(prog)
 
     def came_late(sid, r, pid):
-        nonlocal last_up
         nm = display(r)
         if nm in report["failed"]:          # given up, then back after all: it counts as back, once
             report["failed"].remove(nm)
@@ -6647,7 +6658,6 @@ def _revive(boot):
             log(f"  {nm}: up (came up late)")
         report["started"].append(nm)
         came.append(r)
-        last_up = time.time()
         if note and same_login(r, pid) and not r.get("fresh") and wants_note(r):
             note_for[sid] = note
         del pending[sid]
@@ -6755,10 +6765,12 @@ def _revive(boot):
                     up(r, pid)
                 else:
                     start_failed(sid, r)
-            # with many sessions the starts take minutes: the ones already up are looked after meanwhile
-            if time.time() - w.last_look >= (0 if TESTING else 15):
+            # with many sessions the starts take minutes: the ones already up are looked after meanwhile, and until
+            # the watching line is said, a session that came up is looked at within moments (G2.92, T257)
+            if time.time() - w.last_look >= (0 if TESTING else 15) or (came and not said and time.time() - w.last_look >= 2):
                 late_ones()
-                w.look(came)
+                if w.look(came):
+                    say_watching()
                 no_conversation_late()
             end_due()
             if not wait_all and len(inflight) < at_once:
@@ -6846,6 +6858,7 @@ def _revive(boot):
                 give_up(sid, r, n)
             if pending:
                 write_progress(prog)
+            planted_pause("gave_up")        # G2.92 (T257), tests only: a session comes up in the pass of its give-up
             report.update(at=int(time.time()), boot=boot_id(), on_record=len(rows), began=prog["began"],
                           uptime_at_start=prog["uptime_at_start"], boot_run=boot, user_up_s=up_s,
                           boot_wait_s=prog["boot_wait_s"])
@@ -6875,21 +6888,25 @@ def _revive(boot):
         waiting = w.look(came)
         no_conversation_late()
         waiting += len(inflight)
+        if waiting > len(inflight):
+            say_watching()          # G2.92 (T257): a session that came up waits; said before the end of the starts is read
         if prog.get("starts_done") != (tries_done and not inflight):
             prog["starts_done"] = tries_done and not inflight     # G3.6: from here the record runs again
             write_progress(prog)
+        if tries_done and not inflight and not watch_until:
+            # G2.86 (T218): the watch's clock starts here, at the end of the last start. Its end is written first,
+            # so a census read from here names it, then printed
+            watch_until = time.time() + watch_s
+            prog["watch_until"] = int(watch_until)
+            write_progress(prog)
+            if waiting:
+                log("every start is done; the sessions that came up are watched until loaded, until "
+                    f"{time.strftime('%H:%M:%S', time.localtime(watch_until))} at the latest")
         end_due()
-        if tries_done and (not waiting or time.time() >= last_up + watch_s or (watch_end and time.time() >= watch_end)):
+        if tries_done and (not waiting or (watch_until and time.time() >= watch_until)):
             break
-        if waiting and not said:
-            # the starts still to be tried can each take its settle time and its stagger after the last try begins
-            tries_s = (max(0.0, deadline - time.time()) + len(pending) * (float(CFG["settle_s"]) + float(CFG["stagger_s"]))
-                       if pending and not tries_done else 0.0)
-            watch_end = time.time() + tries_s + watch_s
-            log(f"watching {waiting} session(s) until loaded, for up to {up_to_min(tries_s + watch_s)} min"
-                + (f" (failed starts are tried again for up to {up_to_min(tries_s)} min of that)" if tries_s else ""))
-            said = True
-        time.sleep(1 if TESTING else 10)
+        # the last sleep ends at the watch's end, so the run keeps the time it printed
+        time.sleep(max(0.2, min(1 if TESTING else 10, watch_until - time.time())) if watch_until else (1 if TESTING else 10))
     if inflight:
         # G2.93 (T258): a start still in flight when the watch ends (a session started new late in it) is looked at
         # once more before the count: up, it is counted; not up, it is given up with its next step, never in no list
@@ -7424,7 +7441,7 @@ def restore_now():
     if pr.get("done") or pr.get("boot") != boot_id() or not alive(int(pr.get("pid") or 0)):
         return {}
     return {k: pr.get(k) for k in ("began", "total", "back", "uptime_at_start", "boot_run", "user_up_s", "boot_wait_s",
-                                   "starts_done")}
+                                   "starts_done", "watch_until")}
 
 
 def began_text(d):
@@ -7584,13 +7601,14 @@ def census_lines():
         print(record_not_written_text(d["record_not_written"]))
     pr = d["restore"]
     if pr:
+        until = f" until {clock(pr['watch_until'])}" if pr.get("watch_until") else ""     # G2.86 (T218): the end it keeps
         print(f"A RESTORE IS RUNNING: {pr['back']} of {pr['total']} sessions back, since "
               f"{time.strftime('%H:%M', time.localtime(pr['began']))} ({ago(now - pr['began'])}). "
               + ("The others are on their way: do not start them by hand." if pr["back"] < pr["total"] and not pr.get("starts_done") else
-                 "All are back; it is still watching them load (questions, notes, tabs). Every start is done."
+                 f"All are back; it is still watching them load (questions, notes, tabs){until}. Every start is done."
                  if pr["back"] >= pr["total"] else
                  "Every start is done; the others did not come back (see `tardigrade report`). It is still watching "
-                 "the ones that did load (questions, notes, tabs)."))
+                 f"the ones that did load (questions, notes, tabs){until}."))
         if began_text(pr):
             print(f"  This boot's restore {began_text(pr)}.")
     elif d.get("restore_unread"):       # G5.76 (T275): never "no restore is running" over a file that was not read
