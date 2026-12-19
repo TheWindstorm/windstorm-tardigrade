@@ -893,8 +893,11 @@ Not yet proven:
   **A Mac that logs in as another user**: setup and the census say what will happen; no such Mac was rebooted. Opening windows on a Mac.
 - **A session pinned to an account by a wrapper** and **a start command of your own**: proven with stand-ins, and
   by a read-only dry run on a machine that uses them, not through a reboot.
-- **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself `record` runs, and
-  every other command stops at once, says so and makes nothing, when it is started with the Python launcher `py -3`,
+- **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself only `record` runs,
+  and only when you start it (nothing starts it there): it writes down this account's running Claude Code sessions in
+  `%USERPROFILE%\.config\windstorm-tardigrade`, and its log, lock and state files in
+  `%USERPROFILE%\.local\state\windstorm-tardigrade`.
+  Every other command stops at once, says so and makes nothing, when it is started with the Python launcher `py -3`,
   not `python3`. In PowerShell:
   `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\scripts\tardigrade.py setup`.
   The setting comes first so that python.org's install manager installs no Python by itself. Without it, `python3`

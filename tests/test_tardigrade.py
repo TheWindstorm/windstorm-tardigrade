@@ -19808,6 +19808,21 @@ class Strand(unittest.TestCase):
                          + ("says every command stops there" if says_all_stop else "does not say every command stops"))
         for cmd in through:
             self.assertIn(f"`{cmd}`", win, f"the gate lets {cmd} run on Windows and the README's Windows line names it not")
+        if "record" in through:     # what record makes there: the folders, as the script names them, in Windows' form
+            for name in ("CFG_DIR", "STATE"):
+                parts = [ast.literal_eval(a) for n in tree.body if isinstance(n, ast.Assign)
+                         and ast.unparse(n.targets[0]) == name for a in n.value.args[1:]]
+                self.assertTrue(parts, f"the script's {name} was read")
+                self.assertIn("\\".join(parts), win, f"the README's Windows line names the folder record makes ({name})")
+        # T295, widened by the maintainer's word: the skill tells an agent the same, from the same gate
+        skill = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
+        part = skill[skill.index("On Windows run it with the Python launcher"):skill.index("It runs on Python 3.9 or newer")]
+        says_only_stop = "Tardigrade itself only says Windows is not supported yet" in part
+        self.assertEqual(says_only_stop, not through,
+                         f"the gate lets {through or 'no command'} run on Windows; the skill's Windows lines "
+                         + ("say it only stops there" if says_only_stop else "do not say it only stops there"))
+        for cmd in through:
+            self.assertIn(f"`{cmd}`", part, f"the gate lets {cmd} run on Windows and the skill's Windows lines name it not")
 
     def test_no_codon_is_used_twice_in_the_plan(self):
         import re, collections
