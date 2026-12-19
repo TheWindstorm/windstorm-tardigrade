@@ -4168,9 +4168,9 @@
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
-   "test": "",
+   "test": "test_G5_85_the_readmes_windows_line_says_which_commands_run_there_as_the_windows_gate_lets_them",
    "proven": "",
-   "issue": null,
+   "issue": 350,
    "moved_why": "",
    "moved_by_person": ""
   }

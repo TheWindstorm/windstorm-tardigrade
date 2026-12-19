@@ -19777,6 +19777,38 @@ class Strand(unittest.TestCase):
         for what, entry in bad.items():
             self.assertNotEqual(catalog_entry_problems(entry, where), [], f"{what} passed")
 
+    def test_G5_85_the_readmes_windows_line_says_which_commands_run_there_as_the_windows_gate_lets_them(self):
+        """T295 (kind FALSE at 4caa473): the README's Windows line said "every command stops at once ... and makes
+        nothing" while the Windows gate let `record` run (G1.38, T237), and record makes folders. The README's words
+        and the gate are read here side by side: the commands the gate lets through to run are read from the gate's
+        own code, and the line must say "every command stops" exactly when it lets none through, and name each one
+        it lets through. So a rewrite that brings a command to Windows rewrites the line in the same commit, and a
+        release cut back to "stops" puts the gate and the line back together, or this is red."""
+        tree = ast.parse(fread(SCRIPT))
+        gates = [n for n in tree.body if isinstance(n, ast.If) and "sys.platform.startswith(\"win\")" in
+                 ast.unparse(n.test).replace("'", '"') and "__name__" in ast.unparse(n.test)]
+        self.assertEqual(len(gates), 1, "the script has one Windows gate at its top (if __name__ ... startswith('win'))")
+        answered, through = [], []
+        for node in ast.walk(gates[0]):
+            if not (isinstance(node, ast.Compare) and ast.unparse(node.left) == "sys.argv[1:2]"):
+                continue
+            seen = []
+            for c in node.comparators:
+                for lst in ([c] if isinstance(c, ast.List) else getattr(c, "elts", [])):
+                    seen += [e.value for e in getattr(lst, "elts", []) if isinstance(e, ast.Constant)]
+            op = node.ops[0]
+            (through if isinstance(op, (ast.NotEq, ast.NotIn)) else answered).extend(seen)
+        self.assertIn("--version", answered, "the gate's own answers were read (--version is one)")
+        line = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
+        self.assertEqual(len(line), 1, "one Windows line in the README")
+        win = " ".join(line[0].split("\n\n")[0].split())
+        says_all_stop = "every command stops" in win
+        self.assertEqual(says_all_stop, not through,
+                         f"the gate lets {through or 'no command'} run on Windows; the README's Windows line "
+                         + ("says every command stops there" if says_all_stop else "does not say every command stops"))
+        for cmd in through:
+            self.assertIn(f"`{cmd}`", win, f"the gate lets {cmd} run on Windows and the README's Windows line names it not")
+
     def test_no_codon_is_used_twice_in_the_plan(self):
         import re, collections
         plan = fread(os.path.join(ROOT, "DNA-STRAND-MASTER-PLAN.md"))

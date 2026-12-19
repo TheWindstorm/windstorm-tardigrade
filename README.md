@@ -876,7 +876,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 442 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 443 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -893,9 +893,10 @@ Not yet proven:
   **A Mac that logs in as another user**: setup and the census say what will happen; no such Mac was rebooted. Opening windows on a Mac.
 - **A session pinned to an account by a wrapper** and **a start command of your own**: proven with stand-ins, and
   by a read-only dry run on a machine that uses them, not through a reboot.
-- **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself every command
-  stops at once, says so and makes nothing, when it is started with the Python launcher `py -3`, not `python3`. In
-  PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\scripts\tardigrade.py setup`.
+- **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself `record` runs, and
+  every other command stops at once, says so and makes nothing, when it is started with the Python launcher `py -3`,
+  not `python3`. In PowerShell:
+  `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\scripts\tardigrade.py setup`.
   The setting comes first so that python.org's install manager installs no Python by itself. Without it, `python3`
   on a script that is not there installs one too: on a Windows 11 computer with only the install manager, the uninstall
   line for Linux and macOS, typed in Windows PowerShell, installed Python 3.14.11 by itself and then said the file was
