@@ -59,6 +59,9 @@ Installed as a plugin before? Run `claude plugin marketplace update windstorm-ta
 windstorm-tardigrade@windstorm-tardigrade` (seen to bring the new script once the plugin's version label had
 changed, as it has in 0.1.9), then set up again (on a Mac, while your sessions are running, never between a
 restart and their return, see below): setup is what refreshes the copy the boot service and the timer run.
+The plugin does not update by itself unless auto-update is turned on for its catalog in Claude Code. After any
+update, by hand or by itself, run setup: until then the boot service and the timer run the copy setup installed
+before.
 
 Without the plugin system, it is one file, on Linux and macOS:
 
@@ -228,6 +231,12 @@ it was ended by the service manager before its count (or after it); before it, `
 say so too, beside what it had started. A revive that finds the lock of one that did not finish takes it over and names a cause
 only where it can tell one: the machine restarted, this account's background services stopped and started again, or
 the run was ended before it finished. Up to 0.1.10 that line said "a reboot or a power cut" whatever the cause.
+
+Known edge until 0.1.13 (T299): the boot run acts only inside the boot window (`boot_window_min`, 40 minutes). Where
+it starts later than that, it says "nothing done" in the log, and no later run of that boot brings the sessions back.
+The step is `tardigrade revive`.
+Known edge until 0.1.13 (T300): a session the boot run gave up, or did not reach because the run itself was ended, is
+not tried again by itself during that boot. The census lists it. The step is the same: `tardigrade revive`.
 
 ### The census
 
@@ -877,7 +886,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 445 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 446 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

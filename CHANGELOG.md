@@ -28,6 +28,17 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **Words: the plugin does not update by itself (T176, #319).** The README and the skill now say so: unless
+  auto-update is turned on for its catalog, you update it yourself, and after any update setup is run, because the
+  boot service and the timer run the copy setup installed.
+
+- **Known, not built yet, due in 0.1.13 (T299, T300).** A boot run that starts later than the boot window brings
+  nothing back, and a session a boot run gave up or did not reach is not tried again by itself during that boot.
+  The step for both is `tardigrade revive`.
+
+- **A correction to 0.1.11's T118 (#127).** Its row said Claude Code 2.1.332 was the version read when raw U+2028
+  characters were counted in a conversation file. The lines themselves say 2.1.330 wrote them.
+
 - **A revive says it is watching as soon as a session it started waits, and then watches for the whole time it names
   (T257, #309; T218, #224).** Seen in the suite under load: when the starts took long, the run ended with no
   "watching" line, or printed it after a give-up, and the watch after the last start was cut short. Now the line

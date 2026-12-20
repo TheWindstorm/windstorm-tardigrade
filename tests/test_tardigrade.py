@@ -13848,6 +13848,27 @@ end(0)
         self.assertEqual(j["answer"], "unread")
         self.assertIn("could not be read, so whether they match is not known.", out)
 
+    def test_G5_48_the_readme_and_the_skill_say_the_plugin_does_not_update_by_itself_and_that_setup_comes_after(self):
+        """T176: the README and the skill say the plugin does not update by itself unless auto-update is turned on for
+        its catalog, that after any update setup is run, and why (the boot service and the timer run the copy setup
+        installed); and the census names a plugin newer than that copy"""
+        import re
+        own = "The plugin does not update by itself unless auto-update is turned on for its catalog in Claude Code."
+        for path, after in (("README.md", "After any update, by hand or by itself, run setup: until then the boot service "
+                                          "and the timer run the copy setup installed before."),
+                            (os.path.join("skills", "tardigrade", "SKILL.md"),
+                             "After any update, by hand or by itself, run `setup` again: the boot service and the timer "
+                             "run the copy setup installed, not the plugin's.")):
+            self.assertIn(own + " " + after, " ".join(fread(os.path.join(ROOT, path)).split()), path)
+        self.stand_in_services()
+        ver = re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1)
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        self.registry({"windstorm-tardigrade@windstorm-tardigrade":
+                       [{"scope": "user", "version": "99.0.1", "installPath": "/nowhere/named/9.9.9"}]})
+        said = [x for x in self.tg("census")[1].splitlines() if "99.0.1" in x]
+        self.assertTrue(len(said) == 1 and ver in said[0] and "setup" in said[0], said)
+
     def test_G5_24_the_plugin_line_reads_every_row_claude_code_keeps_for_the_plugin(self):
         """T99: Claude Code keeps one key per catalog the plugin was installed from, and one row per scope under a
         key. Every row is read: an older, enabled plugin in a second row is named, in whichever order the file

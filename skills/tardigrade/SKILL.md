@@ -75,7 +75,9 @@ with exit code 2. Before 0.1.11 the tool passed over such a word and ran the com
    it decides that their processes keep running when they are logged out. That is their call.
 5. Run `census` and show it.
 
-After the plugin is updated, run `setup` again so the installed copy matches. On Linux, setup typed between a
+The plugin does not update by itself unless auto-update is turned on for its catalog in Claude Code. After any
+update, by hand or by itself, run `setup` again: the boot service and the timer run the copy setup installed, not
+the plugin's. On Linux, setup typed between a
 restart and the sessions' return leaves the sessions that are not running as they are and says how many: show that
 line, and its step. On a Mac, run it only while the person's sessions are running, or after `revive`: there, setup
 typed in that gap with one session already running lets the others go, and neither the boot run nor `revive`
