@@ -21986,6 +21986,17 @@ class Promises(unittest.TestCase):
             honest = head + '    @unittest.skipUnless(sys.platform == "plan9", "needs Plan 9")\n' + body
             self.assertEqual(why("test_a", honest, (), {"test_a": "needs Plan 9"}, filed=filed), [])
 
+    def test_PROMISES_filed_5_how_to_use_says_a_filed_row_is_due_in_no_version_whatever_ship_in_says(self):
+        """A filed row keeps the ship_in it had, a number the gate parses, so a stranger reading "ship_in": "0.1.12" must
+        find in how_to_use that a filed text makes it due in no version; and the gate must do what that sentence says,
+        for a row due in the very version the gate asks about."""
+        how = " ".join(jload(os.path.join(ROOT, "PROMISES.json"))["how_to_use"])
+        self.assertIn("A filed row is kept and is due in no version, whatever 'ship_in' says;", how)
+        version = ".".join(map(str, self.version))
+        row = lambda **m: self.made_row(ship_in=version, **m)
+        self.assertEqual(due_missing([row(filed=self.FILED)], self.version, set(), ""), [])
+        self.assertEqual(len(due_missing([row()], self.version, set(), "")), 1, "the same row, not filed, holds the version")
+
     def test_PROMISES_filed_5_proven_is_not_asked_of_a_built_filed_row(self):
         miss = lambda **m: [i for i, _ in proof_missing([self.made_row(test="test_a", **m)], (0, 2, 0))]
         self.assertEqual(miss(), ["A"])
