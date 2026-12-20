@@ -517,9 +517,20 @@ SHELLS = ("bash", "zsh", "sh", "-bash", "-zsh", "fish", "dash")
 READS = [False]     # this run only reads (a census, a report, a dry run, a setup before its first write): G3.30
 
 
+def make_private(d):
+    """makes one of Tardigrade's own folders, 0700. G1.45 (T296): on Windows with no mode, so that its access list comes
+    from the folder above it: a Python with the fix for CVE-2024-4030 turns 0700 there into a list of SYSTEM, the
+    administrators and the owner alone, and made from an elevated window the owner is the administrators"""
+    if WIN:
+        os.makedirs(d, exist_ok=True)
+    else:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+
+
 def private_dirs():
     """Tardigrade's own two folders are open to this user and the administrators only (0700): the record, the log, the start files and the
-    boot agent's output hold start flags word for word, and a home folder is not always closed (a Mac's is 755)."""
+    boot agent's output hold start flags word for word, and a home folder is not always closed (a Mac's is 755).
+    On Windows a mode says nothing of who may open a folder (G5.86, T297): none is asked for, judged or changed."""
     for d in (STATE, CFG_DIR):
         state, why = path_state(d)
         if state == "unread":       # G5.82 (T284): isdir answers False with no error there on Windows 11: said
@@ -528,8 +539,8 @@ def private_dirs():
             continue
         try:
             if not READS[0]:        # G3.30 (T81): a command that only reads makes no folder
-                os.makedirs(d, mode=0o700, exist_ok=True)
-            if os.path.isdir(d) and not is_link(d) and os.stat(d).st_mode & 0o7777 != 0o700:
+                make_private(d)
+            if not WIN and os.path.isdir(d) and not is_link(d) and os.stat(d).st_mode & 0o7777 != 0o700:
                 if READS[0]:        # G5.29 (T125): a read changes no mode; it says so, with the command that does
                     print(f"{d} is open to others (mode {os.stat(d).st_mode & 0o7777:o}); it holds what Tardigrade "
                           "keeps of your sessions. `tardigrade record` closes it (mode 700).",
@@ -4428,7 +4439,7 @@ def write_launch_file(r):
     """The start file for one session, readable by this user and the administrators only. The pane's command line is just "read
     this file", so no setting, no flag and no note sits on a command line, where a broad kill command that
     matches by text could match it."""
-    os.makedirs(launch_dir(), mode=0o700, exist_ok=True)
+    make_private(launch_dir())
     path = os.path.join(launch_dir(), r["session_id"] + ".sh")
     if is_ours(mark_path(r["session_id"]), "mark"):
         try:

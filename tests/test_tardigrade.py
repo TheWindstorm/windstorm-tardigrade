@@ -17015,7 +17015,7 @@ class WindowsRecordStandIn(Base):
         self.assertEqual(fread(self.lanes_file()), before)
 
     def test_G1_38_on_windows_a_claude_exe_this_account_may_not_open_is_another_accounts_and_any_other_refusal_is_unread(self):
-        """Seen on a Windows 11 seat (2026-12-17, vl026, a standard account over ssh): Windows refused it
+        """Seen on a Windows 11 seat (2026-12-17, a standard account over ssh): Windows refused it
         OpenProcess (query only) with error 5 on every process of another account, 235 of 235, two claude.exe among
         them, and opened each of its own, 4 of 4. The build read error 5 as "unread", so every gone session was kept
         and none let go while another person's Claude Code ran. Error 5 there is another account's, counted by
@@ -17484,6 +17484,102 @@ class WindowsRecordReal(unittest.TestCase):
                           "every Claude Code session alone, in that folder or not: 1 running now", r.stdout, f"run {run}")
             self.assertEqual(jload(lanes)["lanes"] if os.path.exists(lanes) else [], [], r.stdout[-1500:])
         self.assertIsNone(a.poll())
+
+    def run_tool(self, *words):
+        """the command itself, in this test's home; -> (exit code, what it printed on either stream)"""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_") and k not in ("HOMEDRIVE",
+                                                                                                   "HOMEPATH")}
+        env.update(USERPROFILE=self.home, HOME=self.home, TARDIGRADE_TESTING="1")
+        r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, *words], env=env, cwd=self.home, capture_output=True,
+                           encoding="utf-8", errors="replace", timeout=120)
+        return r.returncode, r.stdout + r.stderr
+
+    def access_list(self, path):
+        """-> (is this path's access list cut off from the folder above, [(SID, mask) of each entry that allows])"""
+        import ctypes
+        from ctypes import wintypes as w
+        a, k = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+        ptr = ctypes.c_void_p
+        a.GetNamedSecurityInfoW.argtypes = [w.LPCWSTR, ctypes.c_int, w.DWORD, ptr, ptr, ctypes.POINTER(ptr), ptr,
+                                            ctypes.POINTER(ptr)]
+        a.GetNamedSecurityInfoW.restype = w.DWORD
+        a.GetSecurityDescriptorControl.argtypes = [ptr, ctypes.POINTER(w.WORD), ctypes.POINTER(w.DWORD)]
+        a.GetAce.argtypes = [ptr, w.DWORD, ctypes.POINTER(ptr)]
+        a.ConvertSidToStringSidW.argtypes = [ptr, ctypes.POINTER(ptr)]
+        k.LocalFree.argtypes = [ptr]
+        dacl, sd, control, rev = ptr(), ptr(), w.WORD(), w.DWORD()
+        self.assertEqual(a.GetNamedSecurityInfoW(path, 1, 4, None, None, ctypes.byref(dacl), None, ctypes.byref(sd)),
+                         0, f"the access list of {path} could not be read")
+        try:
+            self.assertTrue(a.GetSecurityDescriptorControl(sd, ctypes.byref(control), ctypes.byref(rev)))
+            self.assertTrue(dacl.value, f"{path} has no access list")
+            got = []
+            for i in range(ctypes.cast(dacl.value + 4, ctypes.POINTER(w.WORD))[0]):     # ACL.AceCount
+                ace, text = ptr(), ptr()
+                self.assertTrue(a.GetAce(dacl, i, ctypes.byref(ace)))
+                if ctypes.cast(ace.value, ctypes.POINTER(ctypes.c_ubyte))[0] != 0:      # ACCESS_ALLOWED_ACE_TYPE
+                    continue
+                self.assertTrue(a.ConvertSidToStringSidW(ace.value + 8, ctypes.byref(text)))
+                got.append((ctypes.wstring_at(text.value), ctypes.cast(ace.value + 4, ctypes.POINTER(w.DWORD))[0]))
+                k.LocalFree(text)
+            return bool(control.value & 0x1000), got        # SE_DACL_PROTECTED
+        finally:
+            k.LocalFree(sd)
+
+    def test_G1_45_on_windows_each_folder_and_file_record_makes_takes_its_access_from_the_folder_above(self):
+        """T296: the folders and files `record` makes have an access list that is not cut off from the folder above and
+        names the person with full access. This test's own home is given that entry first: a temporary folder is made
+        with 0700 too, so under a fixed Python nothing below it would name the person whatever the tool did. The run
+        says whether this Python cuts a 0700 folder off; where it does not, a green here proves nothing."""
+        sys32 = os.path.join(os.environ["SystemRoot"], "System32")
+        who = subprocess.run([os.path.join(sys32, "whoami.exe"), "/user", "/fo", "csv", "/nh"], capture_output=True)
+        me = who.stdout.decode("ascii", "replace").strip().rsplit(",", 1)[-1].strip('"')
+        self.assertRegex(me, r"^S-1-5-21(-\d+){4}$")
+        r = subprocess.run([os.path.join(sys32, "icacls.exe"), self.home, "/grant", f"*{me}:(OI)(CI)(F)"],
+                           capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stdout[-500:] + r.stderr[-500:])
+        control = os.path.join(self.home, "control")
+        os.mkdir(control, 0o700)
+        print(f"G1.45: Python {sys.version.split()[0]} cuts a folder made with 0700 off from the one above: "
+              f"{self.access_list(control)[0]}")
+        cfg_dir = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        state = os.path.join(self.home, ".local", "state", "windstorm-tardigrade")
+        rc, out = self.run_tool("record")           # makes both folders
+        self.assertTrue(rc == 0 and os.path.isdir(cfg_dir) and os.path.isdir(state), out)
+        self.cfg()
+        a = self.start_claude()
+        self.plant(a.pid, "1" * 8 + "-aaaa-4aaa-8aaa-" + "1" * 12, self.tmp, time.time())
+        rc, out = self.run_tool("record")           # and the record and the log in them
+        self.assertTrue(rc == 0 and os.path.isfile(os.path.join(cfg_dir, "lanes.json")), out)
+        made = [cfg_dir, state] + [os.path.join(top, n) for d in (cfg_dir, state) for top, ds, fs in os.walk(d)
+                                   for n in ds + fs]
+        self.assertGreater(len(made), 3, made)
+        full = 0x1F01FF                             # FILE_ALL_ACCESS
+        bad = []
+        for p in made:
+            cut, entries = self.access_list(p)
+            if cut or (me, full) not in entries:
+                bad.append((os.path.relpath(p, self.home), "cut off" if cut else "not cut off", entries))
+        self.assertEqual(bad, [])
+
+    def test_G5_86_on_windows_no_line_judges_a_folder_by_its_mode_and_the_readme_says_where_a_mode_holds(self):
+        """T297: after `record` has made the two folders, neither `record --dry-run` nor `record` says one is open to
+        others or that a command closes it, and neither folder's mode has changed; the README says the mode holds on
+        Linux and macOS and what the folders take on Windows."""
+        rc, out = self.run_tool("record")
+        dirs = [os.path.join(self.home, ".config", "windstorm-tardigrade"),
+                os.path.join(self.home, ".local", "state", "windstorm-tardigrade")]
+        self.assertTrue(rc == 0 and all(map(os.path.isdir, dirs)), out)
+        modes = [os.stat(d).st_mode for d in dirs]
+        for words in (["record", "--dry-run"], ["record"]):
+            rc, out = self.run_tool(*words)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("open to others", out, words)
+            self.assertNotIn("mode 7", out, words)
+            self.assertEqual([os.stat(d).st_mode for d in dirs], modes, words)
+        self.assertIn("That holds on Linux and macOS. On Windows a mode does not say who may open a folder: there the two "
+                      "folders and their files take the access your profile folder has.",
+                      " ".join(fread(os.path.join(ROOT, "README.md")).split()))
 
     def test_G1_38_on_windows_a_session_made_before_this_sign_in_that_is_gone_is_kept_never_down_on_a_real_sign_in(self):
         """W1 on a real Windows, with this sign-in's real start: a recorded session whose process was made before it

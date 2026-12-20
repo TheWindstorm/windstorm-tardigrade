@@ -511,7 +511,8 @@ mode Claude Code kept for it.
 The record, the table at `tsv_path`, the progress file and the log are readable by your account and this
 computer's administrators only (0600), in folders open to your account and this computer's administrators only
 (0700), because they hold start flags word for word. A mode keeps out every other ordinary account, never an
-administrator.
+administrator. That holds on Linux and macOS. On Windows a mode does not say who may open a folder: there the two
+folders and their files take the access your profile folder has.
 
 **The first minutes:** a restore starts several sessions at a time (`starts_at_once`), so on a machine with many
 sessions the last can take a while. From the first minute, each place a session will come back to (its tmux
@@ -876,7 +877,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 443 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 445 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
