@@ -61,7 +61,11 @@ changed, as it has in 0.1.9), then set up again (on a Mac, while your sessions a
 restart and their return, see below): setup is what refreshes the copy the boot service and the timer run.
 The plugin does not update by itself unless auto-update is turned on for its catalog in Claude Code. After any
 update, by hand or by itself, run setup: until then the boot service and the timer run the copy setup installed
-before.
+before. Keep one copy of the tool: an old clone or a plugin left behind is a second version that acts on the same record.
+From 0.1.12 the record says which version wrote it. An older copy (0.1.12 or later) still records and brings sessions
+back; it says first which newer version wrote the record and what to do, keeps every field it does not know, and leaves
+a newer copy's start files and its report of the last revive as they are. `trust on`, `trust off` and `let-go` change
+nothing from such a copy (exit code 1). A copy older than 0.1.12 knows none of this and can write over both.
 
 Without the plugin system, it is one file (on Linux and macOS as below; on Windows with the line under [On Windows](#on-windows)):
 

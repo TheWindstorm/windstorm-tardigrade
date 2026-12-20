@@ -28,6 +28,13 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **An older copy of Tardigrade no longer spoils what a newer one wrote (T170, #183).** Two copies of different versions
+  can act on one record: the installed one, and an old clone or a plugin that was not updated. The record now says which
+  version wrote it. A copy older than that goes on, so a restart always brings the sessions back, and says in its first
+  line which version wrote the record and the one step: run setup from the newer copy. It keeps every field it does not
+  know, and writes its start files and its report beside the newer copy's, not over them. `trust on`, `trust off` and
+  `let-go` change nothing from such a copy. Copies older than 0.1.12 cannot be changed: after an update run setup, and
+  keep one copy of the tool.
 - **On Windows, `setup` makes sessions come back by themselves (T239, #266).** It makes two scheduled tasks for your
   account alone, with no administrator rights: one starts `revive` about 45 seconds after you sign in, one writes down
   every 5 minutes which sessions run. It says "is set up" only after it has read both back from Task Scheduler. It
