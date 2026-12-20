@@ -15170,6 +15170,7 @@ end(0)
         import ast
         import contextlib
         import io
+        from unittest import mock
         self.stand_in_services()
         cfgf, copyf = self.settings_paths()
         tool = self.load_tool()
@@ -15205,6 +15206,11 @@ end(0)
                 "sessions": {"hidden": [row], "with_window": [row], "down": [dict(row, not_started_since=now)],
                              "coming_back": [row], "waiting_stopped": [row],
                              "could_not_tell": [dict(row, untold_since=now)]}}
+        with mock.patch.object(tool, "WIN", True), mock.patch.dict(tool.CFG, skip_cwd_prefix=["/p"]), \
+                mock.patch.object(tool, "NODE_NOW", [1]), \
+                mock.patch.object(tool, "winapi", lambda: types.SimpleNamespace(wsl=lambda: "yes")):
+            full["windows_lines"] = tool.skip_said() + tool.node_said() + tool.wsl_said()     # G3.60 (T241), its own words
+        self.assertEqual(len(full["windows_lines"]), 3)
         # G3.41 (T150): the stands-still lines, as stands_still() gives them where the record job waits
         still = {"since": now, "step": tool.own_line("revive"),
                  "line": "The record has stood still since then: the record job is skipped until this boot's revive "
@@ -15248,7 +15254,6 @@ end(0)
                     tool.ARGS[:] = []
             return out.getvalue()
 
-        from unittest import mock
         texts = [census(full), census(full, "--save"),
                  census(dict(full, restore={}, herdr_not_running={"asked": False, "tabs": 1, "running": False, "since": now})),
                  census({"cannot_tell": "why", "record_not_written": full["record_not_written"]}),
@@ -15275,6 +15280,8 @@ end(0)
                  r"^DOWN: on the record, not running now", r"^RUNNING, BUT WILL NOT COME BACK after a reboot",
                  r"^Claude runs not counted as sessions: 1 \(.*; none is brought back after a reboot\)\.$",
                  r"^Left alone in a skip_cwd_prefix folder: .*not brought back\.$",
+                 r"^On Windows a skip folder .*Remove skip_cwd_prefix from the settings to have sessions recorded\.$",
+                 r"^1 Claude Code session\(s\) run under node\.exe .*: not on the record; .*$",
                  r"^Setup also put here: ", r"^COMING BACK: a waiting screen holds its place", r"^Last revive: ",
                  r"^CANNOT TELL \(1\): .*revive does not start them beside it\.$",
                  r"^Login differs: .* Its row keeps the recorded one\..*\(That holds",
@@ -16801,9 +16808,8 @@ class WindowsFirstAct(unittest.TestCase):
 
     def test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing(self):
         """T185: on Windows (native Python, sys.platform win32) every command but --version, help and (from G1.38, T237;
-        G2.90, T238; G5.69, T239; G5.70, T240) record, revive, launch, setup and
-        uninstall stops at its
-        first act with true words, as the last thing it prints before exit 1, and makes, changes and writes nothing.
+        G2.90, T238; G5.69, T239; G5.70, T240; G3.60, T241) record, revive, launch, setup,
+        uninstall, census, status and let-go stops at its first act with true words, as the last thing it prints before exit 1, and makes, changes and writes nothing.
         Read 2026-12-03 in the code of 0.1.10.4: every command made Tardigrade's two folders first (setup before its
         own Windows words), revive also an empty lock file, trust on the setting. The head after it imported fcntl
         first, so every command ended in a traceback with no words.
@@ -16816,10 +16822,9 @@ class WindowsFirstAct(unittest.TestCase):
         platform is left as it is and the names are missing anyway)."""
         runner = self.RUNNER % (self.POSIX_ONLY,)
         # G1.38 (T237), G2.90 (T238): record, revive and launch (the step revive runs in each tab) run on Windows
-        # (WindowsRecordStandIn, WindowsReviveStandIn and their Real twins), and setup and uninstall
-        # (G5.69, T239, G5.70, T240: WindowsSetupStandIn); they are no longer stopped here
-        forms = ([], ["census"], ["status"], ["report"], ["wait"], ["open"], ["trust"],
-                 ["trust", "on"])
+        # (WindowsRecordStandIn, WindowsReviveStandIn and their Real twins), and setup, uninstall, census and let-go
+        # (G5.69, T239, G5.70, T240, G3.60, T241: WindowsSetupStandIn); they are no longer stopped here
+        forms = ([], ["report"], ["wait"], ["open"], ["adopt", "x"], ["trust"], ["trust", "on"])
         for form in forms + (["--version"], ["help"]):
             home = tempfile.mkdtemp(dir=self.tmp)
             with open(os.path.join(home, "tardigrade-test-home"), "w") as f:
@@ -16855,7 +16860,7 @@ class WindowsFirstAct(unittest.TestCase):
                "        raise OSError(errno.EINVAL, 'Invalid argument')\n"
                "sys.stdout = Gone()\n")
         runner = bad + self.RUNNER % (self.POSIX_ONLY,)
-        for form, want in (([], 1), (["census"], 1), (["open"], 1), (["--version"], 0), (["help"], 0)):
+        for form, want in (([], 1), (["report"], 1), (["open"], 1), (["--version"], 0), (["help"], 0)):
             home = tempfile.mkdtemp(dir=self.tmp)
             with open(os.path.join(home, "tardigrade-test-home"), "w") as f:
                 f.write(MARK_TEXT + "\n")
@@ -16916,7 +16921,7 @@ class WindowsFirstAct(unittest.TestCase):
             "sys.stdout.flush()\n"
             "sys.stderr.flush()\n"
             "sys.exit(code)\n") % (self.POSIX_ONLY,)
-        for form, code, first in ((["census"], 1, self.WORDS + "\n"), (["--version"], 0, None)):
+        for form, code, first in ((["report"], 1, self.WORDS + "\n"), (["--version"], 0, None)):
             home = tempfile.mkdtemp(dir=self.tmp)
             with open(os.path.join(home, "tardigrade-test-home"), "w", encoding="utf-8") as f:
                 f.write(MARK_TEXT + "\n")
@@ -18352,6 +18357,171 @@ class WindowsSetupStandIn(WindowsStandIn, Base):
                 self.assertEqual((rc, [r["session_id"] for r in jload(self.lanes_file())["lanes"]]),
                                  (0, [] if skips else [self.SID["1"]]), out)
 
+    def census_run(self, tg, *args, cmd="census"):
+        import io
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        tg.ARGS[:] = list(args)
+        tg.DRY, tg.READS[0] = "--dry-run" in args, cmd == "census"
+        for kept in (tg.BOOT_READ_NOW, tg.UNREAD_PATHS):
+            kept.clear()
+        with redirect_stdout(out):
+            rc = tg.COMMANDS[cmd]()
+        return rc, out.getvalue()
+
+    def test_G3_60_on_windows_census_names_running_and_down_sessions_and_never_says_down_when_it_cannot_read(self):
+        """A session that runs, one that is down and one in the home folder that has not loaded (trust?), each by name and
+        folder, from the reads record makes. Each has a window, so none is called hidden, and nothing of tmux, systemd or
+        Herdr is said. Another account's claude.exe is a number, with why. With the process list unread there is no count
+        and no session is called down; with a session file unread its session runs as recorded; with a claude.exe whose
+        account could not be read, the sessions not seen are said to be untold, never down."""
+        now = time.time()
+        w1, w2 = os.path.join(self.work, "one here"), os.path.join(self.work, "two")
+        os.makedirs(w1)
+        os.makedirs(w2)
+        tg, fake = self.ready()
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        for pid, n, cwd, name in ((501, "1", w1, "First"), (502, "2", w2, "Second"), (503, "3", self.home, "At Home")):
+            self.plant(pid, n, cwd, now - 50, name=name)
+            fake.procs[pid] = (600, "claude.exe", "mine", "alive", now - 52, ["C:\\cc\\claude.exe", "--resume", self.SID[n]])
+        fake.procs[504] = (600, "claude.exe", "other", "alive", now - 52, [])
+        rc, out = self.run_record(tg)
+        self.assertEqual(rc, 0, out)
+        rc, out = self.census_run(tg)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Running: 3   down: 0\n", out)
+        self.assertIn("Comes back after a reboot: yes, after you sign in to Windows   Last record: ", out)
+        self.assertNotIn("trust?", out)
+        del fake.procs[502]
+        sessions = os.path.join(self.home, ".claude", "sessions")
+        os.remove(os.path.join(sessions, "503.json"))
+        fake.has_wsl = "yes"
+        rc, out = self.census_run(tg)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Running: 2   down: 1\n", out)
+        up, down = out.split("\nRUNNING\n")[1].split("\nDOWN: on the record, not running now\n")
+        self.assertRegex(up, r"(?m)^  First +idle .* a terminal window +" + re.escape(w1) + "$")
+        self.assertRegex(up, r"(?m)^  At Home +trust\? .* a terminal window +" + re.escape(self.home) + "$")
+        self.assertRegex(down, r"(?m)^  Second +last seen .* ago   " + re.escape(w2) + "$")
+        self.assertIn("trust? = Claude Code asks whether to trust that session's folder", out)
+        self.assertIn("Open its window and answer.\n", out)
+        self.assertIn("Other users on this machine: 1 Claude process(es). Not yours; counted by program name only. Windows "
+                      "refused this account a look at them, which it does not refuse for this account's own.", out)
+        self.assertIn("Sessions inside a Linux under WSL are not counted here: Tardigrade's census inside that Linux counts "
+                      "them.", out)
+        for no in ("hidden", "HIDDEN", "WITH A WINDOW", "with a window", "tmux", "systemd", "service manager", "Herdr",
+                   "lingering", "tardigrade open", "tardigrade trust", "tardigrade report", "chmod", "could not be read"):
+            self.assertNotIn(no, out)
+        rc, js = self.census_run(tg, "--json")
+        d = json.loads(js)
+        self.assertEqual((rc, d["running"], d["hidden"], d["down"], d["trust"], d["other_users"]), (0, 2, 0, 1, 1, 1), js)
+        fake.has_wsl = "no"
+        # its own file could not be read: it runs, as its row says, and is not down
+        with open(os.path.join(sessions, "501.json"), "w") as f:
+            f.write("{ not json")
+        rc, out = self.census_run(tg)
+        self.assertIn("Running: 2   down: 1\n", out)
+        self.assertIn("Session file could not be read: First is running", out)
+        self.assertNotIn("WSL", out)
+        # a claude.exe whose account could not be read may be any session not seen: untold, never down
+        fake.procs[505] = (600, "claude.exe", "unread", "alive", now - 20, [])
+        rc, out = self.census_run(tg)
+        self.assertIn("Running: 2   down: 0\n", out)
+        self.assertIn("\nCANNOT TELL (1): on the record, not seen running.", out)
+        self.assertNotIn("DOWN: on the record", out)
+        # the process list could not be read: no count at all
+        fake.snapshot_why = "a planted refusal"
+        rc, out = self.census_run(tg)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Cannot tell which sessions run or which are down (", out)
+        self.assertIn("a planted refusal", out)
+        self.assertIn("Look at your open Claude Code windows, then run census again.", out)
+        for no in ("Running:", "DOWN", "   down: ", "First", "Second", "tmux"):
+            self.assertNotIn(no, out)
+
+    def test_G3_60_on_windows_census_says_yes_only_while_the_record_task_works(self):
+        """Both tasks are there as setup wrote them, and that says nothing of whether their runs work. Yes only where a
+        record read what runs inside the last 30 minutes, also one that found no session and so wrote no record. After 31
+        minutes, before the first one, and where that could not be read, the answer is neither yes nor no, with its step."""
+        tg, fake = self.ready()
+        self.assertEqual(self.setup_run(tg)[0], 0)
+
+        def said():
+            out = self.census_run(tg)[1]
+            return re.search(r"Comes back after a reboot: (.*?)   Last record: ", out).group(1)
+        yes = "yes, after you sign in to Windows"
+        f = os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "record-pass.json")
+        self.assertEqual(said(), yes)
+        jdump({"at": time.time() - 29 * 60}, f)
+        self.assertEqual(said(), yes)
+        jdump({"at": time.time() - 31 * 60}, f)
+        self.assertEqual(said(), "not known: a record last ran 31 min ago, and the record task should run one every 5 minutes. If "
+                         "this computer was just asleep or just started, run census again in 5 minutes. If it still says so: run "
+                         "record and read what it says.")
+        self.assertFalse(os.path.exists(self.lanes_file()) and jload(self.lanes_file())["lanes"], "no session was ever there")
+        self.assertEqual(self.run_record(tg)[0], 0)     # the step, taken: it finds no session, and that is an answer
+        self.assertEqual(said(), yes)
+        os.remove(f)
+        self.assertEqual(said(), "not known yet: no record has run here. The record task runs every 5 minutes: run census again "
+                         "after that")
+        with open(f, "w") as g:
+            g.write("{")
+        self.assertIn(f"not known: when the record task last worked could not be read ({f}: ", said())
+
+    def test_G3_60_on_windows_census_says_what_is_left_alone_and_its_printed_steps_work(self):
+        """With a skip folder set census says the line record says, and that nothing comes back. A session a loose_skip
+        pattern leaves out has a step in the settings, taken here. The step that lets sessions go is one that runs on
+        Windows: the force word while a session runs, let-go where none does. A missing task is a NO, never a yes."""
+        now = time.time()
+        work = os.path.join(self.work, "one")
+        os.makedirs(work)
+        tg, fake = self.ready({"loose_skip": ["^First$"]})
+        self.assertIn("Comes back after a reboot: NO: ", self.census_run(tg)[1])
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        for pid, n, name in ((501, "1", "First"), (502, "2", "Second"), (503, "3", "Third"), (504, "4", "Fourth"),
+                             (505, "5", "Fifth")):
+            self.plant(pid, n, work, now - 50, name=name)
+            fake.procs[pid] = (600, "claude.exe", "mine", "alive", now - 52, ["C:\\cc\\claude.exe"])
+        self.assertEqual(self.run_record(tg)[0], 0)
+        out = self.census_run(tg)[1]
+        cfgf = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        self.assertIn('a loose_skip pattern in the settings ("^First$") leaves it out. If you want it to come back, take '
+                      f"that pattern out of loose_skip in {cfgf}\n", out)
+        self.assertNotIn("adopt", out)
+        c = jload(cfgf)
+        c["loose_skip"] = []
+        jdump(c, cfgf)
+        tg.load_cfg()
+        self.assertEqual(self.run_record(tg)[0], 0)
+        out = self.census_run(tg)[1]
+        self.assertNotIn("WILL NOT COME BACK", out)
+        self.assertEqual(len(jload(self.lanes_file())["lanes"]), 5)
+        # four gone at once while one runs: the force word; then the last one goes too: let-go, and it runs there
+        for pid in (501, 502, 503, 504):
+            del fake.procs[pid]
+        self.assertEqual(self.run_record(tg)[0], 0)
+        out = self.census_run(tg)[1]
+        self.assertIn("4 of the sessions under DOWN vanished together", out)
+        self.assertEqual([x for x in out.split("\n") if x.startswith("& ")], [tg.own_line("record --force")], out)
+        del fake.procs[505]
+        out = self.census_run(tg)[1]
+        self.assertEqual([x for x in out.split("\n") if x.startswith("& ")], [tg.own_line("let-go")], out)
+        rc, out = self.census_run(tg, cmd="let-go")
+        self.assertEqual((rc, len(jload(self.lanes_file())["lanes"])), (0, 0), out)
+        # a skip folder
+        c = dict(jload(cfgf), skip_cwd_prefix=[os.path.join(self.work, "not this one")])
+        jdump(c, cfgf)
+        tg.load_cfg()
+        fake.procs[501] = (600, "claude.exe", "mine", "alive", now - 52, ["C:\\cc\\claude.exe"])
+        rc, out = self.census_run(tg)
+        self.assertIn("On Windows a skip folder (skip_cwd_prefix in the settings) makes Tardigrade leave every Claude Code "
+                      "session alone, in that folder or not: 1 running now, none written down or brought back after a "
+                      "restart. Remove skip_cwd_prefix from the settings to have sessions recorded.", out)
+        self.assertIn("Comes back after a reboot: NO: a skip folder is set", out)
+        self.assertNotIn("Only their folder read", out)
+
     def uninstall_run(self, tg, *args):
         with mock.patch.object(tg, "setup", tg.uninstall):
             return self.setup_run(tg, *args)
@@ -19108,6 +19278,42 @@ class WindowsRecordReal(unittest.TestCase):
         self.assertEqual([x["session_id"] for x in jload(lanes)["lanes"]], [sid_a], r.stdout[-1500:])
         self.assertIsNone(a.poll())
 
+    def test_G3_60_on_a_real_windows_census_names_the_running_session_then_the_same_one_as_down(self):
+        """The command itself, twice: a running claude.exe of this account with its own session file is under RUNNING by
+        name and folder; after it ended it is under DOWN. Then let-go, the step census names, takes it off the list."""
+        self.cfg()
+        work = os.path.join(self.tmp, "w a;b \u00fc")
+        os.makedirs(work)
+        a = self.start_claude()
+        sid = "1" * 8 + "-aaaa-4aaa-8aaa-" + "1" * 12
+        self.plant(a.pid, sid, work, time.time(), name="first one")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_") and k not in ("HOMEDRIVE",
+                                                                                                   "HOMEPATH")}
+        env.update(USERPROFILE=self.home, HOME=self.home, TARDIGRADE_TESTING="1")
+
+        def tg(*words):
+            r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, *words], env=env, cwd=self.home, capture_output=True,
+                               encoding="utf-8", errors="replace", timeout=120)
+            self.assertNotIn("Traceback", r.stdout + r.stderr)
+            return r.returncode, r.stdout + r.stderr
+        rc, out = tg("record")
+        self.assertEqual(rc, 0, out)
+        rc, out = tg("census")
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"(?m)^Running: 1   down: 0\r?$")
+        self.assertRegex(out.split("\nRUNNING")[1], "(?m)^  first one +idle .*" + re.escape(work))
+        self.assertIn("Comes back after a reboot: NO: ", out)
+        a.kill()
+        a.wait()
+        for word in ("census", "status"):
+            rc, out = tg(word)
+            self.assertEqual(rc, 0, out)
+            self.assertRegex(out, r"(?m)^Running: 0   down: 1\r?$")
+            self.assertRegex(out.split("\nDOWN: on the record, not running now")[1], "(?m)^  first one +last seen .*" + re.escape(work))
+            self.assertNotIn("hidden", out)
+        rc, out = tg("let-go")
+        self.assertEqual((rc, jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))["lanes"]), (0, []), out)
+
     def test_G1_44_on_windows_the_walk_reads_real_creation_times_and_a_parent_that_ended_holds_no_link(self):
         """T292 on a real Windows, no stand-in: the walk's creation times come from Windows itself. A child whose parent
         has ended still names that parent's pid in the snapshot, and that link does not hold (the parent is gone: no
@@ -19282,7 +19488,7 @@ class WindowsRecordReal(unittest.TestCase):
                "herdr_tab": "", "herdr_workspace": "", "config_dir": "", "token_keys": [], "token_print": "",
                "account": "", "carry_env": {}, "last_seen": int(time.time()) - 60}
         rows = [dict(row, name="before", session_id="b" * 8 + "-aaaa-4aaa-8aaa-" + "b" * 12, proc_created=at - 60),
-                dict(row, name="after", session_id="c" * 8 + "-aaaa-4aaa-8aaa-" + "c" * 12, proc_created=time.time() - 5)]
+                dict(row, name="after", session_id="c" * 8 + "-aaaa-4aaa-8aaa-" + "c" * 12, proc_created=time.time())]     # an ssh sign-in can be 3 s old
         d = os.path.join(self.home, ".config", "windstorm-tardigrade")
         jdump({"version": 1, "recorded_at": int(time.time()) - 60, "boot": tg.boot_id(), "lanes": rows, "down": []},
               os.path.join(d, "lanes.json"))

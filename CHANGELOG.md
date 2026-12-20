@@ -35,8 +35,11 @@ Not yet released, for 0.1.12:
   3.9 or gives no answer, and where a task of the same name is not Tardigrade's. A session the sign-in run held back,
   because it may be in use, gets one more look when its ten minutes are over. Sessions inside WSL are not in these
   tasks: where you have a Linux there, setup prints the one step for them. Seen so far: Windows' own Task Scheduler
-  taking both tasks and setup reading them back, not yet their start at a real sign-in. `census` does not run on Windows
-  yet.
+  taking both tasks and setup reading them back, not yet their start at a real sign-in.
+- **On Windows, `census` says what is running and what is down (T241, #268).** Each session of your account by name and
+  folder, from the same reads as `record`. Where the process list cannot be read it says it cannot tell and calls none
+  down. A session still waiting at the trust question in your home folder is marked `trust?`. Sessions inside WSL are
+  counted by Tardigrade inside that Linux. `let-go`, the step that census, record and revive can name, runs there too.
 - **On Windows, `uninstall` takes away what `setup` made (T240, #267).** It deletes the two scheduled tasks and reads
   each gone before it removes any file, then removes the installed copy. Where a task is still there or could not be
   read, it removes no file, says which task it deleted, and does not say that Tardigrade is off. Other tasks and your own files stay, and your files

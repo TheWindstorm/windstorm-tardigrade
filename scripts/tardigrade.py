@@ -173,8 +173,9 @@ if __name__ == "__main__" and sys.platform.startswith("win"):
         print(__doc__)
         sys.exit(0)
     # G1.38 (T237), G2.90 (T238): record and revive run on Windows, and launch, the step revive runs in each tab; G5.69
-    # (T239), G5.70 (T240): setup and uninstall too; every other command stops here until its own row lifts it (census T241)
-    if sys.argv[1:2] not in (["record"], ["revive"], ["launch"], ["setup"], ["uninstall"]):
+    # (T239), G5.70 (T240): setup and uninstall too; G3.60 (T241): census, its second name status, and let-go, the step
+    # that record, revive and census print; every other command stops here until its own row lifts it
+    if sys.argv[1:2] not in (["record"], ["revive"], ["launch"], ["setup"], ["uninstall"], ["census"], ["status"], ["let-go"]):
         print(WINDOWS_WORDS)
         sys.exit(1)
 
@@ -206,6 +207,7 @@ CFG_DIR = os.path.join(HOME, ".config", "windstorm-tardigrade")
 STATE = os.path.join(HOME, ".local", "state", "windstorm-tardigrade")
 TABLE = os.path.join(CFG_DIR, "lanes.json")
 RECORD_LOCK = os.path.join(STATE, "record.lock")    # G1.27 (T168): held by every write of the record, read to write
+PASS_PATH = os.path.join(STATE, "record-pass.json")      # on Windows: when a record last read what runs (G3.60, T241)
 SKIP_PATH = os.path.join(STATE, "record-skipped.json")   # a record skipped on a failed read: since when, and why (T55)
 BOOT_WIN_FILE = os.path.join(STATE, "boot-windows.txt")   # G1.38 (T237): this boot's start as first read (Windows)
 LOG = os.path.join(STATE, "tardigrade.log")
@@ -2609,7 +2611,8 @@ def stands_still(d):
                         "run failed. A whole revive ends it:"}
     return {"since": at or None, "step": own_line("revive"),     # the real line (T110): a step pasted runs
             "line": f"{since}: the record job is skipped until this boot's revive has run, and the boot run does "
-                    "nothing any more (" + ("this account's service manager started longer ago than the boot window"
+                    "nothing any more (" + (("this sign-in began" if WIN else "this account's service manager started")
+                                            + " longer ago than the boot window"
                                             if window_from_s() else "this machine has been up longer than the boot "
                                             "window") + f", {win:g} min). A whole revive ends it:"}
 
@@ -3566,6 +3569,26 @@ def live(with_launch=True):
     return mine, others, helpers
 
 
+def node_said():
+    """G1.38 (T237), W2, as record and the census (G3.60) say it: a line, or none"""
+    return [f"{NODE_NOW[0]} Claude Code session(s) run under node.exe (an npm install): not on the record; the Windows "
+            "version records the native claude.exe"] if WIN and NODE_NOW[0] else []
+
+
+def skip_said():
+    """G1.43 (T290), as record and the census (G3.60) say it: a line, or none"""
+    return ["on Windows a skip folder (skip_cwd_prefix in the settings) makes Tardigrade leave every Claude Code "
+            f"session alone, in that folder or not: {LEFT_ALONE[0]} running now, none written down or brought back "
+            "after a restart. Remove skip_cwd_prefix from the settings to have sessions recorded."] \
+        if WIN and CFG.get("skip_cwd_prefix") else []
+
+
+def wsl_said():
+    """G3.60 (T241), as the census says it: a line where a Linux under WSL is there or could not be ruled out, or none"""
+    return ["sessions inside a Linux under WSL are not counted here: Tardigrade's census inside that Linux counts them."] \
+        if WIN and winapi().wsl() != "no" else []
+
+
 def left_out_why(r):
     """Why record leaves this running session out, or "" when it is kept (G3.12 says it in the census)."""
     if not r["restorable"]:
@@ -3575,6 +3598,9 @@ def left_out_why(r):
     if r["host"] != "tmux" and r["session_id"] not in kept_loose():
         hit = next((p for p in (CFG.get("loose_skip") or []) if isinstance(p, str) and re.search(p, r["name"])), None)
         if hit is not None:
+            if WIN:     # G3.60 (T241): adopt does not run there yet, so the step is the settings' own
+                return (f"{LOOSE_SKIPPED} ({json.dumps(hit)}) leaves it out. If you want it to come back, take that "
+                        f"pattern out of loose_skip in {CFG_FILE}")
             # G3.57 (T233): the pattern, why, and (in the census, on the next line) the step to have it come back
             return (f"{LOOSE_SKIPPED} ({json.dumps(hit)}) leaves it out: it runs outside tmux. If you want it to come "
                     "back after a reboot:")
@@ -4056,17 +4082,14 @@ def _record():
         os.remove(SKIP_PATH)       # the reads work again
     except OSError:
         pass
+    if WIN and not DRY:     # G3.60 (T241): where nothing runs the record itself is not written, so its date says nothing
+        write_json(PASS_PATH, {"at": int(time.time())})
     if WIN:     # G1.38 (T237), W2
-        said_hourly("record-node.json", [f"record: {NODE_NOW[0]} Claude Code session(s) run under node.exe (an npm "
-                                         "install): not on the record; the Windows version records the native "
-                                         "claude.exe"] if NODE_NOW[0] else [])
+        said_hourly("record-node.json", ["record: " + x for x in node_said()])
         # G1.43 (T290): a process's folder is not read on Windows (it is in the process's own memory), so a skip folder
         # leaves every claude.exe alone (left_alone). Said on the screen at each run, in the log at most once an hour:
         # never no session recorded and no word why
-        skip = [] if not CFG.get("skip_cwd_prefix") else [
-            "record: on Windows a skip folder (skip_cwd_prefix in the settings) makes Tardigrade leave every Claude Code "
-            f"session alone, in that folder or not: {LEFT_ALONE[0]} running now, none written down or brought back "
-            "after a restart. Remove skip_cwd_prefix from the settings to have sessions recorded."]
+        skip = ["record: " + x for x in skip_said()]
         for x in set(skip) - said_hourly("record-skip-windows.json", skip):
             print(x, flush=True)
     old = read_table()
@@ -8349,6 +8372,9 @@ def census_data():
         return {"cannot_tell": "; ".join(bad), "uptime_s": uptime_s(), "record_not_written": record_not_written()}
     table = read_table()
     live_ids = {r["session_id"] for r in mine}
+    for r in mine if WIN else ():       # G3.60 (T241): no pane to read there. In the home folder Claude Code asks whether
+        if r["status"] == "starting" and os.path.normcase(r["cwd"]) == os.path.normcase(HOME):     # to trust it at every start
+            r["status"] = "trust?"
     held_now = running_sids(PROCS_NOW[0])  # a print-mode run still running is a helper now, not down (T43)
     down = [dict(r, ended="exit") if exited_at(r) else dict(r, ended="print-run") if print_run(r) else r
             for r in table["lanes"] if r["session_id"] not in live_ids and not in_skip_folder(r.get("cwd", ""))
@@ -8422,7 +8448,7 @@ def census_data():
                    else "not on the record: run `tardigrade record`")
         if why:
             not_kept.append({"name": display(r), "session_id": r["session_id"], "why": why})
-            if why.startswith(LOOSE_SKIPPED):       # G3.57 (T233): the one step, on a line of its own
+            if why.startswith(LOOSE_SKIPPED) and not WIN:       # G3.57 (T233): the one step, on a line of its own
                 not_kept[-1]["step"] = own_line("adopt " + shlex.quote(adopt_word(r, mine)))
     hidden = [r for r in mine if not r["window"]]
     shown = [r for r in mine if r["window"]]
@@ -8434,6 +8460,7 @@ def census_data():
         # G3.51 (T216): where other accounts' processes are hidden from this one, their count is not read (null), never 0
         "other_users": None if hid else others, "other_users_why": hid,
         "left_alone": LEFT_ALONE[0],
+        "windows_lines": skip_said() + node_said() + wsl_said(),       # G3.60 (T241)
         "left_alone_unread": [{"folder": k, "why": v} for k, v in sorted(SKIP_UNREAD.items())],    # G5.82 (T284)
         "skip_prefix_unread": [{"folder": k, "why": v} for k, v in sorted(SKIP_PREFIX_UNREAD.items())],
         "waiting": len([r for r in mine if r["status"] in ("waiting", "trust?")]),
@@ -8533,8 +8560,9 @@ def record_not_written_text(x):
 
 def cannot_tell_text(why):
     return (f"Cannot tell which sessions run or which are down ({why}). Nothing here says a session is down: "
-            "do not start any by hand on the strength of this. Check with your terminal multiplexer (tmux ls), "
-            "then run census again.")
+            "do not start any by hand on the strength of this. "
+            + ("Look at your open Claude Code windows, " if WIN else "Check with your terminal multiplexer (tmux ls), ")
+            + "then run census again.")
 
 
 class OnceMended:
@@ -8618,8 +8646,8 @@ def census_lines():
         print(f"saved {p}")
     now = time.time()
     print(f"Windstorm Tardigrade census, {time.strftime('%Y-%m-%d %H:%M %Z')} (machine up {ago(d['uptime_s'])})")
-    print(f"Running: {d['running']}   with a window: {d['with_window']}   "
-          f"hidden (no window open): {d['hidden']}   down: {d['down']}")
+    print(f"Running: {d['running']}   " + ("" if WIN else f"with a window: {d['with_window']}   "       # G3.60 (T241)
+          f"hidden (no window open): {d['hidden']}   ") + f"down: {d['down']}")
     if d["waiting"]:
         print(f"Waiting for you: {d['waiting']} (a question or a dialog is open in the session)")
     rec = f"{ago(now - d['recorded_at'])} ago, {d['on_record']} session(s)" if d["recorded_at"] else "never"
@@ -8646,12 +8674,13 @@ def census_lines():
                   ("systemd's two links for it, " + " and ".join(unread_said(places[0], d))) if places[0] else "",
                   ("these folders, which were not there before, " + ", ".join(unread_said(places[1], d)))
                   if places[1] else "") if x))
-              + ". Uninstall takes the links away, and each folder when it is empty.")
+              + (". Uninstall takes each away when it is empty." if WIN else
+                 ". Uninstall takes the links away, and each folder when it is empty."))
     for line in after_uninstall_lines():    # G3.32 (T92)
         print(line)
     if plug["line"]:                        # G3.19 (T60), G5.10 (T51)
         print(plug["line"])
-    if os.environ.get("TMUX_TMPDIR") and not CFG.get("tmux_tmpdir"):     # G5.15: a person's setting that chose
+    if os.environ.get("TMUX_TMPDIR") and not WIN and not CFG.get("tmux_tmpdir"):     # G5.15: a person's setting that chose
         print(f"tmux sockets are looked for in {tmux_dir()} (from TMUX_TMPDIR; the boot service does not have it: "
               "set tmux_tmpdir in config.json to the same folder).")
     if d.get("record_not_written"):
@@ -8664,7 +8693,8 @@ def census_lines():
               + ("The others are on their way: do not start them by hand." if pr["back"] < pr["total"] and not pr.get("starts_done") else
                  f"All are back; it is still watching them load (questions, notes, tabs){until}. Every start is done."
                  if pr["back"] >= pr["total"] else
-                 "Every start is done; the others did not come back (see `tardigrade report`). It is still watching "
+                 "Every start is done; the others did not come back" + ("" if WIN else " (see `tardigrade report`)")
+                 + ". It is still watching "
                  f"the ones that did load (questions, notes, tabs){until}."))
         if began_text(pr):
             print(f"  This boot's restore {began_text(pr)}.")
@@ -8673,7 +8703,7 @@ def census_lines():
               "is running now, and which sessions it is bringing back, cannot be told.")
     for x in d["down_during_restore"]:
         print(f"Down during the restore: {x['name']} (at {clock(x['at'])}): it started, then went down; it may have "
-              "failed to load. `tardigrade report` has the restore's account.")
+              "failed to load." + ("" if WIN else " `tardigrade report` has the restore's account."))
     hw = d["herdr_not_running"]
     if hw and hw["asked"]:
         print(f"Herdr is not running: {hw['tabs']} tab(s) not attached"
@@ -8726,6 +8756,10 @@ def census_lines():
                     kind, why = down_why(r, bool(kept), kept if isinstance(kept, str) else "")
                     if why:
                         how_not = f"\n      A revive did not {kind}: {why}"
+                elif WIN and not r.get("ended"):        # G3.60 (T241): there is no place to read now, so what was kept
+                    why = not_back.get(display(r)) or not_started.get(display(r)) or r.get("not_started_why")
+                    if isinstance(why, str) and why:
+                        how_not = f"\n      The last revive did not bring it back: {why}"
                 t = r.get("last_seen") or r.get("down_since") or 0
                 when = (f"moved to the down list {ago(now - r['down_since'])} ago" if r.get("down_since") else
                         f"last seen {ago(now - t)} ago")       # G1.26 (T152), line 7: never "last seen" there
@@ -8752,12 +8786,13 @@ def census_lines():
         for r in sorted(coming, key=lambda x: display(x).lower()):
             print(f"  {display(r):<34} tmux {os.path.basename(r['tmux_socket'])}:{r['tmux_session']}")
     table("HIDDEN: running, but no window shows them", d["sessions"]["hidden"])
-    table("WITH A WINDOW", d["sessions"]["with_window"])
+    table("RUNNING" if WIN else "WITH A WINDOW", d["sessions"]["with_window"])
     table("DOWN: on the record, not running now", d["sessions"]["down"], down=True)
     told = d["sessions"].get("could_not_tell") or []
     if told:        # G2.89 (T234): never under DOWN, and never said to be down
         print(f"\nCOULD NOT TELL: on the record, not running now ({len(told)}). Whether this boot's revive ran could "
-              "not be told when the record last ran (when this account's service manager started could not be read), "
+              "not be told when the record last ran (when this "
+              + ("sign-in began" if WIN else "account's service manager started") + " could not be read), "
               "so whether these ended or wait for it could not be told. They stay on the list a revive reads, and some "
               "may be sessions you ended by closing them: `tardigrade revive --dry-run` shows what it would start; "
               "then `tardigrade revive`.")
@@ -8818,11 +8853,15 @@ def census_lines():
         print(f"\nOther accounts' processes are hidden on this computer ({d['other_users_why']}): their Claude processes "
               "are not counted.")
     elif d["other_users"]:
-        print(f"\nOther users on this machine: {d['other_users']} Claude process(es). Not yours; counted by program name only.")
+        print(f"\nOther users on this machine: {d['other_users']} Claude process(es). Not yours; counted by program name only."
+              + (" Windows refused this account a look at them, which it does not refuse for this account's own."
+                 if WIN else ""))
     if d["helpers"]:
         print(f"Claude runs not counted as sessions: {d['helpers']} (in print mode, by an SDK, with no terminal, inside "
               "another session, or marked not interactive; none is brought back after a reboot).")
-    if d.get("left_alone"):
+    for line in d["windows_lines"]:     # G3.60 (T241)
+        print(line[0].upper() + line[1:])
+    if d.get("left_alone") and not WIN:
         print(f"Left alone in a skip_cwd_prefix folder: {d['left_alone']} Claude process(es). Only their folder read; not brought back.")
     for u in d.get("skip_prefix_unread") or []:
         print(f"The skip_cwd_prefix folder {u['folder']} could not be read ({u['why']}): every session is left alone "
@@ -8838,8 +8877,8 @@ def census_lines():
                 print(x["step"])
     if d["trust"]:
         print(f"\ntrust? = Claude Code asks whether to trust that session's folder, and the session has not loaded yet "
-              f"({d['trust']}). A session in your home folder is asked on every start. Open its window and answer, "
-              f"or have it answered after a restart: tardigrade trust on")
+              f"({d['trust']}). A session in your home folder is asked on every start. Open its window and answer"
+              + ("." if WIN else ", or have it answered after a restart: tardigrade trust on"))
     if d["hidden"]:
         print("\nTo open a window for each hidden one: tardigrade open")
     return 0
@@ -10705,6 +10744,27 @@ def unread_step(unread=()):
             "log out and in (this shell cannot reach the systemd user manager), then run setup again")
 
 
+WIN_PASS_OLD_S = 1800       # the record task runs every 5 minutes
+
+
+def win_record_stopped():
+    """G3.60 (T241): the two tasks as setup wrote them say nothing of whether the record task works: its Python can be
+    gone, or every run fail. What tells is when a record last read what runs -> "" (inside 30 minutes), or why whether
+    sessions come back is not known, with the step"""
+    st, d, why = read_json_whole(PASS_PATH)
+    step = "Run record and read what it says."
+    if st == "unread":
+        return f"not known: when the record task last worked could not be read ({PASS_PATH}: {why}). {step}"
+    at = d.get("at") if st == "read" else None
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return "not known yet: no record has run here. The record task runs every 5 minutes: run census again after that"
+    old = time.time() - at
+    if old < WIN_PASS_OLD_S:
+        return ""
+    return (f"not known: a record last ran {ago(old)} ago, and the record task should run one every 5 minutes. If this computer "
+            f"was just asleep or just started, run census again in 5 minutes. If it still says so: {step[0].lower()}{step[1:]}")
+
+
 def comes_back():
     """the census's short answer to: after a reboot, do the sessions come back?"""
     STEP_LINE[0] = ""
@@ -10734,6 +10794,9 @@ def comes_back():
         return "cannot tell: " + "; ".join(unread)
     if unread:
         return "could not be read: " + "; ".join(unread) + ". Next: " + unread_step(unread)
+    if WIN:         # G3.60 (T241): both tasks were read as setup wrote them (boot_read)
+        return ("NO: a skip folder is set (skip_cwd_prefix in the settings), so no session is written down or brought back"
+                if CFG.get("skip_cwd_prefix") else win_record_stopped() or "yes, after you sign in to Windows")
     said, steps = last_runs_answer()     # G3.43 (T159): after T158's reads (the copy, the files): those come first
     if said:
         STEP_LINE[0] = "\n".join(steps)
@@ -11132,7 +11195,10 @@ def who_can_write(d):
 def open_folders():
     """[(folder, who)] for every folder from the home down to each thing of ours that runs or decides what runs (the
     installed copy, the units or plists, the settings, and the state folder where revive writes the start files it
-    runs) that another account can write, or that could not be read (who None)"""
+    runs) that another account can write, or that could not be read (who None). None on Windows: a folder there takes its
+    access list from the folder above it, and who can write it is not read"""
+    if WIN:
+        return []
     seen, out = set(), []
     tops = [os.path.dirname(p) for p, _ in our_places(os.path.join(INSTALL_DIR, "tardigrade.py")) if os.path.lexists(p)]
     for top in tops + [d for d in (CFG_DIR, STATE, launch_dir()) if os.path.isdir(d)]:
