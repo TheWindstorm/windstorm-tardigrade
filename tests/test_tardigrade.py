@@ -16717,7 +16717,8 @@ class Windows(Base):
         self.assertIn("Gamma Lane: its tab is running something else; left alone", out)
 
 
-@unittest.skipUnless(sys.platform.startswith("linux") and TMUX, "needs Linux and tmux")
+@unittest.skipUnless(sys.platform == "win32" or (sys.platform.startswith("linux") and TMUX),
+                     "needs Windows, or Linux and tmux")
 class WindowsFirstAct(unittest.TestCase):
     WORDS = ("Windows is not supported yet. Windstorm Tardigrade stopped before doing anything: nothing was made or "
              "changed. Under WSL, use it inside the Linux system.")
@@ -16770,7 +16771,7 @@ class WindowsFirstAct(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_")}
             env.update(HOME=home, USERPROFILE=home, TARDIGRADE_TESTING="1")
             r = subprocess.run([sys.executable, "-I", "-B", "-c", runner, SCRIPT] + form, cwd=home, env=env,
-                               capture_output=True, text=True, timeout=60)
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=60)
             if form in (["--version"], ["help"]):
                 self.assertEqual(r.returncode, 0, (form, r.stderr[-400:]))
                 if form == ["--version"]:
@@ -16780,14 +16781,15 @@ class WindowsFirstAct(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
 
     def test_G2_83_on_windows_a_line_into_a_stream_that_fails_with_errno_22_ends_with_its_own_code(self):
-        """T208 (family rule 55, (d), (g)), a stand-in on Linux, no Windows proof: on Windows a write to a reader
+        """T208 (family rule 55, (d), (g)): on Windows a write to a reader
         that has stopped fails with OSError [Errno 22] (EINVAL), not BrokenPipeError. Read 2026-12-05 in the code of 0.1.10.4 and 0.1.11's head: the Windows
         first-act branch prints its words, --version and help with no catch, and Python's own flush of stdout at
         exit raises again, so the run ends with exit 120 for its 1 (or 0).
         How it runs here: RUNNER as in G5_51, with sys.stdout first replaced by a stream whose write and flush raise
-        OSError(22, "Invalid argument"), as Windows' does when its reader is gone. A stand-in, not Windows. Family rule
-        55 (g): each form also with stdout closed before the run, and with stdout and stderr closed; a first cure
-        ended those 120, with a traceback (found 2026-12-05 before any push)."""
+        OSError(22, "Invalid argument"), as Windows' does when its reader is gone. On a real Windows each form is
+        also run as it is (no runner) into a pipe whose reader is closed before the first line. Family rule
+        55 (g), on Linux: each form also with stdout closed before the run, and with stdout and stderr closed; a first
+        cure ended those 120, with a traceback (found 2026-12-05 before any push)."""
         bad = ("import errno, sys\n"
                "class Gone:\n"
                "    encoding = 'utf-8'\n"
@@ -16804,11 +16806,25 @@ class WindowsFirstAct(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_")}
             env.update(HOME=home, USERPROFILE=home, TARDIGRADE_TESTING="1")
             r = subprocess.run([sys.executable, "-I", "-B", "-c", runner, SCRIPT] + form, cwd=home, env=env,
-                               capture_output=True, text=True, timeout=60)
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(r.returncode, want, (form, r.stderr[-600:]))
             self.assertNotIn("Traceback", r.stderr, form)
             self.assertLessEqual(len(r.stderr.splitlines()), 1, (form, r.stderr))
             self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
+            if sys.platform == "win32":     # no stand-in: Windows' own pipe, its reader gone before the first line
+                for both in (False, True):
+                    p = subprocess.Popen([sys.executable, "-I", "-B", SCRIPT] + form, cwd=home, env=env,
+                                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    p.stdout.close()
+                    if both:
+                        p.stderr.close()
+                    said = "" if both else p.stderr.read().decode("utf-8", "replace")
+                    self.assertEqual(p.wait(timeout=60), want, (form, "real pipe", both, said[-600:]))
+                    self.assertNotIn("Traceback", said, form)
+                    if not both:
+                        p.stderr.close()
+                    self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], (form, "real pipe"))
+                continue
             # family rule 55 (g): a stream closed before the run (stdout, then stdout and stderr: None in Python, as
             # on Windows where the handle is closed) is a reader already gone; the same code, and nothing made. The
             # Windows leg here is this stand-in on Linux, where a closed descriptor can be made with /bin/sh.
