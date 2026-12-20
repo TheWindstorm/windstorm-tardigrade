@@ -131,6 +131,19 @@ def fread(path):
         return f.read()
 
 
+# The README's needs line as it stands since T242: its first sentence sends a Windows reader to "On Windows".
+NEEDS_LINE = ("On Windows, read [On Windows](#on-windows) first: no tmux is needed there. "
+              "Elsewhere you need Linux or macOS")
+
+
+def on_windows_section(readme):
+    """The README's "## On Windows" section, up to the next "## " heading, whitespace joined. The caller has asserted
+    that there is exactly one."""
+    start = readme.index("\n## On Windows\n")
+    end = readme.find("\n## ", start + 1)
+    return " ".join(readme[start:end if end >= 0 else len(readme)].split())
+
+
 def edited(text, *changes):
     """text with each (old, new) done: the one road by which a test changes a copy of the tool's script. old is a string or
     a compiled pattern. One that is not found fails at once: a copy in which nothing was replaced is the tool itself, and a
@@ -12177,7 +12190,7 @@ end(0)
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertTrue(r.stdout.rstrip("\n").endswith(self.load_tool().tmux_install()), r.stdout)
         readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
-        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add")]
+        need = readme[readme.index(NEEDS_LINE):readme.index("claude plugin marketplace add")]
         for s in ("`sudo apt install tmux`", "`sudo dnf install tmux`", "`brew install tmux`", "in a terminal of your own",
                   "ask for your password"):
             self.assertIn(s, need)
@@ -12249,7 +12262,7 @@ end(0)
         real = self.load_tool()
         self.assertEqual(real.BREW_AT, {"arm64": "/opt/homebrew/bin/brew", "x86_64": "/usr/local/bin/brew"})
         readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
-        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add TheWindstorm")]
+        need = readme[readme.index(NEEDS_LINE):readme.index("claude plugin marketplace add TheWindstorm")]
         for s in ("`/opt/homebrew/bin/brew install tmux`", "https://brew.sh", "is not on the `PATH`",
                   "is not installed"):
             self.assertIn(s, need)
@@ -12258,7 +12271,7 @@ end(0)
         """T177: seen 2026-12-03 on a fresh desktop with no git: the plugin's install failed with "Executable not found
         in $PATH: git"; the README named Python and tmux only. The family's own wording, word for word."""
         readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
-        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add TheWindstorm")]
+        need = readme[readme.index(NEEDS_LINE):readme.index("claude plugin marketplace add TheWindstorm")]
         self.assertIn("You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: "
                       "sudo apt install git, typed in a terminal of your own.", need)
         self.assertIn("The one-file road below clones with it too.", need)
@@ -12269,7 +12282,7 @@ end(0)
         clone marketplace repository: Command 'git' not found or is in an unsafe location". One git line for each
         system the tmux line names, a line for Windows before the catalog add, and a line not seen is said so."""
         readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
-        need = readme[readme.index("You need Linux or macOS"):readme.index("claude plugin marketplace add TheWindstorm")]
+        need = readme[readme.index(NEEDS_LINE):readme.index("claude plugin marketplace add TheWindstorm")]
         for tmux, git in (("`sudo apt install tmux`", "A stock Ubuntu desktop has none: sudo apt install git, typed in a "
                                                       "terminal of your own."),
                           ("`sudo dnf install tmux`", "On Fedora: sudo dnf install git, the same way."),
@@ -12290,9 +12303,9 @@ end(0)
         PYTHON_MANAGER_AUTOMATIC_INSTALL=0 first, in the form of the shell that runs it, and a prefix only on a line
         marked Git Bash's. So both places lead with py -3 -I, name python -I only for a Python on PATH, and the 9009
         step names py -3 -I first and the aliases only for a Python on PATH."""
-        line = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
-        self.assertEqual(len(line), 1, "one Windows line in the README")
-        win = " ".join(line[0].split("\n\n")[0].split())
+        readme = fread(os.path.join(ROOT, "README.md"))
+        self.assertEqual(readme.count("\n## On Windows\n"), 1, "exactly one ## On Windows section in the README")
+        win = on_windows_section(readme)
         ps = "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\\scripts\\tardigrade.py setup`"
         self.assertIn(ps, win)
         in_order = ("the Python launcher `py -3`, not `python3`", ps,
@@ -12417,9 +12430,9 @@ end(0)
                             "on Windows a missing file makes python.org's install manager install a Python: %s"
                             % (n, sentence))
         self.assertEqual(sum("a fresh Ubuntu 24.04 VM" in s for _, s in found), 1, found)
-        win = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
-        self.assertEqual(len(win), 1)
-        win = " ".join(win[0].split("\n\n")[0].split())
+        readme = fread(os.path.join(ROOT, "README.md"))
+        self.assertEqual(readme.count("\n## On Windows\n"), 1, "exactly one ## On Windows section in the README")
+        win = on_windows_section(readme)
         said = ("Without it, `python3` on a script that is not there installs one too: on a Windows 11 computer with only "
                 "the install manager, the uninstall line for Linux and macOS, typed in Windows PowerShell, installed "
                 "Python 3.14.11 by itself and then said the file was not there (seen once).")
@@ -12593,9 +12606,9 @@ end(0)
         looks like and the lowest Python that reaches them (the floor of G5.11, checked before T185's stop), and no
         step opens the Store. The skill says the same to an agent, and the too-old words name python on Windows."""
         flat = " ".join(fread(os.path.join(ROOT, "README.md")).split())
-        line = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
-        self.assertEqual(len(line), 1, "one Windows line in the README")
-        win = " ".join(line[0].split("\n\n")[0].split())         # the line ends at the blank line after the list
+        readme = fread(os.path.join(ROOT, "README.md"))
+        self.assertEqual(readme.count("\n## On Windows\n"), 1, "exactly one ## On Windows section in the README")
+        win = on_windows_section(readme)
         for said in ("py -3 -I windstorm-tardigrade\\scripts\\tardigrade.py setup`", "`py -3`", "not `python3`",
                      '"Python was not found"', "9009", "Python 3.9 or newer from python.org", "App execution aliases"):
             self.assertIn(said, win)
