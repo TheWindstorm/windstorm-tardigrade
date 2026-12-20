@@ -6,10 +6,12 @@ real session, no real tmux server and no service is touched. Linux only, but for
 reason. Run: python3 -m unittest -v
 """
 import ast
+import contextlib
 import errno
 import glob
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -17661,33 +17663,50 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         conversation was written since the machine started). When that wait is over it looks once more, at the second
         alone, its lock free while it waits. Three answers: it came back; it was written in meanwhile, so it stays held
         back, and no third look is made; the process list could not be read, so it could not be told. The run's report
-        is of both looks. A revive by hand waits for nothing."""
-        for world, boot in (("back", True), ("written in", True), ("unread", True), ("taken", True), ("back", False)):
+        is of both looks. A second look that could not be made, whatever the reason, leaves the first look's report as it
+        was, the held-back session still in it and the reason beside it, and on_done hears nothing new: what it heard
+        after the first look still holds. A revive by hand waits for nothing."""
+        for world, boot in (("back", True), ("written in", True), ("unread", True), ("taken", True), ("switched off", True),
+                            ("no desktop", True), ("off the record", True), ("back", False)):
             with self.subTest(world=world, boot=boot):
                 now = time.time()
+                if os.path.lexists(getattr(self, "wt", "")):        # the world before this one ended red
+                    os.remove(self.wt)
                 tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})], logon=now - 5)
                 fake.procs[640] = (4, "claude.exe", "other", "alive", now - 900, ["claude.exe"])
                 for f in glob.glob(os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "*")):
                     os.remove(f) if not os.path.isdir(f) else shutil.rmtree(f)
                 shutil.rmtree(os.path.join(self.home, ".claude", "sessions"), ignore_errors=True)
                 self.conversation(self.SID["2"], now - 130)
-                slept, real = [], time.sleep
+                slept, real, told, kept = [], time.sleep, [], []
                 lock = os.path.join(self.state, "lock")
+                fake.shell = lambda line, env: told.append((line, env["TARDIGRADE_STARTED"], env["TARDIGRADE_LOADED"],
+                                                            env["TARDIGRADE_NOT_STARTED"])) or 0
+                tg.CFG["on_done"] = "tell {started} {loaded} {not_started}"
 
                 def sleep(s):
                     if s < 100:
                         return real(s)
                     slept.append((s, os.path.exists(lock)))
+                    kept.append(jload(os.path.join(self.state, "last-revive.json")))
+                    if world == "switched off":
+                        stack.enter_context(mock.patch.object(tg, "starts_nothing", lambda: "a planted switch-off"))
+                    if world == "no desktop":
+                        fake.session_id = lambda: (0, "")
+                    if world == "off the record":
+                        stack.enter_context(mock.patch.object(tg, "only_rows", lambda rows: ("two", None)))
                     self.conversation(self.SID["2"], now - (5 if world == "written in" else 700))
                     if world == "unread":
                         fake.snapshot_why = "CreateToolhelp32Snapshot failed (Windows error 5: Access is denied.)"
                     if world == "taken":
                         os.mkdir(lock)
                         self.put(os.path.join(lock, "owner"), f"{tg.boot_id()} {os.getpid()} {tg.life()}\n")
-                with mock.patch.object(tg.time, "sleep", sleep), mock.patch.object(tg, "alive", lambda pid: True):
+                with contextlib.ExitStack() as stack, mock.patch.object(tg.time, "sleep", sleep), \
+                        mock.patch.object(tg, "alive", lambda pid: True):
                     rc, out = self.revive(tg, *(["--boot"] if boot else []))
                 tabs = [w[-1] for w, _, _ in self.starts(fake, "tab")]
                 self.assertIn("1 not started: it may be in use; run revive again in 8 minutes", out)
+                self.assertEqual(told[0], ("tell 1 1 1", "1", "1", "1"), out)
                 if not boot:
                     self.assertEqual((slept, tabs), ([], [self.SID["1"]]), out)
                     continue
@@ -17705,11 +17724,25 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                     self.assertIn("the second look is done: 0 back, 1 still held back (the line of each says why). Run revive "
                                   "to look again", out)
                     self.assertEqual((rep["started"], rep["guarded"]), (["one"], ["two"]))
-                elif world == "unread":
-                    self.assertEqual((rc, tabs), (1, [self.SID["1"]]), out)
-                    self.assertIn("Access is denied", out)
+                    self.assertEqual(told[1:], [("tell 1 1 1", "1", "1", "1")])
+                elif world in ("unread", "switched off", "no desktop", "off the record"):
+                    why = {"unread": "Access is denied", "switched off": "a planted switch-off", "no desktop":
+                           "has no desktop", "off the record": "no longer on the record"}[world]
+                    self.assertEqual((rc, tabs, rep.get("exit_code")), (1, [self.SID["1"]], 1), out)
+                    self.assertIn(why, rep.get("second_look", ""))
+                    self.assertEqual({k: v for k, v in rep.items() if k not in ("second_look", "exit_code")},
+                                     {k: v for k, v in kept[0].items() if k not in ("guarded_until", "exit_code")})
+                    self.assertEqual((rep["started"], rep["loaded"], rep["guarded"]), (["one"], ["one"], ["two"]))
+                    self.assertEqual(len(told), 1, told)
+                    self.assertIn("the second look could not be made (", out)
+                    self.assertIn("What the first look found stands, with 1 still held back. Run revive to look again", out)
+                    said = io.StringIO()
+                    with contextlib.redirect_stdout(said), mock.patch.object(tg, "census_data", lambda: {"cannot_tell": "x"}):
+                        tg.report_cmd()
+                    self.assertIn("1 started, 1 loaded, ", said.getvalue())
+                    self.assertIn("  second look           not made: ", said.getvalue())
                 else:
-                    self.assertEqual((rc, tabs), (0, [self.SID["1"]]), out)
+                    self.assertEqual((rc, tabs, rep, len(told)), (0, [self.SID["1"]], kept[0], 1), out)
                     self.assertIn("the second look was not made (the line above says why); run revive to bring back what was "
                                   "held back", out)
                     shutil.rmtree(lock)

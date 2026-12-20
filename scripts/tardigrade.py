@@ -6505,10 +6505,12 @@ def say_unlooked(rows):
             "tardigrade revive --only NAME brings one back.")
 
 
-def nothing_started(rows, boot):
-    """G5.36: what starts_nothing() means for this run -> its exit code"""
+def nothing_started(rows, boot, first=None):
+    """G5.36: what starts_nothing() means for this run -> its exit code. first: as win_revive has it"""
     log("revive: started nothing. On the record: " + (", ".join(
         display(r) for r in rows if not in_skip_folder(r.get("cwd", ""))) or "no session") + ".")
+    if first:
+        return look_not_made(first, starts_nothing())
     if not DRY:
         report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": [],
                   "nothing_started": starts_nothing(), "at": int(time.time()), "boot": boot_id(),
@@ -6586,9 +6588,9 @@ def not_twice(rows):
     return [r for r in rows if r["session_id"] not in twice]
 
 
-def procs_or_end(rows, boot, up_s, began, up_began):
+def procs_or_end(rows, boot, up_s, began, up_began, first=None):
     """T52: the process list a revive decides by, read until it can be -> the list, or None where the run ends having
-    started nothing, the reason said"""
+    started nothing, the reason said. first: as win_revive has it"""
     P, gap = procs(), float(CFG["retry_gap_s"])
     give_up = time.time() + float(CFG["retry_min"]) * 60
     while not P.ok:
@@ -6599,7 +6601,9 @@ def procs_or_end(rows, boot, up_s, began, up_began):
                 + ". The record is kept as it was. Check what runs "
                 + ("" if WIN else "with your terminal multiplexer (tmux ls) ")
                 + "before starting anything by hand, then run revive again.")
-            if not DRY:    # this boot's report says so, and on_done is told (from the review): never last time's
+            if first:
+                look_not_made(first, P.why)
+            elif not DRY:    # this boot's report says so, and on_done is told (from the review): never last time's
                 report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": [],
                           "cannot_tell": P.why, "at": int(time.time()), "boot": boot_id(), "on_record": len(rows),
                           "began": int(began), "uptime_at_start": int(up_began), "boot_run": boot, "user_up_s": up_s,
@@ -7638,6 +7642,19 @@ def second_look(lock, owner, rc):
         LOOK_AGAIN.clear()
 
 
+def look_not_made(first, why):
+    """G5.69 (T239): the second look ended before it looked at a session. What the first look found stands in the report,
+    the sessions it held back among it, with why beside it. on_done is not run again: what it was told still holds.
+    -> the run's exit code"""
+    n = len(first["guarded"])
+    log(f"revive --boot: the second look could not be made ({why}). What the first look found stands, with {n} still held "
+        "back. Run revive to look again")
+    out = dict(first, second_look=why, exit_code=1)
+    out.pop("guarded_until", None)
+    write_json(os.path.join(STATE, "last-revive.json"), out)
+    return 1
+
+
 def both_looks(first, report):
     """the first look's report with the second's in the place of what the second looked at again"""
     was = set(first["guarded"])
@@ -7663,23 +7680,23 @@ def win_revive(boot, first=None, ids=()):
     at again, and no other (second_look)"""
     rows = read_table()["lanes"]
     if starts_nothing():
-        return nothing_started(rows, boot)
+        return nothing_started(rows, boot, first)
     sess, why = winapi().session_id()
     if not DRY and (sess is None or sess == 0):
-        log("revive: started nothing: " + ("this run has no desktop (a remote command line or a service), so nobody could "
-            "see or answer the sessions it started" if sess == 0 else f"whether this run has a desktop could not be read "
-            f"({why})") + ". Run revive in a window at the computer itself, or over Remote Desktop.")
-        return 1
+        why = ("this run has no desktop (a remote command line or a service), so nobody could see or answer the sessions it "
+               "started" if sess == 0 else f"whether this run has a desktop could not be read ({why})")
+        log(f"revive: started nothing: {why}. Run revive in a window at the computer itself, or over Remote Desktop.")
+        return look_not_made(first, why) if first else 1
     want, rows = only_rows(rows)
     if rows is None:
-        return 1
+        return look_not_made(first, "the session named is no longer on the record") if first else 1
     if first:
         rows = [r for r in rows if r["session_id"] in ids]
     log(f"=== revive v{VERSION} (boot={boot}, dry-run={DRY}) uptime={int(uptime_s())} s, {len(rows)} to look at"
         + (" again" if first else ""))
     rows = not_twice(rows)
     began, up_began = time.time(), uptime_s()
-    P = procs_or_end(rows, boot, None, began, up_began)
+    P = procs_or_end(rows, boot, None, began, up_began, first)
     if P is None:
         return 1
     held = running_sids(P)
@@ -8844,6 +8861,8 @@ def report_cmd():
               + not_started_count(rep)
               + (f", {len(rep['left_out'])} never started (print-mode runs, folders left alone)" if rep.get("left_out") else "")
               + (f"   ({ago(rep['counted_at'] - booted)} after boot)" if rep.get("boot_run") and rep.get("counted_at") else ""))
+    if rep.get("second_look"):      # G5.69 (T239), Windows
+        print(f"  second look           not made: {rep['second_look']}")
     tabs = rep.get("tabs") or {}
     if tabs.get("attached") or tabs.get("not"):
         print(f"  tabs                  {len(tabs.get('attached', []))} attached, {len(tabs.get('not', []))} not")
