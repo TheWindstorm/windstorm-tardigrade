@@ -28,6 +28,13 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **A revived session keeps the name it showed: the wake-up note no longer becomes its name (T289, #341).** Seen on a
+  Linux machine with many sessions: of 23 sessions revived with the note, the 4 whose conversation held no title each
+  took a new name after the restart, 3 of them the note's opening words. A conversation with no title takes its first
+  message as its name, and after a restart that message is the note. Such a session is now started with the name it
+  showed (`--name`, one word whatever it holds). The cost: Claude Code no longer picks a title for it by itself;
+  `/rename` still works. A session with a title, the person's or Claude Code's own, is left as it was. Where the
+  conversation cannot be read, no name is passed and the log says so, with the step.
 - **An older copy of Tardigrade no longer spoils what a newer one wrote (T170, #183).** Two copies of different versions
   can act on one record: the installed one, and an old clone or a plugin that was not updated. The record now says which
   version wrote it. A copy older than that goes on, so a restart always brings the sessions back, and says in its first
@@ -85,6 +92,12 @@ Not yet released, for 0.1.12:
 - **Known, not built yet, due in 0.1.13 (T299, T300).** A boot run that starts later than the boot window brings
   nothing back, and a session a boot run gave up or did not reach is not tried again by itself during that boot.
   The step for both is `tardigrade revive`.
+- **Known, not built yet, due in 0.1.13 (T305).** On Linux and macOS a session started by hand in the very moment a
+  revive reads the running sessions, before it has its session file, may not be seen, and a second copy may start.
+  After a revive, look at the census, and close a second copy of the same session if it ever shows one.
+- **Known, not built yet, due in 0.1.13.** When tmux itself refuses to start a session, Tardigrade tries again and
+  the session is not lost, but it says the session "ended at once" when none was ever made. 0.1.13 gives tmux's own
+  reason.
 
 - **A correction to 0.1.11's T118 (#127).** Its row said Claude Code 2.1.332 was the version read when raw U+2028
   characters were counted in a conversation file. The lines themselves say 2.1.330 wrote them.

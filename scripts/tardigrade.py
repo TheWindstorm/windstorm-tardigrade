@@ -4548,6 +4548,80 @@ def has_name_flag(r):
     return any(x in ("-n", "--name") or str(x).startswith("--name=") for x in (r.get("flags") or []))
 
 
+TITLES = ("custom-title", "ai-title")       # Claude Code's own title records (2.1.353): one it or the person gave
+
+
+def title_in(path):
+    """G2.101 (T289): does this conversation hold a title? -> True, False, or why that could not be told. Read from its
+    end, where Claude Code writes a title again and again (within 33 KB in 105 of 105 conversations of one machine); a
+    conversation that holds none is read to its start. A last line or a title line that is cut is the third answer."""
+    cut, last = False, True
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        at, rest, step = f.tell(), b"", 1 << 20
+        while at:
+            n = min(at, step)
+            at -= n
+            f.seek(at)
+            got = f.read(n)
+            if len(got) != n:
+                return "it changed while it was read"
+            lines = (got + rest).split(b"\n")
+            rest = lines.pop(0) if at else b""          # its beginning lies further up
+            for line in reversed(lines):
+                if not line.strip() or not (last or b'-title"' in line):
+                    continue
+                last = False
+                try:
+                    d = json.loads(line)
+                except (ValueError, RecursionError):
+                    cut = True
+                    continue
+                if isinstance(d, dict) and d.get("type") in TITLES:
+                    return True
+            step = min(step * 2, 1 << 24)
+    return "a line of it is cut" if cut else False
+
+
+def title_read(r):
+    """G2.101 (T289): -> ("title", ""), ("none", ""), ("no conversation", "") or ("unread", why)"""
+    base = os.path.join(r.get("config_dir") or os.path.join(HOME, ".claude"), "projects")
+    seen, why = [], ""
+    try:
+        for d in os.listdir(base):
+            try:
+                seen.append(title_in(os.path.join(base, d, r["session_id"] + ".jsonl")))
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+            except OSError as e:
+                why = unread_why(e)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        why = unread_why(e)
+    why = next((x for x in seen if isinstance(x, str)), why)
+    return ("title", "") if True in seen else ("unread", why) if why else ("none" if seen else "no conversation", "")
+
+
+def name_words(r):
+    """G2.101 (T289): the words that give a session its name at the start. A conversation that holds a title keeps it
+    by itself. One that holds none takes its first message as its name, and after a restart that message is the wake
+    note: so it is started with the name it showed. Where that could not be told, nothing is passed (name_untold)."""
+    if not r.get("name") or has_name_flag(r) or not (r.get("fresh") or title_read(r)[0] == "none"):
+        return []
+    return ["--name", r["name"]]
+
+
+def name_untold(r):
+    """the line for a session whose name is not passed because its conversation could not be read, or "" """
+    if not r.get("name") or has_name_flag(r) or r.get("fresh"):
+        return ""
+    st, why = title_read(r)
+    return (f"{display(r)}: whether its conversation holds a title could not be read ({why}), so its name is not passed "
+            "to it, and its first message may become its name. If that happens, type /rename and the name in that "
+            "session." if st == "unread" else "")
+
+
 def fill_values(r):
     """the facts a start line from the settings can name in {braces}"""
     return {"session_id": r["session_id"], "cwd": r.get("cwd", ""), "name": r.get("name", ""),
@@ -4577,11 +4651,8 @@ def claude_words(r):
         head = fill(CFG["account_command"], r)       # a session pinned to an account starts through its wrapper
     else:
         head = str(CFG.get("claude_command") or "claude")
-    if r.get("fresh"):      # it never had a conversation, so there is none to resume: same name, folder and flags
-        tail = ["--name", shlex.quote(r["name"])] if r.get("name") and not has_name_flag(r) else []
-    else:
-        tail = ["--resume", r["session_id"]]
-    return head, [shlex.quote(x) for x in flags_of(r)] + tail
+    # fresh: it never had a conversation, so there is none to resume: same name, folder and flags
+    return head, [shlex.quote(x) for x in flags_of(r) + name_words(r) + ([] if r.get("fresh") else ["--resume", r["session_id"]])]
 
 
 def claude_line(r):
@@ -6915,6 +6986,9 @@ def _revive(boot):
         log(f"start {nm} ({r['session_id'][:8]}, {r['mode']}, {r.get('model') or 'default model'}) in {r['cwd']}"
             + (f"  [account {r['account']}]" if r.get("account") else "")
             + ("  [pinned login: checked before anything is typed]" if login_print(r) else ""))
+        untold_name = "" if CFG.get("start_command") else name_untold(r)
+        if untold_name:
+            log("  " + untold_name)
         if DRY:
             shown, n_hidden = shown_line(r)
             hidden += n_hidden
@@ -7442,8 +7516,7 @@ def win_line(r, env):
         key, text = "claude_command", CFG.get("claude_command") or "claude"
     text = str(text).strip()
     if key != "start_command":
-        tail = flags_of(r) + ((["--name", r["name"]] if r.get("name") and not has_name_flag(r) else [])
-                              if r.get("fresh") else ["--resume", r["session_id"]])
+        tail = flags_of(r) + name_words(r) + ([] if r.get("fresh") else ["--resume", r["session_id"]])
 
     def put(m):
         k = m.group(1)
@@ -7934,6 +8007,9 @@ def win_revive(boot, first=None, ids=()):
             continue
         log(f"start {nm} ({sid[:8]}, {r['mode']}, {r.get('model') or 'default model'}) in {r['cwd']}"
             + (f"  [account {r['account']}]" if r.get("account") else ""))
+        untold_name = "" if CFG.get("start_command") else name_untold(r)
+        if untold_name:
+            log("  " + untold_name)
         if DRY:
             shown, n = win_shown(dict(r, fresh=win_conversation(r)[0] == "none"))
             hidden += n

@@ -241,6 +241,11 @@ it starts later than that, it says "nothing done" in the log, and no later run o
 The step is `tardigrade revive`.
 Known edge until 0.1.13 (T300): a session the boot run gave up, or did not reach because the run itself was ended, is
 not tried again by itself during that boot. The census lists it. The step is the same: `tardigrade revive`.
+Known edge until 0.1.13 (T305): on Linux and macOS, a session you start by hand in the very moment a revive reads the
+running sessions, before Claude Code has written its session file, may not be seen, and the revive may then start a
+second copy of it. After a revive, look at the census, and close a second copy of the same session if it ever shows one.
+Known edge until 0.1.13: when tmux itself refuses to start a session, Tardigrade tries again and the session is not
+lost, but it says the session "ended at once" when none was ever made. 0.1.13 gives tmux's own reason.
 
 ### The census
 
@@ -483,6 +488,15 @@ else. Name the ones a session needs in `carry_env` or `env_file`.
 
 **A session nobody ever wrote in** has no conversation, so Claude Code cannot resume it. It comes back as a new
 session with the name it had on the record, the same folder and flags.
+
+**A session that never had a title** (neither you nor Claude Code gave it one) would take its first message as its
+name, and after a restart that first message is Tardigrade's wake-up note. So such a session is started with the name
+it showed before the restart, as one word whatever it holds. The cost: Claude Code no longer picks a title for that
+session by itself; `/rename` in the session still gives it any name you like. A session that has a title, yours or one
+Claude Code gave it, keeps it, and nothing is passed. Where Tardigrade cannot read whether the conversation holds a
+title (a file it may not open, a line cut by a power cut), it passes no name and says so in the log, with the step: if
+the first message became its name, type `/rename` and the name in that session. A session with no name on the record
+gets none, and its first message may then name it.
 
 **After a crash:** if more than half of your sessions vanish at the same moment (a tmux server that died, a
 terminal program closed with everything in it), Tardigrade does not take that for you ending them. They stay on
@@ -890,7 +904,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 491 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 494 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

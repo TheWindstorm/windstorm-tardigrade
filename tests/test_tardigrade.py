@@ -6494,6 +6494,104 @@ class Revive(Base):
         rc, cj = self.tg("census", "--json")
         self.assertEqual([r["name"] for r in json.loads(cj)["sessions"]["hidden"]], ["Alpha Lane"])
 
+    def titled(self, sid, *lines):
+        """this session's conversation: one message, then these lines as they are"""
+        d = os.path.join(self.home, ".claude", "projects", "-work")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, sid + ".jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "user", "entrypoint": "cli", "message": {"content": 'it said "type":"custom-title"'}})
+                    + "\n" + "".join(lines))
+
+    def test_G2_101_a_revived_session_keeps_the_name_it_showed_and_the_wake_note_never_becomes_it(self):
+        """T289: where the conversation holds no title, the first message would become the name, and after a restart that
+        message is the wake note: the name is passed at the start, as one argument whatever is in it, two sessions of one
+        name too. Where it holds a title (the person's or Claude Code's own), where that could not be told, and where the
+        record holds no name, nothing is passed; the one that could not be told is said, with the step."""
+        own = json.dumps({"type": "custom-title", "customTitle": "Beta Lane"}) + "\n"
+        made = json.dumps({"type": "ai-title", "aiTitle": "Gamma Lane"}) + "\n"
+        world = [("Alpha Lane", [], True), ("Twin Lane", [], True), ("Twin Lane", [], True), ("-x", [], True),
+                 ("it's \"so\"", [], True), ("a # b $HOME $(id)", [], True), ("two\nlines", [], True),
+                 ("\u00dcn\u00efc\u00f6d\u00e9 \u540d", [], True),
+                 ("Beta Lane", [own], False), ("Gamma Lane", [made], False),
+                 ("Cut Lane", ['{"type":"custom-ti'], False), ("", [], False)]
+        self.cfg({"stagger_s": 0, "settle_s": 1})
+        ids = [self.start_lane(f"s{n}", f"lane {n}") for n in range(len(world))]
+        self.tg("record", "--force")
+        t = self.table()
+        for sid, (name, lines, _) in zip(ids, world):
+            next(r for r in t["lanes"] if r["session_id"] == sid)["name"] = name
+            self.titled(sid, *lines)
+        jdump(t, os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
+        names = {sid: name for sid, (name, _, _) in zip(ids, world)}
+        jdump(names, os.path.join(self.home, "names.json"))         # the name each showed before the restart
+        self.reboot()
+        with open(os.path.join(self.home, "firstname"), "w"):
+            pass
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
+        new = self.wait_launches(n + len(world))[n:]
+        self.assertEqual(len(self.wait_typed(len(world))), len(world), out)       # every one got the wake note
+        for sid, (name, _, passed) in zip(ids, world):
+            run = [x for x in new if x["sid"] == sid]
+            self.assertEqual(len(run), 1, out)
+            argv = run[0]["argv"]
+            self.assertEqual(argv[-2:], ["--resume", sid])
+            self.assertEqual(argv[argv.index("--name") + 1] if "--name" in argv else None, name if passed else None, out)
+            end, shows = time.time() + 10, None
+            while time.time() < end:
+                shows = jload(os.path.join(self.home, ".claude", "sessions", f"{run[0]['pid']}.json"))["name"]
+                if shows == name or name in ("Cut Lane", ""):
+                    break
+                time.sleep(0.2)
+            if name not in ("Cut Lane", ""):            # these two may take the note: the first is said, below
+                self.assertEqual(shows, name, out)
+        said = [x for x in out.split("\n") if "whether its conversation holds a title could not be read" in x]
+        self.assertEqual(len(said), 1, out)
+        self.assertIn("Cut Lane: whether its conversation holds a title could not be read (a line of it is cut), so its name "
+                      "is not passed to it, and its first message may become its name. If that happens, type /rename and "
+                      "the name in that session.", said[0])
+
+    def test_G2_101_a_title_is_found_wherever_it_stands_and_an_unread_conversation_is_never_one_without(self):
+        """T289: the read's three answers. A title at the start of a long conversation, across the places where the read
+        begins a new piece, and behind one line longer than a piece is found; the words of a title record inside a
+        message are none; a cut last line, a cut title line and a file or folder that could not be read are the third."""
+        tg = self.load_tool()
+        row = {"session_id": "a" * 8, "name": "one", "flags": [], "config_dir": ""}
+        d = os.path.join(self.home, ".claude", "projects", "-work")
+        f = os.path.join(d, "a" * 8 + ".jsonl")
+        self.assertEqual(tg.title_read(row)[0], "no conversation")
+        os.makedirs(d)
+        title = json.dumps({"type": "custom-title", "customTitle": "one"}) + "\n"
+        talk = json.dumps({"type": "user", "message": {"content": '"type":"custom-title" ' + "x" * 1000}}) + "\n"
+        inner = json.dumps({"type": "user", "toolUseResult": {"type": "custom-title"}}) + "\n"
+        piece = 1 << 20
+        for text, want in ((talk, "none"), (inner, "none"), ("", "none"), (title, "title"), (title + talk * 2200, "title"),
+                           (title + json.dumps({"x": "y" * (3 * piece)}) + "\n", "title"), (talk * 2200, "none"),
+                           (talk + talk[:200], "unread"), (title[:15] + "\n" + talk, "none"),
+                           (title[:40] + "\n" + talk, "unread"), (title + talk[:200], "title"),
+                           (talk + "\0" * 400, "unread")):
+            with open(f, "w") as h:
+                h.write(text)
+            self.assertEqual(tg.title_read(row)[0], want, text[:80])
+            self.assertEqual(tg.name_words(row), ["--name", "one"] if want == "none" else [])
+            self.assertEqual(bool(tg.name_untold(row)), want == "unread")
+        for off in range(-len(title), 3, 7):            # the title line across the first piece's edge, every way
+            with open(f, "w") as h:
+                h.write(title + json.dumps({"x": "y" * (piece - 9 + off)}) + "\n")
+            self.assertEqual(tg.title_read(row)[0], "title", off)
+        for flags in (["--name", "one"], ["-n", "one"], ["--name=one"]):        # it has the flag already: never twice
+            self.assertEqual(tg.name_words(dict(row, flags=flags)), [])
+        if os.getuid():
+            os.chmod(f, 0)
+            self.assertEqual(tg.title_read(row), ("unread", "Permission denied"))
+            os.chmod(f, 0o600)
+            os.chmod(os.path.dirname(d), 0)
+            try:
+                self.assertEqual(tg.title_read(row), ("unread", "Permission denied"))
+                self.assertIn("(Permission denied), so its name is not passed", tg.name_untold(row))
+            finally:
+                os.chmod(os.path.dirname(d), 0o700)
+
     def test_G2_43_a_session_slow_to_say_it_has_no_conversation_is_still_started_new(self):
         # seen on a Mac: the start fetched a login first, so "No conversation found" came after the settle look
         self.cfg({"settle_s": 2})
@@ -17597,11 +17695,12 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
 
-    def conversation(self, sid, at):
+    def conversation(self, sid, at, titled=True):
         d = os.path.join(self.home, ".claude", "projects", "p")
         os.makedirs(d, exist_ok=True)
         f = os.path.join(d, sid + ".jsonl")
-        self.put(f, json.dumps({"type": "user", "entrypoint": "cli"}) + "\n")
+        self.put(f, json.dumps({"type": "user", "entrypoint": "cli"}) + "\n" + (
+            json.dumps({"type": "custom-title", "customTitle": "its own"}) + "\n" if titled else ""))
         os.utime(f, (at, at))
 
     def revive(self, tg, *args):
@@ -18125,6 +18224,24 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         del fake.procs[650]
         rc, out = self.revive(tg)
         self.assertEqual((rc, len(self.starts(fake, "here"))), (0, 2), out)
+
+    def test_G2_101_on_windows_a_session_whose_conversation_holds_no_title_is_started_with_its_name(self):
+        """T289, as on Linux: no title, so the name is passed, as one word; a title, nothing; a cut conversation, nothing,
+        and it is said in the log and in the dry run."""
+        odd = '-x "so" $a #b \u00fc\ntwo'
+        tg, fake = self.ready([("1", odd, self.work, {}), ("2", "two", self.work, {}), ("3", "three", self.work, {})])
+        self.conversation(self.SID["1"], time.time() - 5000, titled=False)
+        self.conversation(self.SID["3"], time.time() - 5000, titled=False)
+        with open(os.path.join(self.home, ".claude", "projects", "p", self.SID["3"] + ".jsonl"), "a") as f:
+            f.write('{"type":"us')
+        os.utime(f.name, (time.time() - 5000,) * 2)
+        rc, out = self.revive(tg, "--dry-run")
+        self.assertIn("three: whether its conversation holds a title could not be read (a line of it is cut)", out)
+        rc, out = self.revive(tg)
+        self.assertEqual([x[0][1:] for x in self.starts(fake, "here")],
+                         [["--name", odd, "--resume", self.SID["1"]], ["--resume", self.SID["2"]],
+                          ["--resume", self.SID["3"]]], out)
+        self.assertEqual(out.count("holds a title could not be read"), 1, out)
 
     def test_G2_90_on_windows_a_session_never_written_in_starts_new_and_its_row_follows_its_new_id(self):
         tg, fake = self.ready([("1", "one", self.work, {})])
@@ -19186,7 +19303,8 @@ class WindowsReviveReal(unittest.TestCase):
         for n, _, _ in rows:
             f = os.path.join(self.home, ".claude", "projects", "p", self.SID[n] + ".jsonl")
             with open(f, "w", encoding="utf-8") as g:
-                g.write(json.dumps({"type": "user", "entrypoint": "cli"}) + "\n")
+                g.write(json.dumps({"type": "user", "entrypoint": "cli"}) + "\n" + (
+                    "" if n == "1" else json.dumps({"type": "custom-title", "customTitle": "its own"}) + "\n"))
             os.utime(f, (now - 5000, now - 5000))
 
     def revive(self, *args, **more):
@@ -19210,8 +19328,9 @@ class WindowsReviveReal(unittest.TestCase):
         self.assertEqual(self.lines("wt.jsonl"), [["-w", "tardigrade", "new-tab", sys.executable, "-I",
                                                   os.path.abspath(SCRIPT), "launch", self.SID[n]] for n in "12"], out)
         ran = self.lines("claude.jsonl")
-        self.assertEqual([x["args"] for x in ran], [["--permission-mode", "plan", "--model", "opus", "--resume",
-                                                     self.SID[n]] for n in "12"], out)
+        name = ["--name", 'one; new-tab "x" ü']           # G2.101: the first one's conversation holds no title
+        self.assertEqual([x["args"] for x in ran], [["--permission-mode", "plan", "--model", "opus"] + more + [
+            "--resume", self.SID[n]] for n, more in (("1", name), ("2", []))], out)
         self.assertEqual([os.path.normcase(os.path.realpath(x["cwd"])) for x in ran],
                          [os.path.normcase(os.path.realpath(d)) for d in (self.odd, self.tmp)])
         self.assertEqual([x["child"] for x in ran], [False, False], "the marker of a Claude that asked reached a session")
