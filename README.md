@@ -886,7 +886,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 446 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 458 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -903,10 +903,18 @@ Not yet proven:
   **A Mac that logs in as another user**: setup and the census say what will happen; no such Mac was rebooted. Opening windows on a Mac.
 - **A session pinned to an account by a wrapper** and **a start command of your own**: proven with stand-ins, and
   by a read-only dry run on a machine that uses them, not through a reboot.
-- **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself only `record` runs,
-  and only when you start it (nothing starts it there): it writes down this account's running Claude Code sessions in
+- **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself only `record` and
+  `revive` run, and only when you start them (nothing starts them there). `record` writes down this account's running
+  Claude Code sessions in
   `%USERPROFILE%\.config\windstorm-tardigrade`, and its log, lock and state files in
   `%USERPROFILE%\.local\state\windstorm-tardigrade`.
+  `revive` brings back each recorded session that does not run, in a tab of its own in a Windows Terminal window named
+  tardigrade, or in a console window where Windows Terminal is missing; `launch` is the step it runs in each tab, not
+  one for you. Run it in a window at the computer or over Remote Desktop: a remote command line has no desktop to show a
+  session on. It starts a `claude.exe` (the one of Claude Code's own installer, or the one inside an npm install), never
+  a script. It types nothing into a session, so there is no wake-up note. A session whose conversation was written in the
+  last 10 minutes can be left for a later run, because it may still be in use. Seen so far with stand-ins for Windows
+  Terminal and Claude Code, not yet with the real ones.
   Every other command stops at once, says so and makes nothing, when it is started with the Python launcher `py -3`,
   not `python3`. In PowerShell:
   `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\scripts\tardigrade.py setup`.

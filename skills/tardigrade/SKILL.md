@@ -16,9 +16,11 @@ names, folders and counts, never message text. Run it with `python3 -I`. On Wind
 without running anything. python.org's installer with its defaults puts only `py` on PATH, so use `python -I` there
 only for a Python on PATH. Set PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first, so python.org's install manager installs
 no Python by itself: in Git Bash (Claude Code's Bash tool on Windows) `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I ...`;
-in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...`. On Windows only `record` runs: it writes
-down this account's running sessions under `%USERPROFILE%\.config\windstorm-tardigrade`, and nothing starts it there
-by itself; every other command says Windows is not supported yet and makes nothing.
+in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...`. On Windows only `record` and
+`revive` run, and nothing starts them there by itself. `record` writes down this account's running sessions under
+`%USERPROFILE%\.config\windstorm-tardigrade`. `revive` opens each session that is down in its own Windows Terminal tab;
+it needs the person's own desktop, so over ssh it starts nothing and says so. `launch` is the step it runs in each tab:
+never run it yourself. Every other command says Windows is not supported yet and makes nothing.
 It runs on Python 3.9 or newer; on an older one every command stops at once, says the version it found, and makes
 nothing: show that line as it is.
 After setup, the installed copy is

@@ -28,6 +28,17 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **On Windows, `revive` brings sessions back (T238, #265).** Each recorded session that does not run comes back in
+  a tab of its own, in a Windows Terminal window named tardigrade, or in a console window where Windows Terminal is
+  missing: same conversation, folder, model and permission mode. Windows Terminal is given only the tool's own words and
+  the session's id, so a name or a folder with a ";" in it starts that session and nothing else. The count LOADED,
+  UP-NOT-LOADED and DOWN is read from session files. Nothing starts it by itself yet, and it needs your own desktop: over
+  a remote command line it starts nothing and says so. A session whose conversation was written in the last 10 minutes
+  can be left for a later run, because it may be running where the tool cannot look. A script
+  such as `claude.cmd` is not started (it runs through cmd.exe, which reads the words a second time): where npm installed
+  Claude Code, the `claude.exe` inside that install is. No wake-up note is typed on Windows. Seen so far with stand-ins
+  for Windows Terminal and Claude Code only.
+
 - **Words: the plugin does not update by itself (T176, #319).** The README and the skill now say so: unless
   auto-update is turned on for its catalog, you update it yourself, and after any update setup is run, because the
   boot service and the timer run the copy setup installed.

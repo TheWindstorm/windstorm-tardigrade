@@ -72,6 +72,12 @@
    "read": "the same, for a Wayland desktop",
    "not_there": "as DISPLAY",
    "could_not_be_read": "the tool's own environment is always readable"
+  },
+  {
+   "name": "LOCALAPPDATA",
+   "read": "on Windows, where Windows Terminal's wt.exe is",
+   "not_there": "each session gets a console window",
+   "could_not_be_read": "the tool's own environment is always readable"
   }
  ],
  "markers": [],
@@ -147,6 +153,10 @@
   },
   {
    "name": "TARDIGRADE_FAKE_ACCOUNT",
+   "note": "read only with both keys"
+  },
+  {
+   "name": "TARDIGRADE_FAKE_WIN_SESSION",
    "note": "read only with both keys"
   }
  ]

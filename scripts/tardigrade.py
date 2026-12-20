@@ -172,8 +172,10 @@ if __name__ == "__main__" and sys.platform.startswith("win"):
     if sys.argv[1:2] in (["-h"], ["--help"], ["help"]):
         print(__doc__)
         sys.exit(0)
-    if sys.argv[1:2] != ["record"]:     # G1.38 (T237): record runs on Windows; every other command stops here until
-        print(WINDOWS_WORDS)            # its own row lifts it (census T241, revive T238, setup T239, uninstall T240)
+    # G1.38 (T237), G2.90 (T238): record and revive run on Windows, and launch, the step revive runs in each tab; every
+    # other command stops here until its own row lifts it (census T241, setup T239, uninstall T240)
+    if sys.argv[1:2] not in (["record"], ["revive"], ["launch"]):
+        print(WINDOWS_WORDS)
         sys.exit(1)
 
 import errno
@@ -1305,6 +1307,9 @@ class WinApi:
         k.GetCurrentProcess.argtypes, k.GetCurrentProcess.restype = [], w.HANDLE
         k.GetTickCount64.argtypes, k.GetTickCount64.restype = [], ctypes.c_ulonglong
         k.LocalFree.argtypes, k.LocalFree.restype = [w.HLOCAL], w.HLOCAL
+        k.ProcessIdToSessionId.argtypes = [w.DWORD, ctypes.POINTER(w.DWORD)]
+        k.ProcessIdToSessionId.restype = w.BOOL
+        k.SetConsoleTitleW.argtypes, k.SetConsoleTitleW.restype = [w.LPCWSTR], w.BOOL
         a.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
         a.OpenProcessToken.restype = w.BOOL
         a.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
@@ -1452,16 +1457,59 @@ class WinApi:
             line = self.ct.wstring_at(ptr, length // 2) if ptr else ""
         finally:
             self.k.CloseHandle(h)
-        if not line:
-            return [], ""
+        words = self.split(line)
+        return (None, self._err("CommandLineToArgvW")) if words is None else (words, "")
+
+    def split(self, line):
+        """a command line as its words, split as Windows' own CommandLineToArgvW splits them; None where it failed"""
+        if not line:        # for an empty line the call answers with this program's own path
+            return []
         n = self.ct.c_int(0)
         words = self.s.CommandLineToArgvW(line, self.ct.byref(n))
         if not words:
-            return None, self._err("CommandLineToArgvW")
+            return None
         try:
-            return [words[i] for i in range(n.value)], ""
+            return [words[i] for i in range(n.value)]
         finally:
             self.k.LocalFree(self.ct.cast(words, self.w.HLOCAL))
+
+    def session_id(self):
+        """G2.90 (T238) -> (the number of the Windows session this run is in, "") or (None, why). Session 0 has no
+        desktop: services and a remote command line (OpenSSH) run there, and a window opened there is seen by nobody."""
+        planted = os.environ.get("TARDIGRADE_FAKE_WIN_SESSION") if TESTING else None
+        if planted:
+            return int(planted), ""
+        n = self.w.DWORD()
+        if not self.k.ProcessIdToSessionId(os.getpid(), self.ct.byref(n)):
+            return None, self._err("ProcessIdToSessionId")
+        return int(n.value), ""
+
+    def shell(self, line, env):
+        """the person's own on_done line, through Windows' own cmd.exe by its whole path -> its exit code"""
+        buf = self.ct.create_unicode_buffer(300)
+        if not self.k.GetSystemDirectoryW(buf, 300):
+            return 127
+        cmd = os.path.join(buf.value, "cmd.exe")
+        try:
+            return subprocess.run(f'"{cmd}" /d /s /c "{line}"', env=env, stdin=subprocess.DEVNULL, timeout=60,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        except (OSError, subprocess.SubprocessError):
+            return 127
+
+    def title(self, text):
+        """this window's title (a tab shows it); never an error"""
+        self.k.SetConsoleTitleW(text)
+
+    def start(self, words, env, how, cwd):
+        """G2.90 (T238): starts a program from a list, never through a shell -> its Popen; a refusal raises OSError.
+        how: "here" (in this window), "tab" (Windows Terminal, which answers for itself) or "console" (a window of
+        its own)."""
+        if how == "here":
+            return subprocess.Popen(words, cwd=cwd, env=env)
+        if how == "tab":
+            return subprocess.Popen(words, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL)
+        return subprocess.Popen(words, cwd=cwd, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
     def ticks_s(self):
         """seconds since this machine started (GetTickCount64). It goes on through a Shut down with Fast Startup, which
@@ -1536,6 +1584,16 @@ def win_procs():
                 res.unread[pid] = owhy
         res[pid] = (ppid, whose, name)
     return res
+
+
+def win_procs_now():
+    """The list, and every later read that goes by it (a command line, a helper's parent) taken from this one: a revive
+    reads it again and again while it starts sessions (G2.90, T238)"""
+    P = win_procs()
+    PROCS_NOW[:] = [P]
+    ARGV_READ.clear()
+    ARGV_UNREAD.clear()
+    return P
 
 
 WIN_PAIR_S = 2      # G1.38 (T237): a session file's startedAt is at most this much before its process's creation time
@@ -1626,7 +1684,7 @@ def procs():
     """pid -> (parent pid, user id, program name). A process that has ended and only waits to be collected
     (a zombie) is left out: it holds no session. G1.38 (T237): on Windows win_procs()."""
     if WIN:
-        return win_procs()
+        return win_procs_now()
     rc, out = run(["ps", "-axo", "pid=,ppid=,uid=,stat=,comm="])
     res = Procs()
     if rc != 0 or not out.strip():       # ps always lists itself: an empty answer is a failed read too
@@ -2104,6 +2162,8 @@ def life():
     boot = boot_id()
     if boot is None:        # G5.61 (T202): no life where the boot could not be read
         return None
+    if st == "read" and WIN:        # G2.90 (T238): by the sign-in itself, never by a difference of two clocks
+        return f"{boot}-{int(winapi().logon_time()[0])}"
     return f"{boot}-{int(round(at * os.sysconf('SC_CLK_TCK')))}" if st == "read" else boot
 
 
@@ -2222,7 +2282,8 @@ def is_ours(path, kind):
     if kind == "start":
         return head.startswith(MARKS["start"])
     if kind == "mark":          # G5.19: what a start file says about itself; nothing else is ever in it
-        return bool(re.fullmatch(r"(?:(?:(?:start|spawned|reached) \d{1,10}|ended (?:\d{1,3}|unchecked|not-pane) \d{1,10})\n)*", head)
+        return bool(re.fullmatch(r"(?:(?:(?:start|spawned|reached) \d{1,10}|refused [a-z]{1,12}|"
+                                 r"ended (?:\d{1,10}|unchecked|not-pane) \d{1,10})\n)*", head)
                     or re.fullmatch(r"(reached|ended \d{1,3})?\n?", head))
     return MARKS[kind] in head
 
@@ -2282,7 +2343,13 @@ def manager_start():
     whose parent is process 1. -> ("read", seconds, ""); ("none", None, "") where there is no such process (no user
     manager: a container, an init without one, a Mac), as before 0.1.11; ("unread", None, why) where it could not be
     read, never taken as none. In the tests, TARDIGRADE_FAKE_USER_UP_S stands in for it: seconds, "none" or
-    "unread:<why>"; with no value it is none."""
+    "unread:<why>"; with no value it is none. G2.90 (T238): on Windows this account's sign-in stands in its place: the
+    machine's own start runs on through a Shut down with Fast Startup, and every session ended with the sign-in."""
+    if WIN:
+        at, why = winapi().logon_time()
+        up = uptime_s()
+        return ("unread", None, why or "the uptime was not read") if at is None or up is None else \
+            ("read", max(0.0, up - (time.time() - at)), "")
     if TESTING:
         f = os.environ.get("TARDIGRADE_FAKE_USER_UP_S", "")
         if not f or f == "none":
@@ -2290,7 +2357,7 @@ def manager_start():
         if f.startswith("unread:"):
             return ("unread", None, f[len("unread:"):])
         return ("read", float(f), "")
-    if MAC or WIN:      # G1.38 (T237): Windows has no service manager of the account's own (the sign-in task is T239's)
+    if MAC:
         return ("none", None, "")
     if "v" not in MANAGER_READ:
         MANAGER_READ["v"] = _manager_start()
@@ -2340,8 +2407,8 @@ def in_boot_window():
 
 def manager_unread_line(why):
     """G2.67 (T137), line 3: said where the manager's start could not be read, by the boot run and the census"""
-    return (f"when this account's service manager started could not be read ({why}); the boot window is counted "
-            "from the machine's start.")
+    return (f"when this account's {'sign-in began' if WIN else 'service manager started'} could not be read ({why}); "
+            "the boot window is counted from the machine's start.")
 
 
 RECORD_WAITS = ", and the record waits for this boot's revive: run tardigrade revive"
@@ -3866,7 +3933,8 @@ def _record():
             log("record: skipped (this start's boot run failed; the record is kept as it was until tardigrade revive "
                 "has been run)")
             return skipped()
-        if w is None and in_boot_window():
+        # G2.90 (T238): where no run at the sign-in is installed on Windows, none will come, and the record never waits
+        if w is None and in_boot_window() and not (WIN and inst is False):
             log("record: skipped (the machine just started and this boot's revive has not finished)")
             return skipped()
         if w is None and inst:
@@ -4265,11 +4333,16 @@ def has_name_flag(r):
     return any(x in ("-n", "--name") or str(x).startswith("--name=") for x in (r.get("flags") or []))
 
 
-def fill(template, r):
-    """Put a session's facts into a start line from the settings. Every value is quoted for the shell."""
-    vals = {"session_id": r["session_id"], "cwd": r.get("cwd", ""), "name": r.get("name", ""),
+def fill_values(r):
+    """the facts a start line from the settings can name in {braces}"""
+    return {"session_id": r["session_id"], "cwd": r.get("cwd", ""), "name": r.get("name", ""),
             "model": r.get("model", ""), "effort": r.get("effort", ""), "mode": r.get("mode", ""),
             "account": r.get("account", ""), "tmux_session": r.get("tmux_session", "")}
+
+
+def fill(template, r):
+    """Put a session's facts into a start line from the settings. Every value is quoted for the shell."""
+    vals = fill_values(r)
 
     def sub(m):
         k = m.group(1)
@@ -4338,6 +4411,8 @@ def live_desktop(pairs):
     should not be pointed at a display or a session bus that is no longer there. A local display whose
     socket is missing is left out. A session bus whose socket is missing is replaced by the user's own
     bus when that one exists, and left out otherwise."""
+    if WIN:         # G2.90 (T238): neither is a thing of Windows
+        return list(pairs)
     d, out = dict(pairs), []
     xroot = os.environ.get("TARDIGRADE_FAKE_X11_DIR", "/tmp/.X11-unix") if TESTING else "/tmp/.X11-unix"
     for k, v in pairs:
@@ -5066,6 +5141,9 @@ def unmounted_point(d, recorded=""):
     """G2.75: the mount point the missing folder `d` lies under where nothing is mounted now, or "". Read from the
     mount point the record wrote for its row, from /etc/fstab, and from the usual places volumes are mounted
     (/Volumes, /media, /run/media, /mnt), where such a point counts only when it is not there or is an empty folder."""
+    if WIN:         # G2.90 (T238): its drive or its share
+        top = os.path.splitdrive(d)[0]
+        return top if top and not os.path.exists(top + "\\") else ""
     cands = [m for m in [recorded] + fstab_points() if m and m != "/" and under(d, m)]
     for root in MOUNT_ROOTS:
         if not d.startswith(root + "/"):
@@ -5118,6 +5196,8 @@ def folder_state(r):
                 "language setting is not UTF-8, so it cannot be asked for as it is written. It is never started in "
                 "another folder; under a UTF-8 setting (`locale charmap` prints UTF-8) a revive starts it there.")
     mp = unmounted_point(d, r.get("mount") if isinstance(r.get("mount"), str) else "")
+    if mp and WIN:
+        return (f"its folder {d} could not be reached: {mp} is not there now. Connect it; a revive then starts it there.")
     if mp:
         return (f"its folder {d} could not be reached: it lies under {mp}, where nothing is mounted now. Mount it; a "
                 "revive then starts it there.")
@@ -6043,6 +6123,7 @@ class Watch:
 
 
 def revive():
+    bring_back = win_revive if WIN else _revive     # G2.90 (T238)
     stop = start_stop(who="revive")
     if stop:
         return stop
@@ -6052,7 +6133,8 @@ def revive():
             log("revive --boot: " + manager_unread_line(manager_start()[2]))        # G2.67 (T137), line 3
         if not in_boot_window():
             if window_from_s():
-                log(f"revive --boot: this account's service manager started {ago(uptime_s() - window_from_s())} ago, "
+                log(f"revive --boot: this account's {'sign-in began' if WIN else 'service manager started'} "
+                    f"{ago(uptime_s() - window_from_s())} ago, "
                     f"longer than the boot window ({float(CFG['boot_window_min']):g} min); nothing done")
             else:
                 log("revive --boot: the machine has been up too long to be a boot; nothing done")
@@ -6075,7 +6157,7 @@ def revive():
     lock = os.path.join(STATE, "lock")
     owner = os.path.join(lock, "owner")
     if DRY and not os.path.lexists(lock):
-        return _revive(boot)        # G3.30 (T81): a dry run with no lock in its way takes none: it only reads
+        return bring_back(boot)        # G3.30 (T81): a dry run with no lock in its way takes none: it only reads
     try:
         took = take_lock(lock, owner)
     except OSError as e:
@@ -6087,7 +6169,7 @@ def revive():
         signal.signal(signal.SIGTERM, boot_run_told_to_stop)        # G2.71 (T155)
     try:
         try:
-            return _revive(boot)
+            return bring_back(boot)
         finally:
             free_lock(lock)
     except BootRunStopped:
@@ -6352,33 +6434,28 @@ def say_unlooked(rows):
             "tardigrade revive --only NAME brings one back.")
 
 
-def _revive(boot):
-    if boot:      # G3.29: the boot run says it too, in its log, until the person closes the folder
-        for line in open_folder_lines():
-            log("revive --boot: " + line)
-    if not CFG["tmux"]:
-        log("revive: tmux is not installed; nothing can be started. Install tmux, then run setup again.")
-        return 1
-    rows = read_table()["lanes"]
-    if starts_nothing():        # G5.36: said already, before anything else; here what it means for this run
-        log("revive: started nothing. On the record: " + (", ".join(
-            display(r) for r in rows if not in_skip_folder(r.get("cwd", ""))) or "no session") + ".")
-        if not DRY:
-            report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": [],
-                      "nothing_started": starts_nothing(), "at": int(time.time()), "boot": boot_id(),
-                      "on_record": len(rows), "began": int(time.time()), "uptime_at_start": int(uptime_s()),
-                      "boot_run": boot, "user_up_s": None, "boot_wait_s": int(float(CFG["boot_wait_s"]))}
-            write_json(os.path.join(STATE, "last-revive.json"), report)
-            on_done(report)
-        return 1
-    if "--only" not in ARGS:
-        for r in standing_screens():
-            row = put_back(r, "revive")
-            if row is None:
-                return 1
-            rows = [x for x in rows if x["session_id"] != r["session_id"]] + [row]
-            log(f"revive: {display(r)} was on the down list while its waiting screen stood (it never started)"
-                + ("; a dry run leaves it there" if DRY else "; it is on the list a revive reads again"))
+def nothing_started(rows, boot):
+    """G5.36: what starts_nothing() means for this run -> its exit code"""
+    log("revive: started nothing. On the record: " + (", ".join(
+        display(r) for r in rows if not in_skip_folder(r.get("cwd", ""))) or "no session") + ".")
+    if not DRY:
+        report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": [],
+                  "nothing_started": starts_nothing(), "at": int(time.time()), "boot": boot_id(),
+                  "on_record": len(rows), "began": int(time.time()), "uptime_at_start": int(uptime_s()),
+                  "boot_run": boot, "user_up_s": None, "boot_wait_s": int(float(CFG["boot_wait_s"]))}
+        write_json(os.path.join(STATE, "last-revive.json"), report)
+        on_done(report)
+    return 1
+
+
+def tmux_named(r):
+    """where a list of sessions names each one's tmux session; nothing on Windows, which has none"""
+    return "" if WIN else f"tmux {r.get('tmux_session', '')}  "
+
+
+def only_rows(rows):
+    """revive --only NAME -> (NAME, the one row it means), ("", every row) without it, or (NAME, None) where the run
+    ends, the reason said"""
     want = ""
     if "--only" in ARGS and ARGS.index("--only") + 1 < len(ARGS):
         want = ARGS[ARGS.index("--only") + 1]
@@ -6391,29 +6468,29 @@ def _revive(boot):
                 log(f"revive --only: {len(was)} sessions on the down list match {want!r}; started nothing. "
                     "Give the session id of the one you mean:")
                 for r in was:
-                    log(f"  {r['session_id']}  {display(r)}  tmux {r.get('tmux_session', '')}  {r.get('cwd', '')}")
-                return 1
+                    log(f"  {r['session_id']}  {display(r)}  {tmux_named(r)}{r.get('cwd', '')}")
+                return want, None
             for r in was:
                 nm = display(r)
                 if r.get("ended") == "print-run" or print_run(r):
                     log(f"revive --only: {nm} is on the down list as a print-mode run (claude -p), not a session a "
                         "person sits in; such a run is never brought back.")
-                    return 1
+                    return want, None
                 if r.get("ended") == "exit" and want != r["session_id"]:
                     log(f"revive --only: {nm} is on the down list: its owner ended it with /exit"
                         + (f" at {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['ended_at']))}" if r.get("ended_at") else "")
                         + f". To bring it back anyway: revive --only {r['session_id']}")
-                    return 1
+                    return want, None
                 # the person named it: it is wanted again
                 row = put_back(r, "revive --only")
                 if row is None:
-                    return 1
+                    return want, None
                 rows = [row]
                 log(f"revive --only: {nm} was on the down list" + (" (ended by its owner)" if r.get("ended") == "exit" else "")
                     + ("; a dry run leaves it there" if DRY else "; it is on the list a revive reads again"))
         if not rows:
             log(f"revive --only: no session on the record is named {want!r}")
-            return 1
+            return want, None
         if len(rows) > 1:
             # A name is not an identity: a copy started by hand carries the real session's name. Guessing
             # which one was meant is how a session its owner had just closed got started again.
@@ -6422,9 +6499,69 @@ def _revive(boot):
             log(f"revive --only: {len(rows)} sessions on the record match {want!r}; started nothing. "
                 "Give the session id of the one you mean:")
             for r in rows:
-                log(f"  {r['session_id']}  {display(r)}  tmux {r['tmux_session']}  "
+                log(f"  {r['session_id']}  {display(r)}  {tmux_named(r)}"
                     f"{('running' if r['session_id'] in held else 'not running') if P.ok else 'cannot tell'}  {r['cwd']}")
-            return 1
+            return want, None
+    return want, rows
+
+
+def not_twice(rows):
+    """the rows without those whose session id stands on the record twice, which are said"""
+    ids = [r["session_id"] for r in rows]
+    twice = sorted({i for i in ids if ids.count(i) > 1})
+    for i in twice:
+        log(f"skip  {i}: the record holds {ids.count(i)} rows with this session id; started none of them. "
+            "Two starts of one id would be two copies. Run `record --force` while the session runs, then revive.")
+    return [r for r in rows if r["session_id"] not in twice]
+
+
+def procs_or_end(rows, boot, up_s, began, up_began):
+    """T52: the process list a revive decides by, read until it can be -> the list, or None where the run ends having
+    started nothing, the reason said"""
+    P, gap = procs(), float(CFG["retry_gap_s"])
+    give_up = time.time() + float(CFG["retry_min"]) * 60
+    while not P.ok:
+        log(f"revive: {P.why}. It cannot tell which sessions are already running, so it starts nothing now"
+            + ("." if DRY else f"; it reads again in {gap:g} s"))
+        if DRY or time.time() >= give_up:
+            log(f"revive: started nothing: {P.why}" + ("" if DRY else f" for {CFG['retry_min']} min")
+                + ". The record is kept as it was. Check what runs "
+                + ("" if WIN else "with your terminal multiplexer (tmux ls) ")
+                + "before starting anything by hand, then run revive again.")
+            if not DRY:    # this boot's report says so, and on_done is told (from the review): never last time's
+                report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": [],
+                          "cannot_tell": P.why, "at": int(time.time()), "boot": boot_id(), "on_record": len(rows),
+                          "began": int(began), "uptime_at_start": int(up_began), "boot_run": boot, "user_up_s": up_s,
+                          "boot_wait_s": int(float(CFG["boot_wait_s"]))}
+                write_json(os.path.join(STATE, "last-revive.json"), report)
+                on_done(report)
+            return None
+        time.sleep(gap)
+        P = procs()
+    return P
+
+
+def _revive(boot):
+    if boot:      # G3.29: the boot run says it too, in its log, until the person closes the folder
+        for line in open_folder_lines():
+            log("revive --boot: " + line)
+    if not CFG["tmux"]:
+        log("revive: tmux is not installed; nothing can be started. Install tmux, then run setup again.")
+        return 1
+    rows = read_table()["lanes"]
+    if starts_nothing():        # G5.36: said already, before anything else; here what it means for this run
+        return nothing_started(rows, boot)
+    if "--only" not in ARGS:
+        for r in standing_screens():
+            row = put_back(r, "revive")
+            if row is None:
+                return 1
+            rows = [x for x in rows if x["session_id"] != r["session_id"]] + [row]
+            log(f"revive: {display(r)} was on the down list while its waiting screen stood (it never started)"
+                + ("; a dry run leaves it there" if DRY else "; it is on the list a revive reads again"))
+    want, rows = only_rows(rows)
+    if rows is None:
+        return 1
     log(f"=== revive v{VERSION} (boot={boot}, dry-run={DRY}) uptime={int(uptime_s())} s, {len(rows)} to look at")
     up_s = user_services_up_s() if boot else None
     if boot:
@@ -6434,35 +6571,14 @@ def _revive(boot):
         plug = plugin_facts()               # G3.19 (T60), G5.10 (T51): said in the log at each boot; the starts go ahead
         if plug["line"]:
             log(plug["line"])
-    ids = [r["session_id"] for r in rows]
-    twice = sorted({i for i in ids if ids.count(i) > 1})
-    for i in twice:
-        log(f"skip  {i}: the record holds {ids.count(i)} rows with this session id; started none of them. "
-            "Two starts of one id would be two copies. Run `record --force` while the session runs, then revive.")
-    rows = [r for r in rows if r["session_id"] not in twice]
+    rows = not_twice(rows)
     # T52: what runs already is read before anything is started. A read that failed is "cannot tell", never
     # "nothing runs": started on it, a session already running elsewhere would run twice. Nothing is started
     # until a read works; after retry_min of failed reads the run ends having started nothing.
     began, up_began = time.time(), uptime_s()
-    P, gap = procs(), float(CFG["retry_gap_s"])
-    give_up = time.time() + float(CFG["retry_min"]) * 60
-    while not P.ok:
-        log(f"revive: {P.why}. It cannot tell which sessions are already running, so it starts nothing now"
-            + ("." if DRY else f"; it reads again in {gap:g} s"))
-        if DRY or time.time() >= give_up:
-            log(f"revive: started nothing: {P.why}" + ("" if DRY else f" for {CFG['retry_min']} min")
-                + ". The record is kept as it was. Check what runs with your terminal multiplexer (tmux ls) "
-                "before starting anything by hand, then run revive again.")
-            if not DRY:    # this boot's report says so, and on_done is told (from the review): never last time's
-                report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": [],
-                          "cannot_tell": P.why, "at": int(time.time()), "boot": boot_id(), "on_record": len(rows),
-                          "began": int(began), "uptime_at_start": int(up_began), "boot_run": boot, "user_up_s": up_s,
-                          "boot_wait_s": int(float(CFG["boot_wait_s"]))}
-                write_json(os.path.join(STATE, "last-revive.json"), report)
-                on_done(report)
-            return 1
-        time.sleep(gap)
-        P = procs()
+    P = procs_or_end(rows, boot, up_s, began, up_began)
+    if P is None:
+        return 1
     held = running_sids(P)
     unlooked = [] if boot or want else down_not_looked_at(held)       # G1.26 (T152), line 6
     # G1.17 (T54), G1.37 (T226): a running Claude whose session file could not be read or gives no id that can be used,
@@ -6969,6 +7085,655 @@ def _revive(boot):
     return report["exit_code"]
 
 
+# ---------- revive on Windows (G2.90, T238) ----------
+# There is no terminal multiplexer on Windows: each session comes back in a tab of its own, in one Windows Terminal
+# window named "tardigrade" (a console window of its own where Windows Terminal is missing). Windows Terminal splits its
+# own arguments at every ";", so nothing the tool did not write is ever among them: the tab runs `<python> -I
+# <this script> launch <session id>`, and `launch` reads the row itself and starts Claude Code with a list.
+WIN_KEY = re.compile(r"[0-9A-Za-z][0-9A-Za-z-]{0,63}")
+WIN_TAB = "tardigrade"
+WIN_QUIET_S = 30        # a tab that has not run `launch` this long after its start: once more, in a console window
+WIN_GUARD_S = 600       # G1.38's guard: a conversation written this lately may be running out of this account's sight
+WIN_REFUSED = {"running": "it is already running", "untold": "could not tell whether it is running",
+               "folder": "its folder is not there or could not be reached", "skip": "its folder is left alone",
+               "program": "the program that starts it was not found", "start": "Windows refused to start its program",
+               "row": "its row is not on the record any more", "settings": "the settings file could not be read"}
+
+
+def win_full(p):
+    """a whole path, its drive or share too (Windows takes "\\\\x" for one under the folder's own drive)"""
+    return os.path.isabs(p) and (bool(os.path.splitdrive(p)[0]) or os.sep == "/")
+
+
+def win_env(r=None):
+    """The environment of a tab, and, with a row, of its session. A tab takes its environment from Windows Terminal's
+    own process, not from the run that asked for it, so `launch` makes it clean itself. Names are upper case: Windows
+    holds them without case, so one name never stands there twice."""
+    e = {k.upper(): v for k, v in os.environ.items()}
+    for k in (CHILD_VARS + " " + UNIT_VARS).split():
+        e.pop(k, None)
+    if r is None:
+        return e
+    for k, v in env_file_pairs()[0]:
+        e[k.upper()] = v
+    if r.get("config_dir"):
+        e["CLAUDE_CONFIG_DIR"] = r["config_dir"]
+    ok = plain_names(CFG.get("carry_env"))
+    for k, v in sorted((r.get("carry_env") or {}).items()):
+        if k in ok and SAFE_VALUE.fullmatch(str(v)):
+            e[k.upper()] = str(v)
+    acct = (plain_names([CFG.get("account_env")]) or [""])[0]
+    if acct:
+        e.pop(acct.upper(), None)
+        if r.get("account") and SAFE_VALUE.fullmatch(str(r["account"])):
+            e[acct.upper()] = str(r["account"])
+    return e
+
+
+def npm_claude(cmd):
+    """The claude.exe that npm's claude.cmd starts, or "". npm puts the package beside its script; its install script
+    copies the native program to this place (read in Claude Code 2.1.353's package). Where that did not run, a text
+    file lies there: a program begins with MZ."""
+    if os.path.basename(cmd).lower() != "claude.cmd":
+        return ""
+    p = os.path.join(os.path.dirname(cmd), "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe")
+    try:
+        with open(p, "rb") as f:
+            return p if f.read(2) == b"MZ" else ""
+    except OSError:
+        return ""
+
+
+def win_program(word, env, key):
+    """The program a start line names, as the whole path of an .exe -> (path, "") or (None, why). A bare name is looked
+    for in the whole folders of PATH alone, by our own hand: Windows itself looks first in the folder it stands in,
+    which would be the session's, and a claude.exe or claude.cmd lying in a project must never run. A .cmd or .bat is
+    not started: it runs through cmd.exe, which reads the arguments a second time by rules of its own. Where it is the
+    claude.cmd of an npm install, the claude.exe that script starts is started itself (npm_claude)."""
+    shown = "a word of the form NAME=value" if "=" in word else f"`{word}`"
+    step = (f"Next step: set {key} in {CFG_FILE} to the whole path of claude.exe (Claude Code's own installer puts it at "
+            f"{os.path.join(HOME, '.local', 'bin', 'claude.exe')}), then run revive again.")
+    if "/" in word or "\\" in word or os.path.splitdrive(word)[0]:
+        p = os.path.expanduser(os.path.expandvars(word))
+        if not win_full(p):
+            return None, f"{key} names {shown}, which is not a whole path. {step}"
+        found = [p] if p.lower().endswith((".exe", ".cmd", ".bat")) else [p + ".exe"]
+    else:
+        folders = [d.strip('"') for d in str(env.get("PATH") or "").split(os.pathsep)]
+        ends = ("",) if word.lower().endswith((".exe", ".cmd", ".bat")) else (".exe",)
+        found = [os.path.join(d, word + x) for d in folders if d and win_full(d) for x in ends]
+        if word.lower() in ("claude", "claude.exe"):
+            found.append(os.path.join(HOME, ".local", "bin", "claude.exe"))
+        if ends == (".exe",):
+            found += [os.path.join(d, word + x) for d in folders if d and win_full(d) for x in (".cmd", ".bat")]
+    for p in found:
+        if os.path.isfile(p):
+            if not p.lower().endswith(".exe"):
+                own = npm_claude(p)
+                if own:
+                    return own, ""
+                return None, (f"{shown} is {p}, a script that runs through cmd.exe, which reads a session's words a second "
+                              "time: revive does not start this kind of install yet. Next step: if Claude Code's own "
+                              f"claude.exe is on this computer too, set {key} in {CFG_FILE} to its whole path, then run "
+                              "revive again; if not, start the session yourself, with claude --resume in its folder.")
+            return p, ""
+    return None, f"{shown} was not found" + (f" in the folders of PATH. {step}" if len(found) != 1 else f". {step}")
+
+
+def win_line(r, env):
+    """The one command that starts this session again, as a list -> (words, "") or (None, why). The order is Linux's
+    (claude_words). A line of the person's is split as Windows splits a command line, then filled: a value never
+    makes a word more, and {flags} as a word of its own becomes the flags, one word each."""
+    vals, tail = fill_values(r), []
+    if CFG.get("start_command"):
+        key, text = "start_command", CFG["start_command"]
+    elif r.get("account") and CFG.get("account_command"):
+        key, text = "account_command", CFG["account_command"]
+    else:
+        key, text = "claude_command", CFG.get("claude_command") or "claude"
+    text = str(text).strip()
+    if key != "start_command":
+        tail = flags_of(r) + ((["--name", r["name"]] if r.get("name") and not has_name_flag(r) else [])
+                              if r.get("fresh") else ["--resume", r["session_id"]])
+
+    def put(m):
+        k = m.group(1)
+        return subprocess.list2cmdline(flags_of(r)) if k == "flags" else str(vals[k]) if k in vals else m.group(0)
+    words = []
+    for w in ([text] if os.path.isfile(text) else winapi().split(text) if text else ["claude"]):
+        words += flags_of(r) if w == "{flags}" else [re.sub(r"\{(\w+)\}", put, w)]
+    prog, why = win_program(words[0], env, key) if words else (None, f"{key} holds no word")
+    return (None, why) if prog is None else ([prog] + words[1:] + tail, "")
+
+
+def win_shown(r):
+    """a dry run's start line: the value of each word NAME=value is not shown (G2.56) -> (line, how many hidden)"""
+    words, why = win_line(r, win_env(r))
+    if words is None:
+        return f"cannot be started: {why}", 0
+    shown = [re.sub(r"=.*", "=(set)", w, flags=re.S) if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.+", w, re.S) else w
+             for w in words]
+    return subprocess.list2cmdline(shown), sum(a != b for a, b in zip(words, shown))
+
+
+def win_conversation(r):
+    """This session's conversation file -> ("there", when it was last written), ("none", None), or ("unread", why)"""
+    base = os.path.join(r.get("config_dir") or os.path.join(HOME, ".claude"), "projects")
+    newest, unread = None, ""
+    try:
+        folders = os.listdir(base)
+    except FileNotFoundError:
+        return "none", None
+    except OSError as e:
+        return "unread", unread_why(e)
+    for d in folders:
+        try:
+            t = os.stat(os.path.join(base, d, r["session_id"] + ".jsonl")).st_mtime
+            newest = t if newest is None else max(newest, t)
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError as e:
+            unread = unread_why(e)
+    return ("there", newest) if newest is not None else ("unread", unread) if unread else ("none", None)
+
+
+def win_guard(r, P):
+    """"" or why this session is not started now: G1.38's guard. A claude.exe of this account that Windows does not let
+    this account open reads as another's, so a conversation written a moment ago may be in use out of sight. One
+    written before this sign-in began is let through only where every claude.exe that runs, in any sign-in, was read as
+    this account's own (and so holds no session that starts here): an ssh sign-in of this account can have begun
+    before this one and still hold its session, and its claude.exe can be one that Windows refuses to open."""
+    st, at = win_conversation(r)
+    if st == "unread":
+        return f"when its conversation was last written could not be read ({at}), so whether it is in use is not known"
+    if st == "none":
+        return ""
+    began = winapi().logon_time()[0]
+    age = time.time() - at
+    seen_all = not any(is_claude(name) and whose != "mine" for _, whose, name in P.values())
+    if age >= WIN_GUARD_S or (began is not None and at < began and seen_all):
+        return ""
+    n, left = max(0, int(age // 60)), max(1, int(-(-(WIN_GUARD_S - max(0.0, age)) // 60)))
+    return (f"its conversation was written {n} minute{'' if n == 1 else 's'} ago; it may be running where this account "
+            "cannot look"
+            + ("" if seen_all else " (another Claude Code on this computer could not be read)")
+            + f". If nobody uses it, run revive again in {left} minute{'' if left == 1 else 's'}; it then starts")
+
+
+def win_unseen(P):
+    """G1.43 (T290): where skip_cwd_prefix is set, no claude.exe is read on Windows, so any that runs may hold any session
+    of the record: -> the line that says so, or "". Not those this tool's own starts brought up, known by their marks."""
+    if not CFG.get("skip_cwd_prefix"):
+        return ""
+    try:
+        marks = [win_mark(f[:-5]) for f in os.listdir(launch_dir()) if f.endswith(".mark")]
+    except OSError:
+        marks = []
+    ours = {claude_under(m["spawned"], P) for m in marks if m.get("spawned")}
+    there = [p for p, (pp, whose, name) in sorted(P.items()) if is_claude(name) and whose != "other" and p not in ours
+             and not is_claude(P.get(pp, (0, None, ""))[2])]
+    return "" if not there else (
+        f"Claude Code runs (process {', '.join(map(str, there))}), and while skip_cwd_prefix is set Tardigrade reads no "
+        "Claude Code on Windows, so it may be this session; it is not started beside it. Close that one, or empty "
+        "skip_cwd_prefix, then run revive again.")
+
+
+def win_claim(sid):
+    """This start's own claim on a session, held from before the reads that say it does not run until its program ends:
+    the mark file's lock, far past its end, so the file reads as before -> its descriptor, or None where another holds
+    it. The system frees it with its holder."""
+    fd = os.open(mark_path(sid), os.O_RDWR)
+    try:
+        if msvcrt is not None:
+            os.lseek(fd, 1 << 30, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except OSError as e:
+        os.close(fd)
+        if e.errno in LOCK_HELD:
+            return None
+        raise
+
+
+def win_mark(sid):
+    """How far the last start of this session came, by its mark -> {word: number or text}; {} where there is none"""
+    out = {}
+    try:
+        with open(mark_path(sid), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                w = line.split()
+                if len(w) > 1:
+                    out[w[0]] = w[1] if w[0] == "refused" else int(w[1]) if w[1].isdigit() else 0
+    except OSError:
+        pass
+    return out
+
+
+def win_mark_add(sid, text):
+    try:
+        with open(mark_path(sid), "a", encoding="utf-8", errors="strict", newline="\n") as f:
+            f.write(text + "\n")
+    except OSError:
+        pass
+
+
+def win_mark_new(sid):
+    """A mark of this revive's own, before its first start -> "" or why none could be made"""
+    p = mark_path(sid)
+    try:
+        make_private(launch_dir())
+        if os.path.lexists(p):
+            if not is_ours(p, "mark"):
+                return f"{p} is there and is not Tardigrade's, so it is left as it is"
+            fd = win_claim(sid)
+            if fd is None:
+                return "the window an earlier revive opened for it is still at work"
+            os.close(fd)
+        write_whole(p, f"start {os.getpid()}\n", 0o600)
+        return ""
+    except OSError as e:
+        return f"its mark could not be written ({e.strerror or e})"
+
+
+def launch_tab():
+    """G2.90 (T238): THE ONE STEP A TAB RUNS ON WINDOWS: `launch <session id>`. It reads the session from the record,
+    looks again that it does not run, and starts its Claude Code in this window. Only a revive's own start counts: a
+    tab that Windows Terminal opens again by itself later (it can keep its tabs) starts nothing."""
+    key = ARGS[0] if ARGS else ""
+    if not WIN or not WIN_KEY.fullmatch(key):
+        print("launch is the step that revive runs in each tab on Windows; nothing was done. To bring a session back: "
+              "revive --only and its name.")
+        return 2
+    mark = win_mark(key)
+    if "start" not in mark or "spawned" in mark or "refused" in mark or not is_ours(mark_path(key), "mark"):
+        print("No revive is waiting for this tab, so nothing was started. To bring the session back: revive --only and "
+              "its name.")
+        return 0
+    row = next((r for r in read_table()["lanes"] if r["session_id"] == key), None)
+
+    def no(word, why, fd=None):
+        win_mark_add(key, f"refused {word}")
+        if fd is not None:
+            os.close(fd)
+        print(f"Windstorm Tardigrade did not start {display(row) if row else 'this session'}: {why}")
+        return win_enter()
+    if row is None:
+        return no("row", "it is not on the record any more.")
+    if starts_nothing():
+        return no("settings", starts_nothing())
+    winapi().title("".join(c for c in display(row) if c.isprintable()))
+    fd = win_claim(key)
+    if fd is None:
+        return 0        # another window starts it now
+    win_mark_add(key, f"reached {os.getpid()}")
+    P = procs()
+    if not P.ok:
+        return no("untold", f"{P.why}, so it cannot tell whether it runs already. Run revive again in a minute.", fd)
+    if in_skip_folder(row.get("cwd", "")):
+        return no("skip", "its folder is in skip_cwd_prefix.", fd)
+    if key in running_sids(P):
+        return no("running", "it is already running.", fd)
+    dark = unread_claudes(P)
+    if unmatched(dark) or win_unseen(P):
+        return no("untold", win_unseen(P) or untold_line(dark), fd)
+    far = folder_state(row)
+    if far:
+        return no("folder", far, fd)
+    st, at = win_conversation(row)
+    row = dict(row, fresh=st == "none")
+    env = win_env(row)
+    words, why = win_line(row, env)
+    if words is None:
+        return no("program", why, fd)
+    if row["fresh"]:
+        print(f"Claude Code has no conversation for {display(row)} (nobody ever wrote in it): it starts new, with the "
+              "same name, folder and flags.", flush=True)
+    # Ctrl+C is the session's: it reaches both programs in this window, and this one only waits
+    signal.signal(signal.SIGINT, lambda *a: None)
+    try:
+        p = winapi().start(words, env, "here", row["cwd"])
+    except (OSError, ValueError) as e:
+        return no("start", f"Windows did not start {words[0]}: {getattr(e, 'strerror', None) or e}.", fd)
+    win_mark_add(key, f"spawned {p.pid}")
+    rc = p.wait()
+    win_mark_add(key, f"ended {rc & 0xFFFFFFFF} {p.pid}")
+    os.close(fd)
+    if not rc:
+        return 0
+    print(f"\nClaude Code ended with exit code {rc}; what it said is above.")
+    return win_enter()
+
+
+def win_enter():
+    """keeps the window open until the person has read it -> 0; 1 where nobody sits at it"""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return 1
+    print("Press Enter to close this window.", flush=True)
+    sys.stdin.readline()
+    return 0
+
+
+def win_open(r, how):
+    """Opens this session's window -> "tab" or "console" (what was opened), or raises OSError. Every word is the
+    tool's own: its Python, its script, `launch` and the session's id."""
+    py = sys.executable
+    if os.path.basename(py).lower() == "pythonw.exe":       # it has no window to put a session in
+        py = os.path.join(os.path.dirname(py), "python.exe")
+    words = [py, "-I", os.path.abspath(__file__), "launch", r["session_id"]]
+    local = os.environ.get("LOCALAPPDATA") or ""
+    wt = os.path.join(local, "Microsoft", "WindowsApps", "wt.exe")
+    if how == "tab" and win_full(local) and os.path.lexists(wt) and not any(";" in w for w in words):
+        try:
+            winapi().start([wt, "-w", WIN_TAB, "new-tab"] + words, win_env(), "tab", HOME)
+            return "tab"
+        except OSError as e:
+            log(f"  {display(r)}: Windows Terminal could not be started ({e.strerror or e}); it gets a console window")
+    winapi().start(words, win_env(), "console", HOME)
+    return "console"
+
+
+def win_state(r, P):
+    """How this session's start stands -> "quiet" (its window has not answered), "refused", "starting", "up" (it runs
+    and has not loaded), "loaded", "down". Read from its mark, the process list and its own session file, never from
+    a screen."""
+    m = win_mark(r["session_id"])
+    if "refused" in m:
+        return "refused"
+    if not m.get("spawned"):
+        return "starting" if m.get("reached") else "quiet"
+    c = claude_under(m["spawned"], P)
+    if c:
+        sj = session_json(c)
+        if sj.get("sessionId") and win_paired(c, sj, P) != "no":
+            r["now_id"] = sj["sessionId"]
+            return "loaded"
+        return "up"
+    return "down" if "ended" in m or m["spawned"] not in P else "up"
+
+
+def win_still_up(r, P):
+    """A session that came back new (it had no conversation) has another id, and none before its first question is
+    answered: is the program an earlier revive started for this row still running?"""
+    m = win_mark(r["session_id"])
+    c = claude_under(m["spawned"], P) if m.get("spawned") and "ended" not in m else None
+    try:
+        return bool(c) and abs(P.made.get(c, 0) - os.stat(mark_path(r["session_id"])).st_mtime) < 30
+    except OSError:
+        return False
+
+
+def win_new_id(r, new):
+    """a session that started new has an id of its own now: its row follows it, or the next revive would start it again"""
+    fd, why = record_lock()
+    if why:
+        return log(f"  {display(r)}: its row keeps its old session id (the record's lock was not taken: {why}); the next "
+                   "record writes it under its new one")
+    try:
+        t = read_table()
+        known = any(x["session_id"] == new for x in t["lanes"])
+        t["lanes"] = [dict(x, session_id=new) if x["session_id"] == r["session_id"] else x for x in t["lanes"]
+                      if not (known and x["session_id"] == r["session_id"])]
+        write_table(t)
+    finally:
+        record_unlock(fd)
+
+
+def win_revive(boot):
+    """G2.90 (T238): a revive on Windows"""
+    rows = read_table()["lanes"]
+    if starts_nothing():
+        return nothing_started(rows, boot)
+    sess, why = winapi().session_id()
+    if not DRY and (sess is None or sess == 0):
+        log("revive: started nothing: " + ("this run has no desktop (a remote command line or a service), so nobody could "
+            "see or answer the sessions it started" if sess == 0 else f"whether this run has a desktop could not be read "
+            f"({why})") + ". Run revive in a window at the computer itself, or over Remote Desktop.")
+        return 1
+    want, rows = only_rows(rows)
+    if rows is None:
+        return 1
+    log(f"=== revive v{VERSION} (boot={boot}, dry-run={DRY}) uptime={int(uptime_s())} s, {len(rows)} to look at")
+    rows = not_twice(rows)
+    began, up_began = time.time(), uptime_s()
+    P = procs_or_end(rows, boot, None, began, up_began)
+    if P is None:
+        return 1
+    held = running_sids(P)
+    unlooked = [] if boot or want else down_not_looked_at(held)
+    dark = unread_claudes(P)
+    maybe = {r["session_id"] for r in cannot_tell_rows(dark, [r for r in rows if r["session_id"] not in held])}
+    EXIT_SIDS[:], HISTORY_SAY[:] = [r["session_id"] for r in rows if r["session_id"] not in held
+                                    and not in_skip_folder(r.get("cwd", ""))], [True]
+    report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": []}
+    as_if_down = DRY and "--all" in ARGS
+    todo, kept, hidden = [], [], 0
+
+    def keep(r, why, key):
+        log(f"skip  {display(r)}: not started: {why}")
+        report.setdefault("not_started", {})[display(r)] = why
+        report.setdefault(key, []).append(display(r))
+        kept.append(r)
+    for r in rows:
+        nm, sid = display(r), r["session_id"]
+        if in_skip_folder(r.get("cwd", "")):
+            log(f"skip  {nm}: its folder is in skip_cwd_prefix, or whether it is could not be read; left alone, never started")
+            report["left_out"].append(nm)
+            continue
+        if not as_if_down:
+            if sid in held or win_still_up(r, P):
+                log(f"skip  {nm}: already running on this machine")
+                report["skipped"].append(nm)
+                continue
+            if sid in maybe or win_unseen(P):
+                log(f"skip  {nm}: cannot tell whether it is running. " + (win_unseen(P) or untold_line(dark)))
+                report.setdefault("cannot_tell_rows", []).append(nm)
+                continue
+            ex = 0 if want == sid else exited_at(r)
+            if ex:
+                log(f"skip  {nm}: its owner ended it with /exit at {time.strftime('%Y-%m-%d %H:%M', time.localtime(ex))}"
+                    + (f". To bring it back anyway: revive --only {sid}" if want else ""))
+                report["ended"].append(nm)
+                continue
+        ep = print_run(r)
+        if ep:
+            log(f"skip  {nm}: its conversation is a print-mode or SDK run (entrypoint {ep}), not a session a person sits "
+                "in; it is never started (G2.47)")
+            report["left_out"].append(nm)
+            continue
+        if not WIN_KEY.fullmatch(sid):
+            keep(r, "its session id holds characters Claude Code never writes in one", "unread")
+            continue
+        far = folder_state(r)
+        if far:
+            keep(r, far, "folder")
+            continue
+        near = "" if as_if_down else win_guard(r, P)
+        if near:
+            keep(r, near, "guarded")
+            continue
+        log(f"start {nm} ({sid[:8]}, {r['mode']}, {r.get('model') or 'default model'}) in {r['cwd']}"
+            + (f"  [account {r['account']}]" if r.get("account") else ""))
+        if DRY:
+            shown, n = win_shown(dict(r, fresh=win_conversation(r)[0] == "none"))
+            hidden += n
+            log(f"      its own tab   {shown}")
+            if "--start-file" in ARGS:
+                print("      (Windows has no start file: the tab runs " + subprocess.list2cmdline(
+                    [sys.executable, "-I", os.path.abspath(__file__), "launch", sid]) + ")")
+        todo.append(r)
+    if DRY:
+        if hidden:
+            log(NOT_SHOWN)
+        say_unlooked(unlooked)
+        return 0
+    prog = {"pid": os.getpid(), "boot": boot_id(), "began": int(began), "uptime_at_start": int(up_began),
+            "total": len(todo), "back": 0, "done": False, "boot_run": boot, "user_up_s": None,
+            "boot_wait_s": int(float(CFG["boot_wait_s"])),
+            "sessions": {r["session_id"]: {"name": display(r), "state": "waiting", "place": ""} for r in todo}}
+    for r in kept:
+        prog["sessions"][r["session_id"]] = {"name": display(r), "state": "not_started", "place": ""}
+    write_progress(prog)
+    quiet = float(CFG["settle_s"]) if TESTING else max(WIN_QUIET_S, float(CFG["settle_s"]))
+    nap = 0.2 if TESTING else 2
+    flight = {}         # session id -> [row, how its window was opened, when, how it stands]
+
+    def look():
+        """one look at every window opened; -> how many have neither started their program nor ended"""
+        Q = procs()
+        if not Q.ok:
+            return sum(f[3] in ("quiet", "starting") for f in flight.values())
+        for sid, f in flight.items():
+            r, how, at, was = f
+            if was in ("refused", "failed"):
+                continue
+            now = win_state(r, Q)
+            if now == "quiet" and time.time() - at >= quiet:
+                if how == "tab":
+                    log(f"  {display(r)}: its tab did not answer in {quiet:g} s; it gets a console window of its own")
+                    try:
+                        f[1], f[2] = win_open(r, "console"), time.time()
+                        continue
+                    except OSError as e:
+                        log(f"  {display(r)}: no window could be opened ({e.strerror or e})")
+                now = "failed"
+            if now != was:
+                f[3] = now
+                prog["sessions"][sid]["state"] = {"quiet": "waiting", "refused": "not_started", "down": "up"}.get(now, now)
+                if now == "loaded":
+                    log(f"  {display(r)}: loaded")
+                    if r["now_id"] != sid:
+                        win_new_id(r, r["now_id"])
+                elif now == "up":
+                    log(f"  {display(r)}: up")
+                write_progress(prog)
+        return sum(f[3] in ("quiet", "starting") for f in flight.values())
+    cut = ""
+    for n, r in enumerate(todo):
+        nm, sid = display(r), r["session_id"]
+        while look() >= (1 if n == 1 else max(1, int(float(CFG.get("starts_at_once") or 1)))):
+            time.sleep(nap)         # the first tab makes the window the others go into
+        pace()
+        P = procs()
+        end = time.time() + float(CFG["retry_min"]) * 60
+        while not P.ok and time.time() < end:
+            log(f"  {P.why}: cannot tell whether {nm} already runs; it reads again in {float(CFG['retry_gap_s']):g} s")
+            time.sleep(float(CFG["retry_gap_s"]))
+            P = procs()
+        if not P.ok:
+            cut = P.why
+            for x in todo[n:]:
+                keep(x, f"could not tell whether it runs ({P.why})", "cannot_tell_rows")
+                prog["sessions"][x["session_id"]]["state"] = "not_started"
+            break
+        if sid in running_sids(P):
+            log(f"  {nm}: something else started it meanwhile; left alone")
+            report["skipped"].append(nm)
+            prog["sessions"][sid]["state"] = "elsewhere"
+            continue
+        bad = win_mark_new(sid)
+        try:
+            how = "" if bad else win_open(r, "tab")
+        except OSError as e:
+            bad = f"no window could be opened ({e.strerror or e})"
+        if bad:
+            log(f"  {nm}: not started: {bad}")
+            report["failed"].append(nm)
+            report.setdefault("failed_why", {})[nm] = bad
+            prog["sessions"][sid].update(state="failed", why=bad)
+            continue
+        report.setdefault("first_start", int(time.time()))
+        report["last_start"] = int(time.time())
+        flight[sid] = [r, how, time.time(), "quiet"]
+        prog["sessions"][sid]["state"] = "starting"
+        log(f"  {nm}: " + ("its tab is opened" if how == "tab" else "its console window is opened"))
+        time.sleep(float(CFG["stagger_s"]))
+    while look():
+        time.sleep(nap)
+    prog["starts_done"] = True
+    watch_s = (float(CFG["watch_min"]) if boot else min(float(CFG["watch_min"]), 3)) * 60
+    until = time.time() + watch_s
+    prog["watch_until"] = int(until)
+    write_progress(prog)
+    if any(f[3] == "up" for f in flight.values()):
+        log(f"every start is done; the sessions that came up are watched until loaded, until "
+            f"{time.strftime('%H:%M:%S', time.localtime(until))} at the latest")
+    while any(f[3] == "up" for f in flight.values()) and time.time() < until:
+        time.sleep(nap)
+        look()
+    for k in range(4):
+        P = procs()
+        if P.ok or k == 3:
+            break
+        time.sleep(float(CFG["retry_gap_s"]))
+    came, res = [], {"loaded": [], "not_loaded": [], "down_again": []}
+    for sid, (r, how, at, was) in flight.items():
+        nm = display(r)
+        if was == "refused":
+            w = win_mark(sid).get("refused")
+            why = WIN_REFUSED.get(w, "its window did not start it")
+            log(f"  {nm}: not started: {why}; its window says more")
+            if w == "running":
+                report["skipped"].append(nm)
+            elif w in ("program", "start", "row", "settings"):
+                report["failed"].append(nm)
+                report.setdefault("failed_why", {})[nm] = why
+            else:
+                report.setdefault("not_started", {})[nm] = why
+                report.setdefault({"folder": "folder", "skip": "left_out"}.get(w, "cannot_tell_rows"), []).append(nm)
+        elif was == "failed":
+            why = "its window was opened and never answered"
+            log(f"  {nm}: GAVE UP: {why}. Next step: run revive again, with --only and its name.")
+            report["failed"].append(nm)
+            report.setdefault("failed_ids", []).append({"name": nm, "session_id": sid})
+            report.setdefault("failed_why", {})[nm] = why
+        else:
+            came.append(r)
+            report["started"].append(nm)
+            if P.ok:
+                st = win_state(r, P)
+                res["loaded" if st == "loaded" else "down_again" if st == "down" else "not_loaded"].append(nm)
+    prog.update(back=len(came), done=True, ended=int(time.time()))
+    write_progress(prog)
+    report.update(at=int(time.time()), boot=boot_id(), on_record=len(rows), began=int(began),
+                  uptime_at_start=int(up_began), boot_run=boot, user_up_s=None, boot_wait_s=prog["boot_wait_s"],
+                  whole_run=not want)
+    log(f"revive: {len(came)} started, {len(report['skipped'])} already running, {len(report['failed'])} failed"
+        + not_started_count(report))
+    if came:
+        report.update(res, counted_at=int(time.time()))
+        if not P.ok:
+            report["cannot_tell"] = P.why
+            log(f"  count: cannot tell which of the {len(came)} started sessions are up ({P.why}); none is counted")
+        else:
+            log(f"count: started={len(came)} LOADED={len(res['loaded'])} UP-NOT-LOADED={len(res['not_loaded'])} "
+                f"DOWN={len(res['down_again'])}")
+        home = os.path.normcase(os.path.realpath(HOME))
+        for r in came:
+            nm = display(r)
+            if nm in res["not_loaded"]:
+                log(f"  UP-NOT-LOADED {nm}: " + (
+                    "Claude Code asks whether you trust this folder (it asks at every start in the home folder): open "
+                    "its tab and answer" if os.path.normcase(os.path.realpath(r["cwd"])) == home else
+                    "its window is open and it has not loaded (a question on its screen?): look at it"))
+            elif nm in res["down_again"]:
+                rc = win_mark(r["session_id"]).get("ended")
+                log(f"  DOWN {nm}: it started and ended again"
+                    + (f" with exit code {rc}; its window says why" if rc else ""))
+    if boot or (not want and not boot_run_can_come() and record_file_whole()):
+        write_marker(("" if boot else "by hand ") + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
+    say_unlooked(unlooked)
+    not_back = not_back_now(report)
+    report["exit_code"] = NOT_ALL_BACK if not_back or cut else 0
+    write_json(os.path.join(STATE, "last-revive.json"), report)
+    for nm, why in not_back:
+        if nm:
+            log(f"revive: exit code {NOT_ALL_BACK}: {nm} is not running: {report.get('failed_why', {}).get(nm, why)}")
+    on_done(report)
+    return report["exit_code"]
+
+
 NOT_ALL_BACK = 10      # G2.63 (T121): no other outcome of a revive ends with it; systemd 255 names no code from 8 to 63
 
 
@@ -7069,12 +7834,12 @@ def on_done(report):
     line = cmd.replace("{herdr_tabs_not_attached}", str(no_herdr))
     for k, v in counts.items():
         line = line.replace("{" + k + "}", str(v))
-    env = server_env()
+    env = win_env() if WIN else server_env()
     env.update({"TARDIGRADE_" + k.upper(): str(v) for k, v in counts.items()})
     env["TARDIGRADE_HERDR_TABS_NOT_ATTACHED"] = str(no_herdr)
     if report.get("cannot_tell"):
         env["TARDIGRADE_CANNOT_TELL"] = str(report["cannot_tell"])
-    rc = run(["/bin/sh", "-c", line], timeout=60, env=env)[0]
+    rc = winapi().shell(line, env) if WIN else run(["/bin/sh", "-c", line], timeout=60, env=env)[0]
     log(f"on_done ran (exit {rc}): " + ", ".join(f"{v} {k.replace('_', ' ').replace('needs', 'need')}"
                                                  for k, v in counts.items())
         + (f"; Herdr is not running: {no_herdr} tab(s) not attached" if no_herdr else ""))
@@ -7083,6 +7848,8 @@ def on_done(report):
 def notify(text):
     """A desktop note, when there is a desktop, and a Herdr notification where Herdr is up; never an error.
     A boot service has no desktop of its own: the env_file's display and bus are used (G2.17, G2.33)."""
+    if WIN:
+        return
     try:
         e = dict(os.environ)
         e.update(dict(env_file_pairs()[0]))
@@ -8645,6 +9412,9 @@ def own_line(verb):
     """this tool's own command line for one verb, whole: a step a person can take while this file is there. It names
     the python that is running this file, never the bare word python3: where a person ran another python because
     their python3 is older than the floor, a step with python3 in it would stop at the floor check."""
+    if WIN:         # for PowerShell (family rule 57): each path in single quotes, a quote in it doubled
+        py, me = (x.replace("'", "''") for x in (sys.executable, os.path.abspath(__file__)))
+        return f"& '{py}' -I '{me}' {verb}"
     return f"{shlex.quote(sys.executable or 'python3')} -I {shlex.quote(os.path.abspath(__file__))} {verb}"
 
 
@@ -10602,6 +11372,7 @@ WORDS = {
     "let-go": ("let-go [--dry-run]", {"--dry-run"}, (), ()),       # G1.21 (T112): no name, no other word
     "trust": ("trust, trust on, or trust off", set(), (), ("on", "off")),
     "wait": ("wait SESSION", set(), (), None),        # None: one word of any kind (the session's id)
+    "launch": ("launch SESSION", set(), (), None),      # G2.90 (T238): the step revive runs in each tab on Windows
     "adopt": ("adopt NAME, or adopt --undo NAME", {"--undo"}, (), None),     # G3.57 (T233): NAME, or the session id
 }
 
@@ -10652,7 +11423,7 @@ def words_refused(cmd, args):
     return f"{cmd}: {why}, so nothing was done. {cmd} reads: {form}.{how}"
 
 
-COMMANDS = {"wait": wait_screen, "report": report_cmd, "trust": trust_cmd, "record": record, "revive": revive, "census": census, "status": census, "open": open_windows,
+COMMANDS = {"wait": wait_screen, "report": report_cmd, "trust": trust_cmd, "record": record, "revive": revive, "launch": launch_tab, "census": census, "status": census, "open": open_windows,
             "setup": setup, "uninstall": uninstall, "let-go": let_go, "adopt": adopt_cmd}
 
 if __name__ == "__main__":
@@ -10687,7 +11458,7 @@ if __name__ == "__main__":
     os.umask(os.umask(0o022) | 0o022)
     # G3.30 (T81): a census, a report, a dry run and a bare `trust` only read; setup reads until its first write;
     # uninstall takes away and makes no folder
-    READS[0] = DRY or cmd in ("census", "status", "report", "setup", "uninstall", "adopt") or (cmd == "trust" and not ARGS)
+    READS[0] = DRY or cmd in ("census", "status", "report", "setup", "uninstall", "adopt", "launch") or (cmd == "trust" and not ARGS)
     if cmd == "open" and not os.path.lexists(STATE) and not os.path.lexists(CFG_DIR):
         READS[0] = True     # G5.29 (T125): open is not a read, but where nothing is set up it makes nothing
         print("Nothing of Tardigrade's is set up in this home, so open makes no folder or file of its own.")
