@@ -28,13 +28,21 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **On Windows, `setup` makes sessions come back by themselves (T239, #266).** It makes two scheduled tasks for your
+  account alone, with no administrator rights: one starts `revive` about 45 seconds after you sign in, one writes down
+  every 5 minutes which sessions run. It says "is set up" only after it has read both back from Task Scheduler. It
+  stops, with nothing made, where the Python it would name is the program that opens the Microsoft Store, is older than
+  3.9 or gives no answer, and where a task of the same name is not Tardigrade's. A session the sign-in run held back,
+  because it may be in use, gets one more look when its ten minutes are over. Sessions inside WSL are not in these
+  tasks: where you have a Linux there, setup prints the one step for them. Seen so far: Windows' own Task Scheduler
+  taking both tasks and setup reading them back, not yet their start at a real sign-in. `uninstall` and `census` do not
+  run on Windows yet.
 - **On Windows, `revive` brings sessions back (T238, #265).** Each recorded session that does not run comes back in
   a tab of its own, in a Windows Terminal window named tardigrade, or in a console window where Windows Terminal is
   missing: same conversation, folder, model and permission mode. Windows Terminal is given only the tool's own words and
   the session's id, so a name or a folder with a ";" in it starts that session and nothing else. The count LOADED,
-  UP-NOT-LOADED and DOWN is read from session files. Nothing starts it by itself yet, and it needs your own desktop: over
-  a remote command line it starts nothing and says so. A session whose conversation was written in the last 10 minutes
-  can be left for a later run, because it may be running where the tool cannot look. After a restart that does not
+  UP-NOT-LOADED and DOWN is read from session files. It needs your own desktop: over a remote command line it starts
+  nothing and says so. A session whose conversation was written in the last 10 minutes can be left for a later run, because it may be running where the tool cannot look. After a restart that does not
   hold back one written more than a minute before the computer started. A session that Claude Code's own files say is
   open in a Claude Code the tool is not allowed to read is never started a second time, at any age. The last line
   counts each session held back, with its reason and, for this one, in how many minutes to run revive again;

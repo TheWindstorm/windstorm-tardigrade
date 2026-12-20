@@ -172,9 +172,9 @@ if __name__ == "__main__" and sys.platform.startswith("win"):
     if sys.argv[1:2] in (["-h"], ["--help"], ["help"]):
         print(__doc__)
         sys.exit(0)
-    # G1.38 (T237), G2.90 (T238): record and revive run on Windows, and launch, the step revive runs in each tab; every
-    # other command stops here until its own row lifts it (census T241, setup T239, uninstall T240)
-    if sys.argv[1:2] not in (["record"], ["revive"], ["launch"]):
+    # G1.38 (T237), G2.90 (T238): record and revive run on Windows, and launch, the step revive runs in each tab; G5.69
+    # (T239): setup too; every other command stops here until its own row lifts it (census T241, uninstall T240)
+    if sys.argv[1:2] not in (["record"], ["revive"], ["launch"], ["setup"]):
         print(WINDOWS_WORDS)
         sys.exit(1)
 
@@ -613,9 +613,13 @@ def cut_lines(text):
     return lines
 
 
+# G5.69 (T239): on Windows a program started by a run that has no window of its own (a scheduled task) gets none either
+NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+
+
 def run(argv, timeout=30, env=None):
     try:
-        r = subprocess.run(argv, capture_output=True, timeout=timeout, env=env)
+        r = subprocess.run(argv, capture_output=True, timeout=timeout, env=env, **NO_WINDOW)
         return r.returncode, as_text(r.stdout)
     except (subprocess.TimeoutExpired, OSError):
         return 99, ""
@@ -624,7 +628,7 @@ def run(argv, timeout=30, env=None):
 def run_err(argv, timeout=30, env=None):
     """run(), with what the program wrote to stderr as a third answer"""
     try:
-        r = subprocess.run(argv, capture_output=True, timeout=timeout, env=env)
+        r = subprocess.run(argv, capture_output=True, timeout=timeout, env=env, **NO_WINDOW)
         return r.returncode, as_text(r.stdout), as_text(r.stderr)
     except (subprocess.TimeoutExpired, OSError):
         return 99, "", ""
@@ -1310,6 +1314,8 @@ class WinApi:
         k.LocalFree.argtypes, k.LocalFree.restype = [w.HLOCAL], w.HLOCAL
         k.ProcessIdToSessionId.argtypes = [w.DWORD, ctypes.POINTER(w.DWORD)]
         k.ProcessIdToSessionId.restype = w.BOOL
+        k.GetSystemDirectoryW.argtypes, k.GetSystemDirectoryW.restype = [w.LPWSTR, w.UINT], w.UINT
+        k.GetOEMCP.argtypes, k.GetOEMCP.restype = [], w.UINT
         k.SetConsoleTitleW.argtypes, k.SetConsoleTitleW.restype = [w.LPCWSTR], w.BOOL
         a.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
         a.OpenProcessToken.restype = w.BOOL
@@ -1410,6 +1416,54 @@ class WinApi:
         finally:
             self.k.CloseHandle(tok)
 
+    def account(self):
+        """-> (this account's own identifier (its SID, as text), "") or (None, why), from this process's own token"""
+        if self._me is None:
+            self._me = self._sid(self.k.GetCurrentProcess())
+        return self._me
+
+    def system_file(self, name):
+        """the whole path of a program in Windows' own system folder, or "" where that folder could not be read"""
+        buf = self.ct.create_unicode_buffer(300)
+        return os.path.join(buf.value, name) if self.k.GetSystemDirectoryW(buf, 300) else ""
+
+    def error_text(self, e):
+        """Windows' own words for an error, in the language it speaks here"""
+        return self.ct.FormatError(e).strip()
+
+    def schtasks(self, words):
+        """G5.69 (T239): Windows' own schtasks.exe, by its whole path, from a list -> (its exit code, its output, its
+        errors); (99, "", why) where it gave no answer. Into a pipe it writes the OEM code page, with a question mark
+        for a letter that has none there (read on a Windows 10 laptop, 2026-12-20)."""
+        exe = self.system_file("schtasks.exe")
+        if not exe:
+            return 99, "", self._err("GetSystemDirectoryW")
+        try:
+            r = subprocess.run([exe] + words, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            return 99, "", "schtasks.exe gave no answer within 60 s"
+        except OSError as e:
+            return 99, "", f"schtasks.exe could not be started ({e.strerror or e})"
+        page = f"cp{self.k.GetOEMCP()}"
+
+        def text(b):
+            try:
+                return b.decode(page, "replace").replace("\r\n", "\n")
+            except LookupError:
+                return b.decode("ascii", "replace").replace("\r\n", "\n")
+        return r.returncode, text(r.stdout), text(r.stderr)
+
+    def wsl(self):
+        """-> "yes" (this account has a Linux under WSL), "no" or "unread": asked of the registry key WSL keeps"""
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss") as k:
+                return "yes" if winreg.QueryInfoKey(k)[0] else "no"
+        except FileNotFoundError:
+            return "no"
+        except OSError:
+            return "unread"
+
     def owner(self, pid):
         """-> ("mine", "") or ("other", "") or ("unread", why): whether the process runs as this account. Only its
         token's account is read. A process Windows will not let this account open for a query (error 5,
@@ -1418,9 +1472,7 @@ class WinApi:
         (2026-12-17): a standard account got error 5 on every other account's process, 235 of 235, and opened its
         own. The limit: a process of this account whose own code took that right from its access list would be read
         as another's. Any other refusal, and a token that cannot be read after the open, is cannot tell."""
-        if self._me is None:
-            self._me = self._sid(self.k.GetCurrentProcess())
-        if not self._me[0]:
+        if not self.account()[0]:
             return "unread", "this process's own account: " + self._me[1]
         h = self.k.OpenProcess(self.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if not h:
@@ -1487,13 +1539,12 @@ class WinApi:
 
     def shell(self, line, env):
         """the person's own on_done line, through Windows' own cmd.exe by its whole path -> its exit code"""
-        buf = self.ct.create_unicode_buffer(300)
-        if not self.k.GetSystemDirectoryW(buf, 300):
+        cmd = self.system_file("cmd.exe")
+        if not cmd:
             return 127
-        cmd = os.path.join(buf.value, "cmd.exe")
         try:
             return subprocess.run(f'"{cmd}" /d /s /c "{line}"', env=env, stdin=subprocess.DEVNULL, timeout=60,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NO_WINDOW).returncode
         except (OSError, subprocess.SubprocessError):
             return 127
 
@@ -2437,6 +2488,8 @@ def life_wait():
     where this account's service manager's start or the boot service's state was not read: the rule before 0.1.11."""
     if manager_start()[0] != "read":
         return None
+    if WIN:
+        return win_life_wait()
     st = boot_service_now()
     if st is None:
         return None
@@ -2444,6 +2497,21 @@ def life_wait():
     if active == "activating" or (active == "inactive" and enabled and in_boot_window()):
         return "come"
     return "failed" if active == "failed" else ""
+
+
+def win_life_wait():
+    """life_wait() on Windows (G5.69, T239). The task starts at a sign-in at the desktop, and every sign-in has a start
+    and a marker of its own. So none will come for a remote command line (session 0), nor for a sign-in older than the
+    tasks: setup may have been run over ssh while the person sat at the desktop, and the record there goes on. Where a
+    sign-in's window passed with no run, the record goes on too: what ended before that sign-in stays on the record
+    (win_signed_out). None where the desktop could not be read."""
+    sess = winapi().session_id()[0]
+    if sess is None:
+        return None
+    d = read_json(made_list(), None) if is_ours(made_list(), "made") else None
+    at = d.get("at") if isinstance(d, dict) else None
+    older = isinstance(at, int) and at >= time.time() - uptime_s() + window_from_s()
+    return "" if sess == 0 or older or not in_boot_window() else "come"
 
 
 def boot_run_can_come():
@@ -2473,8 +2541,6 @@ def boot_run_installed():
     only not once and first)."""
     if CFG["auto_revive"]:
         return True
-    if WIN:
-        return False    # G1.38 (T237): until T239 no setup on Windows installs a sign-in run; so the record never waits
     missing, unread, _ = boot_read_now()
     if missing and not all(m.startswith(HELD_BUT) for m in missing):
         return False
@@ -3927,8 +3993,8 @@ def _record():
         # G1.26 (T152), part C: by this life's boot run where it was read; else the rule before 0.1.11
         w = life_wait() if inst else None
         if w == "come":
-            log("record: skipped (the boot run for this start of your background services has not run yet; the "
-                "record is kept as it was)")
+            log("record: skipped (the " + ("run at your sign-in" if WIN else "boot run for this start of your background "
+                "services") + " has not run yet; the record is kept as it was)")
             return skipped()
         if w == "failed":
             log("record: skipped (this start's boot run failed; the record is kept as it was until tardigrade revive "
@@ -5135,6 +5201,9 @@ def fstab_points():
 
 
 def under(path, top):
+    if WIN:         # G5.69 (T239): its own separator, and one name in any case
+        path, top = os.path.normcase(path), os.path.normcase(top)
+        return path == top or path.startswith(top.rstrip(os.sep) + os.sep)
     return path == top or path.startswith(top.rstrip("/") + "/")
 
 
@@ -6170,9 +6239,10 @@ def revive():
         signal.signal(signal.SIGTERM, boot_run_told_to_stop)        # G2.71 (T155)
     try:
         try:
-            return bring_back(boot)
+            rc = bring_back(boot)
         finally:
             free_lock(lock)
+        return second_look(lock, owner, rc) if WIN and boot and not DRY and LOOK_AGAIN else rc
     except BootRunStopped:
         boot_run_stopped(began)
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
@@ -7537,8 +7607,60 @@ def win_new_id(r, new):
         record_unlock(fd)
 
 
-def win_revive(boot):
-    """G2.90 (T238): a revive on Windows"""
+LOOK_AGAIN = []         # a sign-in run's report and the ids of the sessions its ten-minute guard held back: second_look's
+
+
+def second_look(lock, owner, rc):
+    """G5.69 (T239): THE SIGN-IN RUN LOOKS ONCE MORE, when the longest of its ten-minute waits is over: at the sessions
+    that guard held back and no other. Never a third time for one sign-in. The wait holds no lock, so a revive by hand
+    and the record go on beside it. Each session ends in one of three ways, and the log says which: it is back, it is
+    still held back, or it could not be told. -> the exit code of both looks."""
+    first, ids = LOOK_AGAIN
+    LOOK_AGAIN.clear()
+    n = len(ids)
+    wait = min(WIN_GUARD_S, max(0.0, first["guarded_until"] - time.time())) + 1
+    log(f"revive --boot: {n} session{'' if n == 1 else 's'} held back because {guarded_words({}, n).split(';')[0]}: one "
+        f"more look at {time.strftime('%H:%M:%S', time.localtime(time.time() + wait))}, the last for this sign-in")
+    time.sleep(wait)
+    read_table()
+    try:
+        took = take_lock(lock, owner)
+    except OSError as e:
+        return lock_refused(e, lock)
+    if took is not True:
+        log("revive --boot: the second look was not made (the line above says why); run revive to bring back what was "
+            "held back")
+        return rc
+    try:
+        return win_revive(True, first, ids)
+    finally:
+        free_lock(lock)
+        LOOK_AGAIN.clear()
+
+
+def both_looks(first, report):
+    """the first look's report with the second's in the place of what the second looked at again"""
+    was = set(first["guarded"])
+    out = dict(first)
+    out.pop("guarded_until", None)
+    for k, v in report.items():
+        if isinstance(v, list) and k != "guarded":
+            out[k] = list(first.get(k, [])) + v
+        elif k == "not_started":
+            continue
+        elif isinstance(v, dict):
+            out[k] = dict(first.get(k, {}), **v)
+        elif k not in ("first_start", "began", "uptime_at_start", "on_record") or k not in first:
+            out[k] = v
+    out["guarded"] = report.get("guarded", [])
+    out["not_started"] = dict({k: v for k, v in first.get("not_started", {}).items() if k not in was},
+                              **report.get("not_started", {}))
+    return out
+
+
+def win_revive(boot, first=None, ids=()):
+    """G2.90 (T238): a revive on Windows. first: the report of the look before this one, and ids: the sessions it looks
+    at again, and no other (second_look)"""
     rows = read_table()["lanes"]
     if starts_nothing():
         return nothing_started(rows, boot)
@@ -7551,7 +7673,10 @@ def win_revive(boot):
     want, rows = only_rows(rows)
     if rows is None:
         return 1
-    log(f"=== revive v{VERSION} (boot={boot}, dry-run={DRY}) uptime={int(uptime_s())} s, {len(rows)} to look at")
+    if first:
+        rows = [r for r in rows if r["session_id"] in ids]
+    log(f"=== revive v{VERSION} (boot={boot}, dry-run={DRY}) uptime={int(uptime_s())} s, {len(rows)} to look at"
+        + (" again" if first else ""))
     rows = not_twice(rows)
     began, up_began = time.time(), uptime_s()
     P = procs_or_end(rows, boot, None, began, up_began)
@@ -7559,13 +7684,17 @@ def win_revive(boot):
         return 1
     held = running_sids(P)
     unlooked = [] if boot or want else down_not_looked_at(held)
+    if boot and not first:
+        log(f"this run is the task at your sign-in; that began {int(uptime_s() - window_from_s())} s ago, the task's own wait "
+            f"of {int(float(CFG['boot_wait_s']))} s (boot_wait_s) in it" if manager_start()[0] == "read" else
+            "this run is the task at your sign-in")
     dark = unread_claudes(P)
     maybe = {r["session_id"] for r in cannot_tell_rows(dark, [r for r in rows if r["session_id"] not in held])}
     EXIT_SIDS[:], HISTORY_SAY[:] = [r["session_id"] for r in rows if r["session_id"] not in held
                                     and not in_skip_folder(r.get("cwd", ""))], [True]
     report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": []}
     as_if_down = DRY and "--all" in ARGS
-    todo, kept, hidden = [], [], 0
+    todo, kept, waits, hidden = [], [], [], 0
 
     def keep(r, why, key):
         log(f"skip  {display(r)}: not started: {why}")
@@ -7610,6 +7739,7 @@ def win_revive(boot):
         if near:
             keep(r, near, "guarded")
             report["guarded_until"] = max(report.get("guarded_until") or 0, int(over or 0))
+            waits.append(sid)
             continue
         log(f"start {nm} ({sid[:8]}, {r['mode']}, {r.get('model') or 'default model'}) in {r['cwd']}"
             + (f"  [account {r['account']}]" if r.get("account") else ""))
@@ -7803,6 +7933,17 @@ def win_revive(boot):
     if boot or (not want and not boot_run_can_come() and record_file_whole()):
         write_marker(("" if boot else "by hand ") + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
     say_unlooked(unlooked)
+    if first:
+        back, held_back = len(report["started"]) + len(report["skipped"]), len(report.get("guarded", []))
+        ended = len(ids) - len(rows) + len(report["ended"])
+        rest = len(ids) - back - held_back - ended
+        log(f"revive --boot: the second look is done: {back} back, {held_back} still held back (the line of each says why)"
+            + (f", {ended} ended by its owner or off the record since" if ended else "")
+            + (f", {rest} not started for another reason or could not be told (the line of each says why)" if rest else "")
+            + (". Run revive to look again" if held_back or rest else ""))
+        report = both_looks(first, report)
+    elif boot and report.get("guarded_until"):
+        LOOK_AGAIN[:] = [report, waits]
     not_back = not_back_now(report)
     report["exit_code"] = NOT_ALL_BACK if not_back or cut else 0
     write_json(os.path.join(STATE, "last-revive.json"), report)
@@ -8886,6 +9027,20 @@ def cannot_carry(py, script):
         except UnicodeEncodeError:
             return False
         return bool(v) and not any(ord(c) < 32 or ord(c) == 127 for c in v)
+    if WIN:
+        for what, v in (("Tardigrade's installed copy", script), ("the Python that ran setup", py)):
+            found = [] if text(v) else ["a control character or is not text"]
+            found += [name for c, name in ((";", "a semicolon (Windows Terminal ends a command there)"),
+                                           ("%", "a percent sign (Task Scheduler reads a variable there)"),
+                                           ("$(", "a dollar sign before a parenthesis (Task Scheduler reads a variable there)"))
+                      if c in v]
+            if found:
+                return (f"NOT set up: a scheduled task cannot carry the path of {what}, {shown(v)}: it holds "
+                        + " and ".join(found) + "." + tail + (
+                            " Run setup with a Python whose path holds none of these." if v is py else " The copy lies "
+                            "under your user folder, so Tardigrade can be set up only in an account whose folder's path "
+                            "holds none."))
+        return ""
     kind = "launchd" if MAC else "systemd service"
     if not text(script):
         return (f"NOT set up: a {kind} file cannot carry the path of Tardigrade's installed copy, {shown(script)}: it "
@@ -8944,6 +9099,140 @@ WantedBy=timers.target
 """
     return {"windstorm-tardigrade-revive.service": revive_unit, "windstorm-tardigrade-record.service": record_unit,
             "windstorm-tardigrade-record.timer": timer}
+
+
+# G5.69 (T239): THE TWO SCHEDULED TASKS ON WINDOWS, this account's alone: its identifier is in their names
+WIN_TASKS = (("revive", "the sign-in task"), ("record", "the record task"))
+TASK_MARK = "Windstorm Tardigrade: "        # the first words of each one's description: a task without them is not ours
+
+
+def task_name(kind, sid):
+    """the task's name; the tests' own tasks carry the tag of their run"""
+    tag = os.environ.get("TARDIGRADE_FAKE_TASK_TAG", "") if TESTING else ""
+    return f"Windstorm Tardigrade {kind} {sid}" + (f" {tag}" if tag else "")
+
+
+def task_words(script, kind):
+    """a task's arguments as one line, quoted as Windows reads a program's words"""
+    return subprocess.list2cmdline(["-I", script] + (["revive", "--boot"] if kind == "revive" else ["record"]))
+
+
+def task_xml(kind, py, script, sid):
+    """one task as Task Scheduler reads it: at this account's own sign-in (revive), or every 5 minutes (record); with the
+    account's own rights, on its own desktop, on battery too, never twice at once. The sign-in task has no time limit and
+    the priority a program you start has: the sessions it starts have it from it."""
+    from xml.sax.saxutils import escape
+    trigger = (f"<LogonTrigger><Enabled>true</Enabled><UserId>{sid}</UserId>"
+               f"<Delay>PT{int(float(CFG['boot_wait_s']))}S</Delay></LogonTrigger>" if kind == "revive" else
+               "<TimeTrigger><Repetition><Interval>PT5M</Interval></Repetition><StartBoundary>"
+               + ("2099" if TESTING and os.environ.get("TARDIGRADE_FAKE_TASK_TAG") else "2026")
+               + "-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger>")
+    about = TASK_MARK + ("bring Claude Code sessions back after you sign in, never a second copy" if kind == "revive" else
+                         "write down the live Claude Code sessions (reads only)")
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<RegistrationInfo><Description>{about}</Description></RegistrationInfo>
+<Triggers>{trigger}</Triggers>
+<Principals><Principal id="Author"><UserId>{sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><Enabled>true</Enabled><ExecutionTimeLimit>{"PT0S" if kind == "revive" else "PT10M"}</ExecutionTimeLimit><Priority>{5 if kind == "revive" else 7}</Priority></Settings>
+<Actions Context="Author"><Exec><Command>{escape(py)}</Command><Arguments>{escape(task_words(script, kind))}</Arguments></Exec></Actions>
+</Task>
+"""
+
+
+def like_written(meant, got):
+    """is got the text meant, as schtasks prints it? A letter outside ASCII comes back as another one or a question mark
+    (its output is in a code page), so each such letter is read as any one or two; every other character is compared"""
+    return re.fullmatch("".join(re.escape(c) if ord(c) < 128 else ".{1,2}" for c in meant), got or "", re.S) is not None
+
+
+def task_read(name):
+    """One read of a scheduled task -> ("there", what it holds) or ("gone", "") or ("unread", why). Gone only where
+    Windows answers with its own words for "file not found", or where its whole list was read and has no such name."""
+    rc, out, err = winapi().schtasks(["/Query", "/TN", name, "/XML"])
+    if rc == 0:
+        import xml.etree.ElementTree as ET
+        at = out.find("<Task")
+        try:
+            root = ET.fromstring(re.sub(r'\sxmlns="[^"]*"', "", out[at:], count=1)) if at >= 0 else None
+        except ET.ParseError:
+            root = None
+        return ("unread", "Task Scheduler's answer about it was not the task") if root is None else ("there", root)
+    if rc == 99:
+        return "unread", err
+    said = " ".join((out + " " + err).split())
+    missing = winapi().error_text(2)
+    if missing and re.search("".join(re.escape(c) if ord(c) < 128 else ".{1,2}" for c in missing), said, re.S):
+        return "gone", ""
+    rc2, out2, err2 = winapi().schtasks(["/Query", "/FO", "CSV", "/NH"])
+    if rc2 == 0 and out2.strip() and name not in out2:
+        return "gone", ""
+    return "unread", f"schtasks ended with exit code {rc}" + (f" (\"{said[:200]}\")" if said else "")
+
+
+def task_text(root, path):
+    return (root.findtext(path) or "").strip()
+
+
+def task_ours(root):
+    return task_text(root, "RegistrationInfo/Description").startswith(TASK_MARK)
+
+
+def task_faults(kind, root, py, script):
+    """what keeps this task from doing what setup made it for, in words; empty where it is as setup wrote it"""
+    out = []
+    if task_text(root, "Settings/Enabled").lower() == "false":
+        out.append("is switched off in Task Scheduler")
+    trig = [t for t in root.findall("Triggers/" + ("LogonTrigger" if kind == "revive" else "TimeTrigger"))
+            if task_text(t, "Enabled").lower() != "false"
+            and (kind == "revive" or task_text(t, "Repetition/Interval") == "PT5M")]
+    if not trig:
+        out.append("has no working start at your sign-in" if kind == "revive" else "does not run every 5 minutes")
+    if task_text(root, "Principals/Principal/LogonType") != "InteractiveToken":
+        out.append("does not run on your desktop")
+    does = list(root.find("Actions")) if root.find("Actions") is not None else []
+    if len(does) != 1 or does[0].tag != "Exec" or not like_written(py, task_text(does[0], "Command")) \
+            or not like_written(task_words(script, kind), task_text(does[0], "Arguments")):
+        out.append("does not start what setup wrote")
+    return out
+
+
+def win_will_refuse():
+    """G5.69 (T239): what would stop the two tasks, read before the first write -> None, or (the line, its step)"""
+    sid, why = winapi().account()
+    if not sid:
+        return f"NOT set up: which account this is could not be read ({why}).", "run setup again in a minute"
+    for kind, what in WIN_TASKS:
+        state, got = task_read(task_name(kind, sid))
+        if state == "unread":
+            return (f"NOT set up: whether {what} is there already could not be read: {got}.",
+                    "run setup again once Task Scheduler answers")
+        if state == "there" and not task_ours(got):
+            return (f"NOT set up: Task Scheduler holds a task named \"{task_name(kind, sid)}\" that Tardigrade does not know "
+                    "as its own, and setup does not write over it.",
+                    "rename that task in Task Scheduler or remove it, then run setup again")
+    return None
+
+
+def make_tasks(py, script):
+    """gives Task Scheduler the two tasks, from a file each that is taken away again -> None, or (what was not taken and
+    why, what was taken before it)"""
+    sid, took = winapi().account()[0], []
+    for kind, what in WIN_TASKS:
+        f = os.path.join(STATE, f"task-{kind}.xml")
+        write_whole(f, task_xml(kind, py, script, sid).encode("utf-16", "strict"), 0o600)
+        try:
+            rc, out, err = winapi().schtasks(["/Create", "/TN", task_name(kind, sid), "/XML", f, "/F"])
+        finally:
+            try:
+                os.remove(f)
+            except OSError:
+                pass            # held by another program for a moment: the next setup writes over it
+        if rc != 0:
+            said = " ".join((err or out).split())[:300]
+            return f"Task Scheduler did not take {what} (exit {rc}" + (f": \"{said}\"" if said else "") + ")", took
+        took.append(what)
+    return None
 
 
 def job_words(label, py, script):
@@ -9037,6 +9326,46 @@ def meets_floor(py):
         return False
 
 
+def win_answers(py):
+    """G5.69 (T239): how a program answers when asked which Python it is -> ("yes" or "old", its version), ("stand-in", "")
+    for the program Windows puts under the name python.exe, which opens the Microsoft Store, or ("unread", why)"""
+    try:
+        r = subprocess.run([py, "-I", "-c", "import sys; print('.'.join(map(str, sys.version_info[:3])))"],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        return "unread", "it gave no answer within 60 s"
+    except (OSError, ValueError) as e:
+        return "unread", f"it could not be started ({getattr(e, 'strerror', None) or e})"
+    said = as_text(r.stdout).strip()
+    if r.returncode == 0 and re.fullmatch(r"\d+\.\d+\.\d+", said):
+        return ("yes" if vkey(said)[:2] >= FLOOR else "old"), said
+    if r.returncode == 9009 or "Python was not found" in as_text(r.stdout) + as_text(r.stderr):
+        return "stand-in", ""
+    return "unread", f"it ended with exit code {r.returncode} and gave no version"
+
+
+def win_python():
+    """G5.69 (T239): stored_python() on Windows. What decides is how the program answers, never the folder it lies in.
+    The tasks name pythonw.exe beside it, where that answers as the same Python: it opens no window."""
+    ran = sys.executable or ""
+    want = os.path.expanduser(str(CFG.get("python") or "")) or ran
+    floor = "%d.%d" % FLOOR
+    state, said = win_answers(want) if win_full(want) else ("unread", "it is not a whole path")
+    if state != "yes":
+        why = (f"it is Python {said}, older than {floor}" if state == "old" else
+               "it is not a Python: it is the program Windows puts under that name, which opens the Microsoft Store"
+               if state == "stand-in" else f"whether it is a Python could not be read: {said}")
+        step = (f"correct `python` in {os.path.join(CFG_DIR, 'config.json')} or take it out, then run setup again"
+                if want != ran else f"run setup with the python.exe of a Python {floor} or newer, by its whole path")
+        return ran, "", "", (f"NOT set up: the tasks would run with {want}, and {why}. {NOTHING_MADE}{of_the_copy()} Next "
+                             f"step: {step}.")
+    quiet = os.path.join(os.path.dirname(want), "pythonw.exe")
+    if os.path.basename(want).lower() == "pythonw.exe" or (os.path.lexists(quiet) and win_answers(quiet) == (state, said)):
+        return ran, (want if os.path.basename(want).lower() == "pythonw.exe" else quiet), "", ""
+    return ran, want, (f"No pythonw.exe beside {want} answered as the same Python, so the two tasks run {want}: a black "
+                       "window shows for a moment every 5 minutes."), ""
+
+
 def stored_python():
     """G5.26 (T101): the python that setup writes into the units and the launchd files. -> (the python that runs
     this setup, the one to write, a line to say when they differ, a stop). The path as the person ran it, not
@@ -9044,6 +9373,8 @@ def stored_python():
     (the name that stays when Xcode moves), a Homebrew python by its opt or bin folder, never by its Cellar; for a
     version folder (pyenv, mise, asdf, a conda package folder) the system's python3 where that meets the floor.
     Where there is no such python, setup stops before its first write; the `python` setting is the person's word."""
+    if WIN:
+        return win_python()
     ran = sys.executable or shutil.which("python3") or SYSTEM_PY
     floor = "%d.%d" % FLOOR
     cfgf = os.path.join(CFG_DIR, "config.json")
@@ -9156,11 +9487,20 @@ def setup():
     if cannot:          # G5.31: a path the service file cannot carry stops setup before its first write
         print(cannot)
         return 1
+    if "--print-units" in ARGS and WIN:
+        sid, why = winapi().account()
+        for kind, _ in WIN_TASKS if sid else ():
+            print(f"### {task_name(kind, sid)}\n{task_xml(kind, py or ran, script, sid)}")
+        if not sid:
+            print(f"Which account this is could not be read ({why}), so the tasks are not shown.")
+        return 0 if sid else 3
     if "--print-units" in ARGS:
         for name, text in units(py or ran, script).items():
             print(f"### {name}\n{text}")
         return 0
-    if not CFG["tmux"]:
+    if WIN:
+        pass        # no tmux there: each session has a window of its own
+    elif not CFG["tmux"]:
         print("tmux is not installed. Tardigrade starts sessions inside tmux, so they outlive their windows." + of_the_copy() + "\n"
               + tmux_install())
         return 1
@@ -9203,9 +9543,9 @@ def setup():
         print("Move them out of the way, then run setup again. " + NOTHING_MADE if not of_the_copy() else
               NOTHING_MADE + of_the_copy() + " Move the files named above out of the way, then run setup again.")
         return 1
-    refused = will_refuse()
+    refused = win_will_refuse() if WIN else will_refuse()
     if refused:         # G5.17 (a), G5.22: the stop comes before the first write, and a dry run says it too
-        step = unread_step()
+        refused, step = refused if WIN else (refused, unread_step())
         print(refused + " " + NOTHING_MADE + of_the_copy() + " " + step[0].upper() + step[1:] + ".")
         return 1
     if CFG_READ["state"] == "unread":       # G5.36 (T143): the person's file is not written over, and nothing else is either
@@ -9230,11 +9570,16 @@ def setup():
         "a copy whose version could not be read" if had else "none")
     new, older = not_there_yet(), read_made()       # G3.26 (T73): read before the first write
     if DRY:
-        print(f"would copy this script to {script}, install the boot service and the 5-minute record timer, and record once")
+        print(f"would copy this script to {script}, " + (
+            "make two scheduled tasks for this account alone (one brings sessions back after you sign in, one writes down "
+            "every 5 minutes which run), both with no administrator rights," if WIN else
+            "install the boot service and the 5-minute record timer,") + " and record once")
         print(f"this script is version {VERSION}; installed now: {before}")
         if py_note:
             print(py_note)
-        if not MAC:
+        if WIN:
+            print("their names: " + " and ".join(task_name(k, winapi().account()[0]) for k, _ in WIN_TASKS))
+        elif not MAC:
             print("would have `systemctl --user enable` make its two links: "
                   + " and ".join(link for link, _ in wants_links()))
         if new:
@@ -9278,7 +9623,7 @@ def setup_writes(script, py, new, older, before, py_note):
     reload_rc = 0
     if MAC:
         os.makedirs(os.path.join(HOME, "Library", "LaunchAgents"), exist_ok=True)
-    else:
+    elif not WIN:
         os.makedirs(os.path.join(HOME, ".config", "systemd", "user"), exist_ok=True)
     source = from_kept(setup_from() if os.path.abspath(__file__) == script else os.path.abspath(__file__))
     unread_made = write_made(new, older, source)    # kept from the first folder on: a setup that stops later has left its list
@@ -9325,6 +9670,13 @@ def setup_writes(script, py, new, older, before, py_note):
                   "they may be loaded then. Run setup again: it ends by reading what is loaded. To take them "
                   "off, run uninstall.")
             return code
+    elif WIN:
+        refused = make_tasks(py, script)
+        if refused:
+            print(f"NOT set up: {refused[0]}. Nothing comes back by itself yet."
+                  + (f" It took {refused[1][0]} before that, and that stays." if refused[1] else "")
+                  + f" The copy {script} is written. Next step: run setup again once Task Scheduler takes it.")
+            return 1
     else:
         ud = os.path.join(HOME, ".config", "systemd", "user")
         os.makedirs(ud, exist_ok=True)
@@ -9339,7 +9691,7 @@ def setup_writes(script, py, new, older, before, py_note):
         print(f"The folder {p}, which setup made, could not be read ({why}): it stays on setup's list of the folders "
               f"it made ({made_list()}), so that uninstall names it.")
     # an earlier setup under a wide-open umask left these writable by others: close what is ours (G3.29)
-    for p, kind in [(INSTALL_DIR, "")] + our_places(script):
+    for p, kind in [] if WIN else [(INSTALL_DIR, "")] + our_places(script):
         try:
             if is_link(p) or not (os.path.isdir(p) if not kind else is_ours(p, kind)):
                 continue
@@ -9372,6 +9724,10 @@ def setup_writes(script, py, new, older, before, py_note):
     print(seen)
     for line in YOURS:
         print(line)
+    if missing and WIN:
+        print("NOT set up: " + "; ".join(missing) + ". Run setup again; if this line comes back, tell the maintainer what "
+              "it says.")
+        return 1
     if missing:
         other = [m for m in missing if m.startswith((NOT_AS_WRITTEN, HELD_BUT))]
         theirs_only = bool(other) and all(HAS_DROPIN in m for m in other)
@@ -9409,15 +9765,17 @@ def setup_writes(script, py, new, older, before, py_note):
         print(py_note)
     if start_why:
         print(f"\nNOT set up: this machine's start could not be read ({start_why}), so no record was taken and nothing "
-              "would come back by itself after a restart. The boot service and the record timer are in place. Next "
-              f"step: once `{start_step}` answers, run setup again.")
+              f"would come back by itself after a restart. The {'two tasks' if WIN else 'boot service and the record timer'} "
+              f"are in place. Next step: once `{start_step}` answers, run setup again.")
         return 1
-    print("\nWindstorm Tardigrade is set up. " + ("After a restart, your sessions come back by themselves." if not starts_nothing()
+    print("\nWindstorm Tardigrade is set up. " + ("But the settings keep it from bringing anything back (below)."
+          if WIN and CFG.get("skip_cwd_prefix") and not starts_nothing() else
+          "After a restart, your sessions come back by themselves." if not starts_nothing()
           else f"Until {CFG_FILE} is mended, so that {' and '.join(f'{k} holds {kind_said(k)}' for k in CFG_READ['lines'])}, nothing is "
                "brought back, by a restart or by a revive. Once it is, your sessions come back by themselves after a restart:"))
     for line in who_logs_in():
         print(line)
-    for line in open_folder_lines():
+    for line in [] if WIN else open_folder_lines():
         print(line)
     return 0
 
@@ -10081,6 +10439,31 @@ def boot_read():
                 unread.append(f"launchctl gave no answer about {label} (exit {rc})")
         if older and not missing and not unread:
             unread.append(OLDER_SETUP)
+    elif WIN:       # G5.69 (T239)
+        sid, why = winapi().account()
+        py, wrote = CFG.get("service_python") or "", CFG.get("service_script") or ""
+        if not sid:
+            unread.append(f"which account this is ({why}), so its two tasks were not asked for")
+        for kind, what in WIN_TASKS if sid else ():
+            state, got = task_read(task_name(kind, sid))
+            if state == "there" and not task_ours(got):
+                state, got = "not ours", ""
+            faults = task_faults(kind, got, py, wrote) if state == "there" and py and wrote else []
+            seen.append(f"{what[4:]}: " + ("could not be read" if state == "unread" else "not there" if state != "there" else
+                                           "as setup wrote it" if py and wrote and not faults else "not as setup wrote it"))
+            if state == "unread":
+                unread.append(f"{what} ({got})")
+            elif state != "there":
+                missing.append(f"{what} is not there" + (" (another task has its name)" if state == "not ours" else ""))
+            elif not (py and wrote):
+                unread.append(OLDER_SETUP)
+            elif faults:
+                missing.append(f"{what} " + " and ".join(faults))
+        state, why = program_state(py) if py and not missing else ("there", "")
+        if state in ("gone", "not a program"):
+            missing.append(f"the python the two tasks run with is {'gone' if state == 'gone' else 'not a program this user can run'}: {py}")
+        elif state == "unread":
+            unread.append(f"the python the two tasks run with, {py} ({why})")
     else:
         env = user_env()
         for unit, verb, good, what in ((BOOT_UNITS[0], "is-enabled", "enabled", "boot service"),
@@ -10178,6 +10561,8 @@ def unread_step(unread=()):
         # launchd is there and answered: logging in is no step for it. The form of its answer is what this version
         # could not read, and that is the maintainer's to hear, with the macOS it was met on
         return "tell the maintainer this line and this Mac's macOS version"
+    if WIN:
+        return "run setup again once Task Scheduler answers"
     return ("log in at this Mac's screen as this user, then run setup again" if MAC else
             "log out and in (this shell cannot reach the systemd user manager), then run setup again")
 
@@ -10225,6 +10610,21 @@ def who_logs_in():
     out = []
     if MAC:
         out += mac_story(*mac_facts())[1]
+    elif WIN:       # G5.69 (T239)
+        out.append(f"They come back about {int(float(CFG['boot_wait_s']))} seconds after you sign in to Windows, each in a "
+                   "window of its own on your desktop; nothing comes back while nobody is signed in. Signing out ends your "
+                   "sessions as a restart does, and your next sign-in brings them back the same way.")
+        if CFG.get("skip_cwd_prefix"):
+            out.append("A skip folder is set (skip_cwd_prefix in the settings): on Windows that makes Tardigrade leave every "
+                       "Claude Code session alone, in that folder or not, so none is written down or brought back. The "
+                       "record task runs where nobody sees its screen. Remove skip_cwd_prefix from the settings to have "
+                       "sessions brought back.")
+        wsl = winapi().wsl()
+        if wsl != "no":
+            out.append(("You have a Linux under WSL here" if wsl == "yes" else "If you have a Linux under WSL here (that could "
+                        "not be read)") + ": sessions inside it are not in these two tasks. Where Tardigrade is set up inside "
+                       "that Linux, open a WSL window once after a restart: that starts it, and its sessions come back. "
+                       "Tardigrade makes no task that starts WSL.")
     else:
         user = account()
         linger = "yes" if linger_on() else "no"
@@ -10259,6 +10659,8 @@ def our_places(script):
         la = os.path.join(HOME, "Library", "LaunchAgents")
         units_at = [(os.path.join(la, label + ".plist"), "plist") for label in
                     ("ai.thewindstorm.tardigrade-revive", "ai.thewindstorm.tardigrade-record")]
+    elif WIN:
+        units_at = []       # G5.69 (T239): the two tasks are Task Scheduler's, not files
     else:
         ud = os.path.join(HOME, ".config", "systemd", "user")
         units_at = [(os.path.join(ud, name), "unit") for name in units("", "")]
@@ -10320,6 +10722,8 @@ def not_there_yet():
     read before setup's first write, from the home down"""
     if MAC:
         tops = [INSTALL_DIR, STATE, CFG_DIR, os.path.join(HOME, "Library", "LaunchAgents")]
+    elif WIN:
+        tops = [INSTALL_DIR, STATE, CFG_DIR]
     else:
         tops = [INSTALL_DIR, STATE, CFG_DIR] + [os.path.dirname(link) for link, _ in wants_links()]
     out = []
@@ -10346,7 +10750,7 @@ def read_made():
     out = []
     for rel in made:
         p = os.path.normpath(os.path.join(HOME, rel))
-        if os.path.isabs(rel) or ".." in rel.split("/") or not p.startswith(HOME + os.sep):
+        if os.path.isabs(rel) or ".." in re.split(r"[\\/]" if WIN else "/", rel) or not p.startswith(HOME + os.sep):
             return None
         out.append(p)
     return out
@@ -10366,7 +10770,10 @@ def write_made(new, older, source):
         if state in ("dir", "unread"):
             keep.add(p)
     made = sorted({os.path.relpath(p, HOME) for p in keep})
-    text = json.dumps({"written_by": "Windstorm Tardigrade setup", "made": made, "from": source}, indent=1)
+    d = {"written_by": "Windstorm Tardigrade setup", "made": made, "from": source}
+    if WIN:
+        d["at"] = int(time.time())      # G5.69 (T239): the sign-in task starts at sign-ins after this one (win_life_wait)
+    text = json.dumps(d, indent=1)
     write_private(made_list(), text + "\n")
     return unread
 
@@ -10376,7 +10783,7 @@ def from_kept(source):
     /plugins/cache: Claude Code removes a plugin's older version folder after an update, so nothing of ours names
     a path below that folder. That part is all the tool reads (the copy came from a plugin, and where Claude Code's
     folder is). A clone's path is kept whole. A list an older version wrote is cut the same way at the next setup."""
-    m = re.fullmatch(r"(.+/plugins/cache)/.+", source or "")
+    m = re.fullmatch(r"(.+[\\/]plugins[\\/]cache)[\\/].+" if WIN else r"(.+/plugins/cache)/.+", source or "")
     return m.group(1) if m else source
 
 

@@ -16769,7 +16769,7 @@ class WindowsFirstAct(unittest.TestCase):
 
     def test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing(self):
         """T185: on Windows (native Python, sys.platform win32) every command but --version, help and (from G1.38, T237;
-        G2.90, T238) record, revive and launch stops at its
+        G2.90, T238; G5.69, T239) record, revive, launch and setup stops at its
         first act with true words, as the last thing it prints before exit 1, and makes, changes and writes nothing.
         Read 2026-12-03 in the code of 0.1.10.4: every command made Tardigrade's two folders first (setup before its
         own Windows words), revive also an empty lock file, trust on the setting. The head after it imported fcntl
@@ -16783,8 +16783,9 @@ class WindowsFirstAct(unittest.TestCase):
         platform is left as it is and the names are missing anyway)."""
         runner = self.RUNNER % (self.POSIX_ONLY,)
         # G1.38 (T237), G2.90 (T238): record, revive and launch (the step revive runs in each tab) run on Windows
-        # (WindowsRecordStandIn, WindowsReviveStandIn and their Real twins); they are no longer stopped here
-        forms = (["setup"], ["setup", "--dry-run"], [], ["census"], ["status"], ["report"], ["wait"], ["open"], ["trust"],
+        # (WindowsRecordStandIn, WindowsReviveStandIn and their Real twins), and setup (G5.69, T239:
+        # WindowsSetupStandIn); they are no longer stopped here
+        forms = ([], ["census"], ["status"], ["report"], ["wait"], ["open"], ["trust"],
                  ["trust", "on"], ["uninstall"], ["uninstall", "--dry-run"])
         for form in forms + (["--version"], ["help"]):
             home = tempfile.mkdtemp(dir=self.tmp)
@@ -16821,7 +16822,7 @@ class WindowsFirstAct(unittest.TestCase):
                "        raise OSError(errno.EINVAL, 'Invalid argument')\n"
                "sys.stdout = Gone()\n")
         runner = bad + self.RUNNER % (self.POSIX_ONLY,)
-        for form, want in (([], 1), (["census"], 1), (["setup"], 1), (["--version"], 0), (["help"], 0)):
+        for form, want in (([], 1), (["census"], 1), (["uninstall"], 1), (["--version"], 0), (["help"], 0)):
             home = tempfile.mkdtemp(dir=self.tmp)
             with open(os.path.join(home, "tardigrade-test-home"), "w") as f:
                 f.write(MARK_TEXT + "\n")
@@ -16960,6 +16961,44 @@ class FakeWin:
     def start(self, words, env, how, cwd):
         self.asked.append(("start", how, list(words), cwd, dict(env)))
         return self.on_start(words, env, how, cwd) if self.on_start else None
+
+    # G5.69 (T239): what setup asks. tasks: name -> its XML as given; schtasks answers as Windows' own was read to on
+    # 2026-12-20 (a Windows 10 laptop): its output through the OEM code page, its own words for a name that is not there
+    sid, sid_why, has_wsl, page, missing = "S-1-5-21-11-22-33-1001", "", "no", "cp437", "The system cannot find the file specified."
+    tasks, refuse = None, {}
+
+    def account(self):
+        return (self.sid, "") if self.sid else (None, self.sid_why)
+
+    def error_text(self, e):
+        return {2: self.missing}[e]
+
+    def wsl(self):
+        return self.has_wsl
+
+    def schtasks(self, words):
+        self.tasks = {} if self.tasks is None else self.tasks
+        self.asked.append(("schtasks", list(words)))
+        verb, name = words[0], words[words.index("/TN") + 1] if "/TN" in words else ""
+
+        def said(text):
+            return text.encode(self.page, "replace").decode(self.page)
+        for k, v in self.refuse.items():
+            if words[0] == k[0] and (k[1] is None or f" {k[1]} " in f" {name} "):
+                return v
+        if verb == "/Create":
+            with open(words[words.index("/XML") + 1], "rb") as f:
+                b = f.read()
+            assert b[:2] == b"\xff\xfe", "Task Scheduler reads a UTF-16 file by its mark"
+            assert name not in self.tasks or "/F" in words
+            self.tasks[name] = b.decode("utf-16")
+            return 0, said(f'SUCCESS: The scheduled task "{name}" has successfully been created.\n'), ""
+        if verb == "/Query" and not name:
+            return 0, said("".join(f'"\\{n}","N/A","Ready"\n' for n in ["Not ours"] + list(self.tasks))), ""
+        if name not in self.tasks:
+            return 1, "", said(f"ERROR: {self.missing}\n")
+        # Windows gives the account's name back where the sign-in trigger was given its identifier
+        return 0, said(self.tasks[name].replace(f"<UserId>{self.sid}</UserId><Delay>", "<UserId>PC\\t01</UserId><Delay>")), ""
 
 
 class WindowsStandIn:
@@ -17617,6 +17656,65 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                       "Close it, then run revive again.", out)
         self.assertIn("1 not started: could not tell whether it is running\n", out)
 
+    def test_G5_69_on_windows_the_sign_in_run_looks_once_more_at_what_the_ten_minutes_held_back(self):
+        """The sign-in run starts the first session and holds the second back (another account's Claude Code runs, and the
+        conversation was written since the machine started). When that wait is over it looks once more, at the second
+        alone, its lock free while it waits. Three answers: it came back; it was written in meanwhile, so it stays held
+        back, and no third look is made; the process list could not be read, so it could not be told. The run's report
+        is of both looks. A revive by hand waits for nothing."""
+        for world, boot in (("back", True), ("written in", True), ("unread", True), ("taken", True), ("back", False)):
+            with self.subTest(world=world, boot=boot):
+                now = time.time()
+                tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})], logon=now - 5)
+                fake.procs[640] = (4, "claude.exe", "other", "alive", now - 900, ["claude.exe"])
+                for f in glob.glob(os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "*")):
+                    os.remove(f) if not os.path.isdir(f) else shutil.rmtree(f)
+                shutil.rmtree(os.path.join(self.home, ".claude", "sessions"), ignore_errors=True)
+                self.conversation(self.SID["2"], now - 130)
+                slept, real = [], time.sleep
+                lock = os.path.join(self.state, "lock")
+
+                def sleep(s):
+                    if s < 100:
+                        return real(s)
+                    slept.append((s, os.path.exists(lock)))
+                    self.conversation(self.SID["2"], now - (5 if world == "written in" else 700))
+                    if world == "unread":
+                        fake.snapshot_why = "CreateToolhelp32Snapshot failed (Windows error 5: Access is denied.)"
+                    if world == "taken":
+                        os.mkdir(lock)
+                        self.put(os.path.join(lock, "owner"), f"{tg.boot_id()} {os.getpid()} {tg.life()}\n")
+                with mock.patch.object(tg.time, "sleep", sleep), mock.patch.object(tg, "alive", lambda pid: True):
+                    rc, out = self.revive(tg, *(["--boot"] if boot else []))
+                tabs = [w[-1] for w, _, _ in self.starts(fake, "tab")]
+                self.assertIn("1 not started: it may be in use; run revive again in 8 minutes", out)
+                if not boot:
+                    self.assertEqual((slept, tabs), ([], [self.SID["1"]]), out)
+                    continue
+                self.assertEqual(len(slept), 1, out)
+                self.assertTrue(460 < slept[0][0] < 475 and not slept[0][1], slept)
+                self.assertIn("revive --boot: 1 session held back because it may be in use: one more look at ", out)
+                rep = jload(os.path.join(self.state, "last-revive.json"))
+                if world == "back":
+                    self.assertEqual((rc, tabs), (0, [self.SID["1"], self.SID["2"]]), out)
+                    self.assertIn("the second look is done: 1 back, 0 still held back (", out)
+                    self.assertEqual((rep["started"], rep["loaded"], rep["guarded"], rep["not_started"]),
+                                     (["one", "two"], ["one", "two"], [], {}))
+                elif world == "written in":
+                    self.assertEqual((rc, tabs), (0, [self.SID["1"]]), out)
+                    self.assertIn("the second look is done: 0 back, 1 still held back (the line of each says why). Run revive "
+                                  "to look again", out)
+                    self.assertEqual((rep["started"], rep["guarded"]), (["one"], ["two"]))
+                elif world == "unread":
+                    self.assertEqual((rc, tabs), (1, [self.SID["1"]]), out)
+                    self.assertIn("Access is denied", out)
+                else:
+                    self.assertEqual((rc, tabs), (0, [self.SID["1"]]), out)
+                    self.assertIn("the second look was not made (the line above says why); run revive to bring back what was "
+                                  "held back", out)
+                    shutil.rmtree(lock)
+                os.remove(self.wt)
+
     def test_G2_90_on_windows_with_no_windows_terminal_or_a_tab_that_never_answers_a_console_opens_and_one_copy_runs(self):
         """Windows Terminal missing: a console window with the same words. A tab that never runs launch: a console after
         the wait, once. The late tab then finds the start made and starts nothing."""
@@ -17842,6 +17940,295 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         self.assertEqual((rc, [w[-1] for w, _, _ in self.starts(fake, "here")]), (0, [self.SID["1"], self.SID["2"]]), out)
 
 
+class WindowsSetupStandIn(WindowsStandIn, Base):
+    """G5.69 (T239): setup on Windows, driven on Linux in this process: FakeWin stands for the Windows calls and for Task
+    Scheduler. The same tasks given to a real one are WindowsSetupReal's."""
+
+    def ready(self, config=None, **kw):
+        kw.setdefault("logon", time.time() - 4000)
+        d = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        if config is not None:
+            os.makedirs(d, exist_ok=True)
+            jdump(config, os.path.join(d, "config.json"))
+        return self.win_tool({4: (0, "System", None, "alive", time.time() - 9000, [])}, **kw)
+
+    def setup_run(self, tg, *args):
+        import io
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        tg.ARGS[:] = list(args)
+        tg.DRY, tg.READS[0] = "--dry-run" in args, True
+        tg.BOOT_READ_NOW.clear()
+        with redirect_stdout(out):
+            rc = tg.setup()
+        return rc, out.getvalue()
+
+    def tree(self):
+        return sorted(os.path.join(d, f)[len(self.home):] for d, ds, fs in os.walk(self.home) for f in ds + fs)
+
+    def verbs(self, fake):
+        return [a[1][0] for a in fake.asked if a[0] == "schtasks"]
+
+    def python(self, body):
+        """a stand-in for a python.exe, as the `python` setting names it"""
+        self.n = getattr(self, "n", 0) + 1
+        f = os.path.join(self.tmp, "Microsoft", "WindowsApps", str(self.n), "python.exe")
+        os.makedirs(os.path.dirname(f))
+        with open(f, "w") as g:
+            g.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(f, 0o755)
+        return f
+
+    def test_G5_69_on_windows_setup_writes_two_own_account_tasks_and_says_set_up_only_after_reading_them_back(self):
+        """One task at this account's own sign-in that runs revive, one every 5 minutes that runs record: least rights, on
+        the person's own desktop, on battery too, never twice at once. Both name the python that answered and the copy.
+        Each XML file is taken away again, and nothing of systemd or tmux is asked for or made. Set up is said after both
+        were read back. A second setup writes over its own two and makes no third."""
+        import xml.etree.ElementTree as ET
+        tg, fake = self.ready()
+        before = self.tree()
+        rc, out = self.setup_run(tg, "--dry-run")
+        self.assertEqual((rc, [x for x in self.tree() if x not in before]), (0, []), out)
+        self.assertIn("would copy this script to", out)
+        self.assertIn(f"Windstorm Tardigrade revive {fake.sid} and Windstorm Tardigrade record {fake.sid}", out)
+        self.assertNotIn("systemctl", out)
+        self.assertEqual(fake.tasks, {})
+        for again in (0, 1):
+            fake.asked.clear()
+            rc, out = self.setup_run(tg)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(sorted(fake.tasks), [f"Windstorm Tardigrade {k} {fake.sid}" for k in ("record", "revive")])
+            v = self.verbs(fake)
+            self.assertEqual(v.count("/Create"), 2)
+            self.assertEqual(v[-2:], ["/Query", "/Query"], "both read back after the last write")
+            for a in fake.asked:
+                if a[0] == "schtasks":
+                    self.assertFalse({"/RU", "/RP", "/RL", "/S", "/U", "/P"} & set(a[1]), a)
+            self.assertIn("sign-in task: as setup wrote it   record task: as setup wrote it", out)
+            self.assertLess(out.index("as setup wrote it"), out.index("Windstorm Tardigrade is set up."))
+            self.assertIn("They come back about 45 seconds after you sign in to Windows", out)
+            for no in ("systemd", "tmux", "loginctl", "WSL", "skip folder", "umask"):
+                self.assertNotIn(no, out)
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        self.assertEqual(fread(copy), fread(SCRIPT))
+        ns = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
+        for kind, words in (("revive", "revive --boot"), ("record", "record")):
+            root = ET.fromstring(re.sub(r"^<\?xml[^>]*>", "", fake.tasks[f"Windstorm Tardigrade {kind} {fake.sid}"]))
+
+            def at(path):
+                return root.findtext("/".join(ns + x for x in path.split("/")))
+            self.assertEqual((at("Principals/Principal/UserId"), at("Principals/Principal/LogonType"),
+                              at("Principals/Principal/RunLevel")), (fake.sid, "InteractiveToken", "LeastPrivilege"))
+            self.assertEqual((at("Settings/DisallowStartIfOnBatteries"), at("Settings/StopIfGoingOnBatteries"),
+                              at("Settings/MultipleInstancesPolicy")), ("false", "false", "IgnoreNew"))
+            self.assertEqual((at("Actions/Exec/Command"), at("Actions/Exec/Arguments")),
+                             (sys.executable, f"-I {copy} {words}"))
+            if kind == "revive":
+                self.assertEqual((at("Triggers/LogonTrigger/UserId"), at("Triggers/LogonTrigger/Delay"),
+                                  at("Settings/ExecutionTimeLimit"), at("Settings/Priority")), (fake.sid, "PT45S", "PT0S", "5"))
+                self.assertIsNone(at("Triggers/TimeTrigger/StartBoundary"))
+            else:
+                self.assertEqual(at("Triggers/TimeTrigger/Repetition/Interval"), "PT5M")
+                self.assertIsNone(at("Triggers/LogonTrigger/UserId"))
+        left = [x for x in self.tree() if "systemd" in x or "LaunchAgents" in x or x.endswith((".xml", ".new"))]
+        self.assertEqual(left, [])
+        self.assertTrue(tg.boot_run_installed())
+        self.assertEqual(jload(os.path.join(os.path.dirname(copy), "folders-made.json"))["made"],
+                         [".local"] + [os.path.join(".local", x) for x in ("share", os.path.join("share", "windstorm-tardigrade"),
+                                                                           "state", os.path.join("state", "windstorm-tardigrade"))])
+
+    def test_G5_69_on_windows_setup_never_says_set_up_where_a_task_is_not_read_back_as_it_wrote_it(self):
+        """Each thing that would keep a session from coming back, planted after Task Scheduler took the tasks: not there,
+        switched off, its start switched off, another program, another account's desktop, a name that is another's,
+        an answer that is no task, no answer. A letter the code page turns into another one is no difference."""
+        rev, rec = (f"Windstorm Tardigrade {k} {FakeWin.sid}" for k in ("revive", "record"))
+
+        def turned(name, a, b):
+            def act(fake):
+                self.assertEqual(fake.tasks[name].count(a), 1, a)
+                fake.tasks[name] = fake.tasks[name].replace(a, b)
+            return act
+        worlds = (
+            (lambda f: f.tasks.pop(rev), 1, "the sign-in task is not there"),
+            (lambda f: f.tasks.pop(rec), 1, "the record task is not there"),
+            (turned(rev, "</StartWhenAvailable><Enabled>true", "</StartWhenAvailable><Enabled>false"), 1,
+             "the sign-in task is switched off in Task Scheduler"),
+            (turned(rev, "<LogonTrigger><Enabled>true", "<LogonTrigger><Enabled>false"), 1,
+             "the sign-in task has no working start at your sign-in"),
+            (turned(rec, "PT5M", "PT7H"), 1, "the record task does not run every 5 minutes"),
+            (turned(rev, "revive --boot", "revive"), 1, "the sign-in task does not start what setup wrote"),
+            (turned(rec, "-I ", ""), 1, "the record task does not start what setup wrote"),
+            (turned(rev, "InteractiveToken", "S4U"), 1, "the sign-in task does not run on your desktop"),
+            (turned(rev, "Windstorm Tardigrade: ", "Another: "), 1, "the sign-in task is not there (another task has its name)"),
+            (lambda f: f.tasks.update({rev: "no task at all"}), 3, "the sign-in task (Task Scheduler's answer about it was "
+                                                                   "not the task)"),
+            (lambda f: f.refuse.update({("/Query", "record"): (1, "", "ERROR: Access is denied.\n"),
+                                        ("/Query", None): (1, "", "ERROR: Access is denied.\n")}), 3,
+             'the record task (schtasks ended with exit code 1 ("ERROR: Access is denied."))'),
+            (lambda f: f.refuse.update({("/Query", "revive"): (99, "", "schtasks.exe gave no answer within 60 s")}), 3,
+             "the sign-in task (schtasks.exe gave no answer within 60 s)"))
+        for act, code, said in worlds:
+            with self.subTest(said=said):
+                tg, fake = self.ready()
+                fake.refuse = {}
+                make = tg.make_tasks
+
+                def then(py, script):
+                    got = make(py, script)
+                    act(fake)
+                    return got
+                tg.make_tasks = then
+                rc, out = self.setup_run(tg)
+                self.assertEqual(rc, code, out)
+                self.assertIn(said, out)
+                self.assertNotIn("Tardigrade is set up", out)
+                self.assertIn("NOT set up: " if code == 1 else "Setup could not read whether it is set up: ", out)
+        tg, fake = self.ready()
+        self.assertTrue(tg.like_written("C:\\a \u00fc\u0142\U0001f600\\x.py", "C:\\a \u00fcl??\\x.py"))
+        for other in ("C:\\a \u00fcl??\\y.py", "C:\\a \\x.py", "", None):
+            self.assertFalse(tg.like_written("C:\\a \u00fc\u0142\U0001f600\\x.py", other), other)
+
+    def test_G5_69_on_windows_setup_stops_before_any_write_where_the_tasks_cannot_be_made(self):
+        """A task of that name that does not carry our mark is the person's; one that could not be read is not called
+        gone; an account that was not read has no task. Each stops setup, dry run or not, with nothing made. Gone is read
+        from Windows' own words in any language, or from its whole list."""
+        for plant, said in (
+                (lambda f: f.tasks.update({f"Windstorm Tardigrade record {f.sid}": "<Task><RegistrationInfo/></Task>"}),
+                 "that Tardigrade does not know as its own, and setup does not write over it"),
+                (lambda f: f.refuse.update({("/Query", None): (1, "", "ERROR: Access is denied.\n")}),
+                 "whether the sign-in task is there already could not be read: schtasks ended with exit code 1"),
+                (lambda f: setattr(f, "sid", "") or setattr(f, "sid_why", "a planted refusal"),
+                 "which account this is could not be read (a planted refusal)")):
+            for dry in ((), ("--dry-run",)):
+                with self.subTest(said=said, dry=dry):
+                    tg, fake = self.ready()
+                    fake.tasks, fake.refuse = {}, {}
+                    plant(fake)
+                    before, had = self.tree(), dict(fake.tasks)
+                    rc, out = self.setup_run(tg, *dry)
+                    self.assertEqual((rc, self.tree(), fake.tasks), (1, before, had), out)
+                    self.assertIn(said, out)
+                    self.assertIn("Nothing was installed, and no file or folder was made. ", out)
+                    self.assertNotIn("/Create", self.verbs(fake))
+        for missing, other, want in (("Das System kann die angegebene Datei nicht finden.", None, "gone"),
+                                     ("Le fichier sp\u00e9cifi\u00e9 est introuvable.", None, "gone"),
+                                     ("words of one kind", "words of another", "gone"), ("", "x", "gone")):
+            tg, fake = self.ready()
+            fake.missing, fake.tasks = missing, {}
+            if other:
+                fake.refuse = {("/Query", "revive"): (1, "", other)}
+            self.assertEqual(tg.task_read("Windstorm Tardigrade revive x")[0], want, missing)
+        fake.tasks = {"Windstorm Tardigrade revive x": "there, and not to be read"}
+        self.assertEqual(tg.task_read("Windstorm Tardigrade revive x")[0], "unread", "on the list, so never gone")
+
+    def test_G5_69_on_windows_task_scheduler_refusing_a_task_is_said_and_setup_does_not_say_set_up(self):
+        for kind, kept in (("revive", ""), ("record", " It took the sign-in task before that, and that stays.")):
+            tg, fake = self.ready()
+            fake.tasks, fake.refuse = {}, {("/Create", kind): (1, "", "ERROR: Access is denied.\n")}
+            rc, out = self.setup_run(tg)
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f'NOT set up: Task Scheduler did not take the {"sign-in" if kind == "revive" else "record"} task (exit '
+                          f'1: "ERROR: Access is denied."). Nothing comes back by itself yet.{kept} The copy ', out)
+            self.assertNotIn("is set up", out)
+            self.assertFalse([x for x in self.tree() if x.endswith(".xml")])
+
+    def test_G5_69_on_windows_the_python_is_judged_by_its_answer_and_never_by_its_folder(self):
+        """Three answers: it is a Python, at the floor or above (or older); it is the program that opens the Microsoft
+        Store (exit 9009, or its words); it could not be read. Each but the first stops with nothing made, and names it.
+        Every one of them lies in a folder named WindowsApps: the good one is taken."""
+        real = f'exec {shlex.quote(sys.executable)} "$@"'
+        for body, said in (
+                ("echo 'Python was not found; run without arguments to install from the Microsoft Store' >&2; exit 49",
+                 "it is not a Python: it is the program Windows puts under that name, which opens the Microsoft Store"),
+                ("echo 3.8.10", "it is Python 3.8.10, older than 3.9"),
+                ("exit 3", "whether it is a Python could not be read: it ended with exit code 3 and gave no version"),
+                ("echo hello", "whether it is a Python could not be read: it ended with exit code 0 and gave no version")):
+            for dry in ((), ("--dry-run",)):
+                with self.subTest(body=body, dry=dry):
+                    py = self.python(body)
+                    tg, fake = self.ready({"python": py})
+                    before = self.tree()
+                    rc, out = self.setup_run(tg, *dry)
+                    self.assertEqual((rc, self.tree(), fake.tasks or {}), (1, before, {}), out)
+                    self.assertIn(f"NOT set up: the tasks would run with {py}, and {said}", out)
+                    self.assertIn("Next step: correct `python` in ", out)
+        with mock.patch.object(tg.subprocess, "run", return_value=mock.Mock(returncode=9009, stdout=b"", stderr=b"")):
+            self.assertEqual(tg.win_answers("x"), ("stand-in", ""), "by its exit code, whatever language it speaks")
+        py = self.python(real)
+        tg, fake = self.ready({"python": py})
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"<Command>{py}</Command>", fake.tasks[f"Windstorm Tardigrade revive {fake.sid}"])
+        self.assertIn(f"No pythonw.exe beside {py} answered as the same Python", out)
+        for body, want in ((real, "pythonw.exe"), ("echo 3.9.1", "python.exe"), ("exit 1", "python.exe")):
+            quiet = os.path.join(os.path.dirname(py), "pythonw.exe")
+            with open(quiet, "w") as f:
+                f.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(quiet, 0o755)
+            tg, fake = self.ready({"python": py})
+            rc, out = self.setup_run(tg)
+            self.assertEqual((rc, "No pythonw.exe" in out), (0, want == "python.exe"), out)
+            self.assertIn(f"<Command>{os.path.join(os.path.dirname(py), want)}</Command>",
+                          fake.tasks[f"Windstorm Tardigrade record {fake.sid}"])
+        os.remove(quiet)
+        for bad, why in (("a;b", "a semicolon"), ("50%", "a percent sign"), ("$(x)", "a dollar sign before a parenthesis")):
+            f = os.path.join(self.tmp, bad, "python.exe")
+            os.makedirs(os.path.dirname(f))
+            shutil.copy2(py, f)
+            tg, fake = self.ready({"python": f})
+            rc, out = self.setup_run(tg)
+            self.assertEqual((rc, fake.tasks or {}), (1, {}), out)
+            self.assertIn(f"NOT set up: a scheduled task cannot carry the path of the Python that ran setup", out)
+            self.assertIn(f"it holds {why} (", out)
+
+    def test_G5_69_on_windows_setup_says_the_skip_folder_line_and_the_wsl_step_where_they_are_true(self):
+        for config, wsl, lines in (({}, "no", (0, 0, 0)), ({"skip_cwd_prefix": ["C:/x"]}, "no", (1, 0, 0)),
+                                   ({}, "yes", (0, 1, 0)), ({}, "unread", (0, 0, 1))):
+            with self.subTest(config=config, wsl=wsl):
+                tg, fake = self.ready(config)
+                fake.has_wsl = wsl
+                rc, out = self.setup_run(tg)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual((out.count("A skip folder is set (skip_cwd_prefix in the settings): on Windows that makes "
+                                            "Tardigrade leave every Claude Code session alone"),
+                                  out.count("You have a Linux under WSL here: "),
+                                  out.count("If you have a Linux under WSL here (that could not be read): ")), lines, out)
+                self.assertEqual(out.count("Tardigrade makes no task that starts WSL."), int(wsl != "no"))
+                self.assertEqual("your sessions come back by themselves" in out, not config, out)
+                self.assertNotIn("wsl", "".join(fake.tasks.values()).lower())
+
+    def test_G5_69_on_windows_after_setup_the_record_waits_for_the_run_at_the_sign_in_and_goes_on_after_it(self):
+        """At a sign-in after setup the record waits until the run at that sign-in has ended. It waits for no run that
+        will not come: setup was run over ssh (a sign-in of its own) while the person was at the desktop already; a
+        record typed over ssh (session 0); a sign-in whose window has passed with no run."""
+        import io
+        from contextlib import redirect_stdout
+
+        def record(logon, session=1, marker=False):
+            tg, fake = self.ready(logon=logon)
+            fake.session = session
+            if marker:
+                tg.write_marker("x\n")
+            got = io.StringIO()
+            with redirect_stdout(got):
+                tg.record()
+            return "skipped (the run at your sign-in has not run yet" in got.getvalue(), got.getvalue()
+        tg, fake = self.ready(logon=time.time() - 2)        # setup over ssh: that sign-in began two seconds ago
+        fake.session = 0
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        later = time.time() + 100                           # the sign-in after it, as this test's clock has it
+        for logon, session, marker, waits in ((time.time() - 300, 1, False, False), (time.time() - 90000, 1, False, False),
+                                              (later, 1, False, True), (later, 1, True, False), (later, 0, False, False)):
+            with self.subTest(logon=int(logon - time.time()), session=session, marker=marker):
+                for f in glob.glob(os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "revived-*")):
+                    os.remove(f)
+                with mock.patch.object(time, "time", lambda t=time.time, by=max(0, logon + 30 - time.time()): t() + by):
+                    skipped, out = record(logon, session, marker)
+                self.assertEqual(skipped, waits, out)
+                self.assertEqual("record: 0 session(s)" in out, not waits, out)
+
+
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it starts programs there")
 class WindowsReviveReal(unittest.TestCase):
     """G2.90 (T238): `revive` as a person runs it, on a real Windows, in a scratch home. Two stand-ins, both real .exe
@@ -18038,6 +18425,66 @@ class WindowsReviveReal(unittest.TestCase):
             time.sleep(0.5)
         time.sleep(3)
         self.assertEqual([x["args"][-1] for x in self.lines("claude.jsonl")], [self.SID["2"], self.SID["1"]])
+
+
+@unittest.skipUnless(sys.platform == "win32", "needs Windows: it asks Task Scheduler")
+class WindowsSetupReal(unittest.TestCase):
+    """G5.69 (T239): `setup` as a person runs it, on a real Windows, in a scratch home whose path holds a space and a
+    letter outside ASCII, through Windows' own Task Scheduler. The tasks carry this run's tag in their names, and their
+    record task begins in 2099: none of them runs here. What fires at a real sign-in is seen on a real desktop."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="tg", dir=os.environ.get("TARDIGRADE_TEST_TMP"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        GUARD.update(tmp=self.tmp, test=self._testMethodName, caught=[])
+        self.addCleanup(Base.guard_end, self)
+        self.home = os.path.join(self.tmp, "h o\u00fc\u0142")
+        os.makedirs(self.home)
+        with open(os.path.join(self.home, "tardigrade-test-home"), "w", encoding="utf-8") as f:
+            f.write(MARK_TEXT + "\n")
+        self.tag = "test " + uuid.uuid4().hex[:12]
+        self.exe = os.path.join(os.environ["SystemRoot"], "System32", "schtasks.exe")
+
+    def ask(self, *words):
+        r = subprocess.run([self.exe, *words], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=60)
+        return r.returncode, r.stdout.decode("ascii", "replace")
+
+    def mine(self):
+        rc, out = self.ask("/Query", "/FO", "CSV", "/NH")
+        self.assertEqual(rc, 0, out[-300:])
+        return sorted({m for m in re.findall(r'"\\([^"]*)"', out) if m.endswith(self.tag)})
+
+    def setup_run(self, *args):
+        env = dict({k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_")}, USERPROFILE=self.home,
+                   HOME=self.home, TARDIGRADE_TESTING="1", TARDIGRADE_FAKE_TASK_TAG=self.tag)
+        r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "setup", *args], env=env, cwd=self.tmp, timeout=170,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return r.returncode, r.stdout.decode("utf-8", "replace")
+
+    def test_G5_69_on_a_real_windows_task_scheduler_takes_both_tasks_and_setup_reads_them_back(self):
+        rc, out = self.setup_run("--dry-run")
+        self.assertEqual((rc, self.mine(), os.listdir(self.home)), (0, [], ["tardigrade-test-home"]), out)
+        try:
+            for again in (0, 1):
+                rc, out = self.setup_run()
+                self.assertEqual(rc, 0, out)
+                self.assertIn("sign-in task: as setup wrote it   record task: as setup wrote it", out)
+                self.assertIn("Windstorm Tardigrade is set up.", out)
+                names = self.mine()
+                self.assertEqual([n.split(" S-1-")[0] for n in names], ["Windstorm Tardigrade record",
+                                                                        "Windstorm Tardigrade revive"])
+            for n in names:
+                xml = self.ask("/Query", "/TN", n, "/XML")[1]
+                self.assertIn("<LogonType>InteractiveToken</LogonType>", xml)
+                self.assertNotIn("HighestAvailable", xml)
+            rc, out = self.ask("/Change", "/TN", names[1], "/DISABLE")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("<Enabled>false</Enabled>", self.ask("/Query", "/TN", names[1], "/XML")[1])
+        finally:
+            for n in self.mine():
+                self.ask("/Delete", "/TN", n, "/F")
+        self.assertEqual(self.mine(), [])
 
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it calls Windows itself")
@@ -20116,6 +20563,8 @@ class Invariants(unittest.TestCase):
                                     "zoneinfo",   # the zone a limit reply names, to read when it resets (G2.48)
                                     "fcntl",      # the record lock, an flock (G1.27): standard, no network
                                     "msvcrt",     # the record lock on Windows (G1.38): standard, no network
+                                    "winreg",     # Windows: is there a Linux under WSL (G5.69): standard, no network
+                                    "xml",        # what Task Scheduler answers about a task (G5.69): standard; it fetches nothing
                                     "tempfile"})  # the folder of the server it asks tmux on (G5.60): standard
 
 

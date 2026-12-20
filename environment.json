@@ -158,6 +158,10 @@
   {
    "name": "TARDIGRADE_FAKE_WIN_SESSION",
    "note": "read only with both keys"
+  },
+  {
+   "name": "TARDIGRADE_FAKE_TASK_TAG",
+   "note": "read only with both keys"
   }
  ]
 }
