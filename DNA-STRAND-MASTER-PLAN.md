@@ -308,6 +308,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G2.104 | Due in 0.1.13 (T299; kind LOSES). A boot run that starts later than the boot window brings the sessions back where it can tell the machine restarted and they were not brought back; where it cannot tell, it starts nothing and the person hears it with the step. | Not built yet. |
 | G2.105 | Due in 0.1.13 (T300; kind LOSES). A session a boot run gave up or did not reach is tried again by itself during that boot, a bounded number of times, then named with its reason and the step. | Not built yet. |
 | G2.106 | T304. On Windows a running Claude Code of this account that has no session file yet is known by its command line, whoever started it. Where Windows does not give that line it may hold any recorded session: nothing is started beside it, in revive and again in the tab's own look, and record, census and revive say so, name the process and give the step that ends the wait. | `test_G2_106_on_windows_a_session_started_by_hand_with_no_session_file_yet_is_never_joined_by_a_second_copy` |
+| G2.107 | Due in 0.1.13 (T305; kind LOSES by what would follow). On Linux and macOS a running Claude Code with no session file whose command line reads empty is read again for a short bounded time; where it stays empty it may be any recorded session, and nothing is started beside it, as on Windows (G2.106). | Not built yet. |
 
 ### G3 Census: say what is running and what is not
 
