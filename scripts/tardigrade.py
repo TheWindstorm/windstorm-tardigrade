@@ -1601,7 +1601,7 @@ class WinApi:
         for a claude.exe of this account (win_argv)."""
         h, why = self._open(pid)
         if h is None:
-            return None, ("it ended while it was read" if why == "gone" else why)
+            return None, (ARGV_ENDED if why == "gone" else why)
         try:
             need = self.w.ULONG(0)
             self.n.NtQueryInformationProcess(h, 60, None, 0, self.ct.byref(need))
@@ -1790,6 +1790,7 @@ def win_argv(pid):
 
 
 ARGV_READ = {}      # G1.38 (T237): pid -> what win_argv read, once a run
+ARGV_ENDED = "it ended while it was read"
 ARGV_UNREAD = {}    # G1.38 (T237): pid -> why its command line could not be read (Windows)
 
 
@@ -2031,6 +2032,20 @@ def chooser_fact(pid, flag, P, PN):
             "row": None, "in_tmux": kind == "tmux", "new": False, "chooser": True}
 
 
+def no_file_fact(pid, P, PN):
+    """G1.37, G2.90 (T304): an unread_fact() for a running Claude with no session file yet that may hold any recorded
+    session: it chooses its conversation itself, or (Windows) its command line, the one thing that could say which it
+    holds, could not be read. None for any other, and for one that ended while it was read. PN: a call giving panes()"""
+    flag = chooser_flag(pid)
+    if flag:
+        return chooser_fact(pid, flag, P, PN())
+    why = ARGV_UNREAD.get(pid, "") if WIN else ""
+    if not why or why == ARGV_ENDED:
+        return None
+    return {"pid": pid, "why": f"no session file yet, and its command line could not be read ({why})", "row": None,
+            "in_tmux": False, "new": False, "chooser": True}
+
+
 def held_by_text(u):
     """G1.37: one running Claude whose conversation could not be read, and why"""
     return f"process {u['pid']}, " + (u["why"] if u.get("chooser") else f"its own session file could not be read: {u['why']}")
@@ -2116,16 +2131,15 @@ def unread_claudes(P, PN=None):
         if ef["other_home"]:
             continue        # G1.39 (T244): its files, and the conversations it can take, are under another HOME
         _, state, why = session_file(pid, ef["config_dir"])
-        flag = chooser_flag(pid) if state == "absent" else ""
-        if state == "unread" or flag:
-            PN = panes() if PN is None else PN
         if state == "unread":
+            PN = panes() if PN is None else PN
             if lanes is None:
                 t = read_json(TABLE, {})
                 lanes = [r for r in (t.get("lanes") or []) if isinstance(r, dict)] if isinstance(t, dict) else []
             out.append(unread_fact(pid, why, P, PN, lanes))
-        elif flag:
-            out.append(chooser_fact(pid, flag, P, PN))     # G1.37: it may be about to take any recorded conversation
+        elif state == "absent":
+            u = no_file_fact(pid, P, lambda: panes() if PN is None else PN)
+            out += [u] if u else []         # it may hold, or be about to take, any recorded conversation
     return out
 
 
@@ -3574,9 +3588,9 @@ def live(with_launch=True):
             if not m:
                 # G1.37 (T226): one started with --continue or with --resume and no id chooses its conversation
                 # itself, and which it takes cannot be read until its file is written: it may be any recorded one
-                flag = chooser_flag(pid)
-                if flag:
-                    UNREAD_NOW.append(chooser_fact(pid, flag, P, PN))
+                u = no_file_fact(pid, P, lambda: PN)
+                if u:
+                    UNREAD_NOW.append(u)
                 continue
             if m not in known:
                 continue        # a file there that gives no id that can be used is read as unread above
