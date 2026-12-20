@@ -5347,6 +5347,82 @@ class Revive(Base):
         self.assertIn("revive: 0 started, 0 already running, 0 failed, 0 need you, 1 not started: its folder is not there "
                       "or could not be reached\n", out)            # T287 (G5.19): not started is never running
 
+    def test_G5_46_a_copy_older_than_the_records_newest_writer_goes_on_and_loses_nothing_it_does_not_know(self):
+        """T170 (seen 2026-12-02 on a Mac): an older copy (the plugin's 0.1.7) and a newer one (the installed 0.1.10.1)
+        wrote one record, the same start files and one report within minutes after a restart. Here version 99.1 wrote the
+        record, a start file and the report, each with a field this copy does not know. The record job and the boot run of
+        this copy go on (a restart always brings the sessions back), say first which version wrote the record and the one
+        step, and keep every field and row they do not know, the start file and the report as they found them. trust
+        on/off and let-go change nothing and end with 1. The line goes on after this copy wrote the record itself, until a
+        setup of this version on the person's word."""
+        version = re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1)
+        sid = self.one_up_one_down()
+        self.other_up()
+        tpath = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        t = self.table()
+        self.assertEqual((t["tardigrade"], t["newest"]), (version, version))
+        t.update(tardigrade="99.1", newest="99.1", **{"from 99": {"a": [1, 2]}})
+        for r in t["lanes"]:
+            r["a newer field"] = r["name"] + "!"
+        odd = {"kind": "a row only 99.1 knows"}
+        t["lanes"].append(odd)
+        t["down"] = [dict(t["lanes"][0], session_id="0" * 8 + "-aaaa-4aaa-8aaa-" + "0" * 12, name="Old One", down_since=int(time.time()))]
+        jdump(t, tpath)
+        line = (f"This copy of Tardigrade is version {version}, and version 99.1 wrote the record. {{}} Next step: run setup from "
+                "the version 99.1 copy, so that one version runs here; where that is the plugin, update the plugin first.")
+        goes, stops = line.format("It goes on, and keeps what the newer one wrote."), line.format("Nothing was changed.")
+
+        def kept(after):
+            t = self.table()
+            self.assertEqual((t["from 99"], t["newest"], t["tardigrade"]), ({"a": [1, 2]}, "99.1", version), after)
+            self.assertIn(odd, t["lanes"], after)
+            rows = [r for r in t["lanes"] + t["down"] if r != odd]
+            self.assertEqual({r["name"]: r["a newer field"] for r in rows},
+                             {"Alpha Lane": "Alpha Lane!", "Beta Lane": "Beta Lane!",
+                              "Old One": t["down"][0]["a newer field"]}, after)
+        for verb in (("trust", "on"), ("trust", "off"), ("let-go",)):
+            before = fread(tpath)
+            rc, out = self.tg(*verb)
+            self.assertEqual((rc, out.strip(), fread(tpath)), (1, stops, before), verb)
+        cfgf = os.path.join(os.path.dirname(tpath), "config.json")
+        self.assertFalse(os.path.exists(cfgf) and jload(cfgf).get("answer_trust"))
+        startf, report = self.state(os.path.join("launch", sid + ".sh")), self.state("last-revive.json")
+        os.makedirs(os.path.dirname(startf), exist_ok=True)
+        mine = "# Windstorm Tardigrade start file. Written by a newer one.\n# Version 99.1\nexit 7\n"
+        with open(startf, "w") as f:
+            f.write(mine)
+        theirs = {"tardigrade": "99.1", "at": int(time.time()) - 90000, "started": ["x"], "a newer list": [3]}
+        jdump(theirs, report)
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
+        self.assertTrue(out.startswith(goes + "\n"), out[:600])
+        self.assertIn(sid, [x.get("sid") for x in self.wait_launches(n + 1, out)])
+        self.assertEqual((fread(startf), jload(report)), (mine, theirs), out)
+        own = jload(self.state("last-revive-older.json"))
+        self.assertEqual((own["tardigrade"], own["started"]), (version, ["Alpha Lane"]), out)
+        self.assertIn("1 started, 1 loaded", self.tg("report")[1], "the later of the two reports is the one that is read")
+        rc, out = self.tg("record")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(out.startswith(goes + "\n"), out[:600])
+        kept("record")
+        rc, out = self.tg("census")
+        self.assertTrue(out.startswith(goes + "\n"), out[:600])
+        r = subprocess.run([sys.executable, "-I", SCRIPT, "census", "--json"], capture_output=True, text=True,
+                           env=self.env, timeout=240)
+        self.assertEqual(r.stderr.strip(), goes)
+        json.loads(r.stdout)
+        # the same version, an older one, or a version that is not numbers: no line
+        t = self.table()
+        for v in ("not.a.version", "0.1.0", version, 7):
+            jdump(dict(t, newest=v), tpath)
+            self.assertNotIn("wrote the record", self.tg("census")[1], v)
+        # the person's own setup of this version: it is the newest here from now on, and what 99.1 kept stays
+        jdump(t, tpath)
+        rc, out = self.tg("setup", "--downgrade")
+        self.assertEqual(self.table()["newest"], version, out)
+        self.assertEqual(self.table()["from 99"], {"a": [1, 2]})
+        self.assertNotIn("wrote the record", self.tg("census")[1])
+
     def test_G2_70_a_term_to_the_shell_of_a_pane_tardigrade_started_ends_it_once_claude_code_returns(self):
         """T154, seen 2026-11-26 with lingering off: at the last logout the pane scopes, each with its shell still in
         it, outlived the service manager's stop time; the manager was killed and listed as failed. A stop sends TERM to

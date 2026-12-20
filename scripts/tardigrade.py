@@ -1159,7 +1159,81 @@ def write_table(t):
         raise AssertionError("G1.27 (T168): a write of the record without the record lock")
     # T140 (G2.68): a row the last read could not use is written back as it was, in the list it stood in
     t = dict(t, **{k: list(t.get(k) or []) + [r for _, r, _ in BAD_ROWS[k]] for k in ("lanes", "down")})
-    write_json(TABLE, dict(t, tardigrade=VERSION))
+    write_json(TABLE, with_unknown(t))
+
+
+# G5.46 (T170): every field this version writes into the record. One it finds there that is not among them is a newer
+# version's: it is written back as it was found, so a rewrite by an older copy loses nothing. A field a version adds
+# must be one whose absence an older copy reads as before.
+TABLE_KEYS = ("version", "recorded_at", "boot", "lanes", "down", "tardigrade", "newest")
+ROW_KEYS = ("name", "session_id", "cwd", "model", "effort", "mode", "add_dirs", "flags", "dropped", "host", "tmux_socket",
+            "tmux_session", "herdr_tab", "herdr_workspace", "config_dir", "token_keys", "token_print", "account",
+            "carry_env", "last_seen", "mount", "mount_unread", "flags_unread", "proc_created", "env_read", "login_seen",
+            "login_changed", "env_unread_since", "unread_at", "not_started_since", "not_started_why", "lost_since",
+            "untold_since", "down_since", "ended", "ended_at")
+NEWEST_IS_MINE = [False]        # setup puts this version in the newest one's place: a word of the person's (setup --downgrade)
+
+
+def with_unknown(t):
+    """the record as it is written: t, what a newer version keeps there, this version's number, and the newest one's that
+    ever wrote it ("newest"; a rewrite by an older copy does not take it down)"""
+    was = read_json(TABLE, {})
+    was = was if isinstance(was, dict) else {}
+    rows = {r["session_id"]: r for k in ("down", "lanes") for r in (was[k] if isinstance(was.get(k), list) else [])
+            if isinstance(r, dict) and isinstance(r.get("session_id"), str)}
+    out = dict({k: v for k, v in was.items() if k not in TABLE_KEYS}, **t)
+    for k in ("lanes", "down"):
+        out[k] = [dict({x: v for x, v in rows.get(r.get("session_id"), {}).items() if x not in ROW_KEYS}, **r)
+                  if isinstance(r, dict) and isinstance(r.get("session_id"), str) else r for r in out[k]]
+        if TESTING:
+            new = {x for r in out[k] if isinstance(r, dict) and isinstance(r.get("session_id"), str) for x in r
+                   if x not in ROW_KEYS and x not in rows.get(r["session_id"], {})}
+            if new:
+                raise AssertionError(f"G5.46 (T170): fields of a row that ROW_KEYS does not name: {sorted(new)}")
+    return dict(out, tardigrade=VERSION, newest=VERSION if NEWEST_IS_MINE[0] else newer_writer(was) or VERSION)
+
+
+# the commands that say it first where a newer version wrote the record, and whether an older copy stops there
+OLDER_COPY = {"record": False, "revive": False, "census": False, "status": False, "adopt": False, "trust": True, "let-go": True}
+
+
+def is_newer(v):
+    """is v a version (numbers and dots) newer than this copy?"""
+    return isinstance(v, str) and re.fullmatch(r"[0-9]{1,6}([.][0-9]{1,6}){0,5}", v) is not None and vkey(v) > vkey(VERSION)
+
+
+def newer_writer(t=None):
+    """G5.46 (T170): the newest version that wrote the record, where it is newer than this copy; else "". A record that is
+    not there, could not be read or names no version says nothing here: what reads it says that in its own words."""
+    t = read_json(TABLE, {}) if t is None else t
+    vs = [v for v in ((t.get("newest"), t.get("tardigrade")) if isinstance(t, dict) else ()) if is_newer(v)]
+    return max(vs, key=vkey) if vs else ""
+
+
+def older_copy_line(v):
+    return (f"This copy of Tardigrade is version {VERSION}, and version {v} wrote the record. It goes on, and keeps what "
+            f"the newer one wrote. Next step: run setup from the version {v} copy, so that one version runs here; where "
+            "that is the plugin, update the plugin first.")
+
+
+REPORT_FILE = os.path.join(STATE, "last-revive.json")
+REPORT_OLDER = os.path.join(STATE, "last-revive-older.json")     # an older copy's, beside a newer one's
+
+
+def read_report():
+    """the last revive's report: of the two files the one whose run is the later; {} where there is none that reads"""
+    found = [r for r in (read_json(REPORT_FILE, {}), read_json(REPORT_OLDER, {})) if isinstance(r, dict) and r]
+
+    def at(r):
+        return r["at"] if isinstance(r.get("at"), (int, float)) else 0
+    return max(found, key=at) if found else {}
+
+
+def write_report(report):
+    """G5.46 (T170): a copy older than the one that wrote the report there leaves that file and writes its own beside it"""
+    there = read_json(REPORT_FILE, {})
+    older = isinstance(there, dict) and is_newer(there.get("tardigrade"))
+    write_json(REPORT_OLDER if older else REPORT_FILE, dict(report, tardigrade=VERSION))
 
 
 RECORD_LOCK_WAIT_S = 30
@@ -4566,7 +4640,7 @@ def mark_path(sid):
 def launch_text(r):
     """what the start file for one session says"""
     sh = CFG["shell"]
-    lines = ["# Windstorm Tardigrade start file. Written again at each revive; safe to delete."]
+    lines = ["# Windstorm Tardigrade start file. Written again at each revive; safe to delete.", f"# Version {VERSION}"]
     # G5.19 (T88): the shell's start files ran before this line, and they are the person's: they can ask, exit or
     # start another program. This mark says they let the start file be read. Each line carries the pid of the shell
     # that wrote it ($$: the pane's own process, which the pane's command execs), and is ADDED, never written over:
@@ -4630,12 +4704,28 @@ def launch_text(r):
     return "\n".join(lines) + "\n"
 
 
+def start_version(path):
+    """G5.46 (T170): the version named in a start file, where that is newer than this copy, else "" """
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            m = re.match(re.escape(MARKS["start"]) + r"[^\n]*\n# Version ([0-9.]+)\n", f.read(4096))
+    except OSError:
+        return ""
+    return m.group(1) if m and is_newer(m.group(1)) else ""
+
+
+def start_path(sid):
+    """the start file this copy writes for a session: its own name beside the one a newer copy wrote"""
+    p = os.path.join(launch_dir(), sid + ".sh")
+    return os.path.join(launch_dir(), f"{sid}.v{VERSION}.sh") if start_version(p) else p
+
+
 def write_launch_file(r):
     """The start file for one session, readable by this user and the administrators only. The pane's command line is just "read
     this file", so no setting, no flag and no note sits on a command line, where a broad kill command that
     matches by text could match it."""
     make_private(launch_dir())
-    path = os.path.join(launch_dir(), r["session_id"] + ".sh")
+    path = start_path(r["session_id"])
     if is_ours(mark_path(r["session_id"]), "mark"):
         try:
             os.remove(mark_path(r["session_id"]))       # a new start: what the last one said is not this one's
@@ -4798,7 +4888,15 @@ def started_by(pid, sid, P, argv=None):
     "owner". "unknown": a command line above it could not be read. Read from the process list a pass already took;
     there is no marker of ours in any environment."""
     argv = argv or argv_of
-    want = ". " + shlex.quote(os.path.join(launch_dir(), sid + ".sh"))
+    # its start file, or the one an older copy wrote beside a newer one's (start_path)
+    want = re.compile(re.escape(os.path.join(launch_dir(), sid)) + r"([.]v[0-9.]+)?[.]sh")
+
+    def starts(text):
+        try:
+            w = shlex.split(text)
+        except ValueError:
+            return False
+        return len(w) == 2 and w[0] == "." and want.fullmatch(w[1]) is not None
     q, unknown = pid, False
     for _ in range(16):
         q = P.get(q, (0,))[0]
@@ -4807,7 +4905,7 @@ def started_by(pid, sid, P, argv=None):
         a = argv(q)
         if not a:
             unknown = True
-        elif len(a) == 3 and a[1] in ("-ic", "-lic") and a[2] == want:
+        elif len(a) == 3 and a[1] in ("-ic", "-lic") and starts(a[2]):
             return "tardigrade"
     return "unknown" if unknown else "owner"
 
@@ -6317,7 +6415,7 @@ def boot_run_stopped(began):
     """G2.71 (T155): a boot run that the service manager stopped leaves that in the log and in its own last report,
     so that neither reads as if that run were whole. Its lock is freed already; its marker goes with its report, as
     before, so it is there only where the run had written that report."""
-    lr = read_json(os.path.join(STATE, "last-revive.json"), {})
+    lr = read_report()
     this_run = (isinstance(lr, dict) and lr.get("boot_run") and lr.get("boot") == boot_id()
                 and int(lr.get("at") or 0) >= int(began))
     counted = bool(this_run and lr.get("counted_at"))
@@ -6325,7 +6423,7 @@ def boot_run_stopped(began):
     if this_run and not counted:
         lr["stopped"] = "ended by the service manager before its count"
         try:
-            write_json(os.path.join(STATE, "last-revive.json"), lr)
+            write_report(lr)
         except OSError:
             pass
 
@@ -6569,7 +6667,7 @@ def nothing_started(rows, boot, first=None):
                   "nothing_started": starts_nothing(), "at": int(time.time()), "boot": boot_id(),
                   "on_record": len(rows), "began": int(time.time()), "uptime_at_start": int(uptime_s()),
                   "boot_run": boot, "user_up_s": None, "boot_wait_s": int(float(CFG["boot_wait_s"]))}
-        write_json(os.path.join(STATE, "last-revive.json"), report)
+        write_report(report)
         on_done(report)
     return 1
 
@@ -6661,7 +6759,7 @@ def procs_or_end(rows, boot, up_s, began, up_began, first=None):
                           "cannot_tell": P.why, "at": int(time.time()), "boot": boot_id(), "on_record": len(rows),
                           "began": int(began), "uptime_at_start": int(up_began), "boot_run": boot, "user_up_s": up_s,
                           "boot_wait_s": int(float(CFG["boot_wait_s"]))}
-                write_json(os.path.join(STATE, "last-revive.json"), report)
+                write_report(report)
                 on_done(report)
             return None
         time.sleep(gap)
@@ -6719,7 +6817,7 @@ def _revive(boot):
     mine_again = set()         # G5.19: tmux sessions an earlier run made for a row, where the session is not running
     hidden = 0                 # G2.56: values a dry run's start lines did not show
     held_back = []             # rows not started because a tmux session of their name is in the way, or unread
-    lr = read_json(os.path.join(STATE, "last-revive.json"), {})
+    lr = read_report()
     last_failed = lr.get("failed_why") if isinstance(lr, dict) and isinstance(lr.get("failed_why"), dict) else {}
     # Nothing is typed into a session before its login is checked: a session that comes back on another
     # login than it had (possible where sessions on one machine are pinned to accounts) is listed as
@@ -6813,7 +6911,7 @@ def _revive(boot):
         for f in os.listdir(launch_dir()):
             p = os.path.join(launch_dir(), f)
             # G3.28: only start files we wrote, and (G5.19) the marks they left
-            if f not in on_record and is_ours(p, "mark" if f.endswith(".mark") else "start"):
+            if f not in on_record and not start_version(p) and is_ours(p, "mark" if f.endswith(".mark") else "start"):
                 os.remove(p)
     except OSError:
         pass
@@ -7117,7 +7215,7 @@ def _revive(boot):
             report.update(at=int(time.time()), boot=boot_id(), on_record=len(rows), began=prog["began"],
                           uptime_at_start=prog["uptime_at_start"], boot_run=boot, user_up_s=up_s,
                           boot_wait_s=prog["boot_wait_s"])
-            write_json(os.path.join(STATE, "last-revive.json"), report)
+            write_report(report)
             if boot:
                 write_marker(time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
             # T138: outside the window the boot run does nothing any more (its own gate reads the same function), so
@@ -7184,11 +7282,11 @@ def _revive(boot):
                 log(f"  {display(r)}: went down while the restore still waits (after the count)")
         if new:
             report["down_during"] = sorted(down_during.values(), key=lambda x: x["at"])
-            write_json(os.path.join(STATE, "last-revive.json"), report)
+            write_report(report)
     if came:
         report.update(w.count(came))
         report["counted_at"] = int(time.time())
-        write_json(os.path.join(STATE, "last-revive.json"), report)
+        write_report(report)
         planted_pause("after_count")        # G2.71 (T155), tests only
         went_down(at_count=True)
         AFTER_COUNT[0] = went_down          # looked at again while the run waits for Herdr
@@ -7205,7 +7303,7 @@ def _revive(boot):
     report["exit_code"] = NOT_ALL_BACK if not_back else 0
     report["mono_us"] = int(time.monotonic() * 1e6)     # G3.43 (T159): ordered against the manager's own stamps
     report["whole_run"] = not want      # G3.43 (T159): only a whole revive takes a failed boot run out of the way
-    write_json(os.path.join(STATE, "last-revive.json"), report)
+    write_report(report)
     if want:
         say_tab(rows[0])
     say_not_back(report, not_back)
@@ -7706,7 +7804,7 @@ def look_not_made(first, why):
         "back. Run revive to look again")
     out = dict(first, second_look=why, exit_code=1)
     out.pop("guarded_until", None)
-    write_json(os.path.join(STATE, "last-revive.json"), out)
+    write_report(out)
     return 1
 
 
@@ -8018,7 +8116,7 @@ def win_revive(boot, first=None, ids=()):
         LOOK_AGAIN[:] = [report, waits]
     not_back = not_back_now(report)
     report["exit_code"] = NOT_ALL_BACK if not_back or cut else 0
-    write_json(os.path.join(STATE, "last-revive.json"), report)
+    write_report(report)
     for nm, why in not_back:
         if nm:
             log(f"revive: exit code {NOT_ALL_BACK}: {nm} is not running: {report.get('failed_why', {}).get(nm, why)}")
@@ -8479,7 +8577,7 @@ def census_data():
         "down_list_exit": len([r for r in down if r.get("down_since") and r.get("ended") == "exit"]),
         "down_list_print": len([r for r in down if r.get("down_since") and r.get("ended") == "print-run"]),
         "auto_revive": bool(CFG["auto_revive"]), "recorded_at": table.get("recorded_at", 0),
-        "on_record": len(table["lanes"]), "last_revive": read_json(os.path.join(STATE, "last-revive.json"), {}),
+        "on_record": len(table["lanes"]), "last_revive": read_report(),
         "not_kept": not_kept, "replaced": replaced, "coming_back": len(coming), "waiting_stopped": len(stopped), "restore": going, "restore_unread": progress_unread, "same_name": same_name,
         "herdr_not_running": herdr_wait_now(),
         "unread": [{"name": display(r), "session_id": r["session_id"], "why": r["unread"],
@@ -8510,7 +8608,7 @@ def census_data():
 
 def down_during_restore(live_ids):
     """G3.17: the sessions this boot's restore started that went down during it and are not running now"""
-    lr = read_json(os.path.join(STATE, "last-revive.json"), {})
+    lr = read_report()
     if not isinstance(lr, dict) or lr.get("boot") != boot_id():
         return []
     return [x for x in lr.get("down_during") or [] if isinstance(x, dict) and x.get("session_id") not in live_ids]
@@ -8891,7 +8989,7 @@ def census_lines():
 def report_cmd():
     """G3.8: the last restore's timeline, from the times the run itself wrote down, and what still needs a
     person. Reads only."""
-    rep = read_json(os.path.join(STATE, "last-revive.json"), {})
+    rep = read_report()
     if not rep or not rep.get("began"):
         print("No restore has run yet with this version (nothing in last-revive.json).")
         return 1
@@ -9881,6 +9979,12 @@ def setup_writes(script, py, new, older, before, py_note):
                 os.chmod(p, m & ~0o022)
         except OSError:
             pass
+    if newer_writer():      # G5.46 (T170): a person's setup of this version makes it the newest here (setup --downgrade)
+        fd = record_lock()[0]
+        if fd is not None:
+            NEWEST_IS_MINE[0] = True
+            write_table(read_table())
+            record_unlock(fd)
     save_cfg_key("auto_revive", True)
     save_cfg_key("service_python", py)      # G5.31: what setup wrote, for the read back: the meant side is this
     save_cfg_key("service_script", script)  # record, never what a later terminal's environment says
@@ -10186,7 +10290,7 @@ def last_runs_answer(copy_differs=False):
     """G3.43 (T159): (answer, steps) from how the boot service and the record service last ran; ("", []) where
     neither stands against yes. Nothing is asked of or changed in the service manager. Where the installed copy is not
     the one setup wrote, the boot run's step is setup again, then revive."""
-    lr = read_json(os.path.join(STATE, "last-revive.json"), {})
+    lr = read_report()
     if not isinstance(lr, dict):
         lr = {}
     boot, rec = last_run(BOOT_UNITS[0]), last_run("windstorm-tardigrade-record.service")
@@ -12210,6 +12314,16 @@ if __name__ == "__main__":
     if words_refused(cmd, ARGS):        # G2.72 (T156): before the first act, as an unknown command
         print(words_refused(cmd, ARGS))
         sys.exit(2)
+    # G5.46 (T170): a copy older than the record's newest writer says so first, and goes on: a restart, the record job
+    # and a typed revive are never stopped by it. trust on/off and let-go change nothing from such a copy
+    _newer = newer_writer() if cmd in OLDER_COPY else ""
+    if _newer and (cmd != "trust" or ARGS):
+        _stops = OLDER_COPY[cmd] and not DRY
+        _said = older_copy_line(_newer)
+        print(_said.replace("It goes on, and keeps what the newer one wrote.", "Nothing was changed.") if _stops else _said,
+              file=sys.stderr if "--json" in ARGS else sys.stdout, flush=True)
+        if _stops:
+            sys.exit(1)
     # G3.29 (T80), family rule 28: nothing we make has a group or other write bit, whatever umask we were started
     # with (a job runner on a shared machine was seen starting every job with umask 000)
     os.umask(os.umask(0o022) | 0o022)
