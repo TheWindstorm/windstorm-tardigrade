@@ -2033,7 +2033,7 @@ def chooser_fact(pid, flag, P, PN):
 
 
 def no_file_fact(pid, P, PN):
-    """G1.37, G2.90 (T304): an unread_fact() for a running Claude with no session file yet that may hold any recorded
+    """G1.37, G2.106 (T304): an unread_fact() for a running Claude with no session file yet that may hold any recorded
     session: it chooses its conversation itself, or (Windows) its command line, the one thing that could say which it
     holds, could not be read. None for any other, and for one that ended while it was read. PN: a call giving panes()"""
     flag = chooser_flag(pid)
@@ -2043,7 +2043,14 @@ def no_file_fact(pid, P, PN):
     if not why or why == ARGV_ENDED:
         return None
     return {"pid": pid, "why": f"no session file yet, and its command line could not be read ({why})", "row": None,
-            "in_tmux": False, "new": False, "chooser": True}
+            "in_tmux": False, "new": False, "chooser": True, "no_line": True}
+
+
+def no_line_step(unread):
+    """G2.106 (T304): the way out where a Claude's command line could not be read, or "": it would hold every session at every run"""
+    pids = [str(u["pid"]) for u in unread if u.get("no_line")]
+    return "" if not pids else (f" Next step: close that Claude Code (process {', '.join(pids)}), or finish its first screen "
+                                "so that its session file comes; then run revive again.")
 
 
 def held_by_text(u):
@@ -2067,7 +2074,7 @@ def untold_line(unread):
     held = "; ".join(held_by_text(u) for u in unmatched(unread)) or "process ?"
     return (f"A running Claude Code holds a conversation that could not be read ({held}), and the record cannot tell "
             "which session it is: it may be this one, so this one is not started beside it. Once that process ends, or "
-            "its file gives its id, a revive starts this one.")
+            "its file gives its id, a revive starts this one." + no_line_step(unmatched(unread)))
 
 
 def said_hourly(name, lines):
@@ -8610,7 +8617,8 @@ def census_data():
         "cannot_tell_running": cannot_tell,
         # G1.37 (T226): the running Claudes that hold those rows back, each with why its conversation could not be read
         "cannot_tell_held_by": [{"pid": u["pid"], "program": PROCS_NOW[0].get(u["pid"], ("", 0, "claude"))[2],
-                                 "why": held_by_text(u)} for u in unmatched(UNREAD_NOW)] if cannot_tell else [],
+                                 "why": held_by_text(u), **({"no_line": True} if u.get("no_line") else {})}
+                                for u in unmatched(UNREAD_NOW)] if cannot_tell else [],
         "down_during_restore": down_during_restore(live_ids),
         "by_hand": [{"name": r["name"], "session_id": r["session_id"], "in_place_of": r["by_hand"]}
                     for r in mine if r.get("by_hand")],
@@ -8925,7 +8933,7 @@ def census_lines():
         # G1.37: their own step. A dry run would show nothing to start while that process runs
         who = ", ".join(f"{x['program']}, process {x['pid']}" for x in by) or "that process"
         print(f"  Held while {who} {'runs' if len(by) < 2 else 'run'}, whose conversation could not be read; once "
-              f"{'it ends' if len(by) < 2 else 'they end'}, or its file gives its id, `tardigrade revive` starts these.")
+              f"{'it ends' if len(by) < 2 else 'they end'}, or its file gives its id, `tardigrade revive` starts these." + no_line_step(by))
     if d["replaced"]:
         # T138: while the record waits for this boot's revive the next record takes nothing, the new id neither
         takes = ("the record waits for this boot's revive and takes the new id after it: run tardigrade revive"

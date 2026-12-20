@@ -4230,6 +4230,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T304",
+   "seen": "2026-12-20, read in the code and shown with a stand-in: on Windows a running claude.exe of this account that has no session file yet, and whose command line Windows does not give, was passed over without a word by record, census and revive, so revive started a recorded session while that process might be the one that holds it (\"1 started, 0 already running\"). No release ever ran revive on Windows, and it was never seen on a real machine: there, the same day, six of six claude.exe 2.1.353 gave their command line. They had only a .key file and no session file in the 3 to 5 minutes they stood at their first screen, so the command line is all there is to know them by. Kind LOSES: two copies of one conversation both write to it.",
+   "promise": "On Windows a running Claude Code of this account with no session file is known by its command line, whoever started it: with a session id on it that session runs; started with --continue, or --resume with no id or a name, it may be any recorded one. Where Windows does not give the command line it may be any of them too. Nothing is started beside it, in revive and again in the look a tab makes before it starts, and record moves no session down because of it. The line names the process, says why nothing was started, and gives one step: close that Claude Code, or finish its first screen so that its session file comes, then run revive again. The tool ends no process. One that ended while it was read holds nothing. Tests (red first): each of these command lines in the stand-in, the step taken both ways.",
+   "codon": "G2.106",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_106_on_windows_a_session_started_by_hand_with_no_session_file_yet_is_never_joined_by_a_second_copy",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

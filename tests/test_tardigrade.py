@@ -17665,12 +17665,16 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                     self.assertEqual(jload(self.lanes_file())["lanes"], before)
                 os.remove(self.wt)
 
-    def test_G2_90_on_windows_a_session_started_by_hand_with_no_session_file_yet_is_never_joined_by_a_second_copy(self):
+    def test_G2_106_on_windows_a_session_started_by_hand_with_no_session_file_yet_is_never_joined_by_a_second_copy(self):
         """T304. Seen on a real Windows 11, 2026-12-20: Claude Code 2.1.353 at its first screens keeps only a .key file in
         sessions, no <pid>.json. Such a session is known by its command line alone, whoever started it: with the id on it
         it runs; with --continue, or --resume with no id or a name, it may be any recorded one; with neither it took none.
         Where Windows does not give the command line it may be any of them too: nothing starts beside it, the line says
-        why, and the step a tab runs looks the same way. One that ended while it was read holds nothing."""
+        why, and the step a tab runs looks the same way. One that ended while it was read holds nothing. Such a process
+        would hold every session back at every run, so each of those lines, the census's too, names it and the way out:
+        that Claude closed, or its session file there, and the next revive goes on (both are taken here)."""
+        step = ("Next step: close that Claude Code (process 650), or finish its first screen so that its session file "
+                "comes; then run revive again.")
         now, sid = time.time(), self.SID["1"]
         for argv, word in (([ "--resume", sid], "already running on this machine"), (["-r", sid], "already running on this machine"),
                            (["--session-id=" + sid], "already running on this machine"),
@@ -17695,19 +17699,31 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                 rc, out = self.revive(tg)
                 self.assertEqual(len(self.starts(fake, "tab")), 0 if word else 1, out)
                 self.assertIn(word, out)
-                if argv is None:        # the tab's own look: the other came up after revive had looked
-                    made = fake.procs.pop(650)
-                    fake.on_start, was = None, fake.on_start
-                    self.revive(tg)
-                    fake.on_start, fake.procs[650] = was, made
-                    tg.ARGS[:] = [sid]
-                    import io
-                    from contextlib import redirect_stdout
-                    said = io.StringIO()
-                    with redirect_stdout(said), mock.patch.object(tg, "win_enter", lambda: 1):
-                        tg.launch_tab()
-                    self.assertEqual(len(self.starts(fake, "here")), 0, said.getvalue())
-                    self.assertIn("its command line could not be read", said.getvalue())
+                self.assertEqual(step in out, argv is None, out)
+                if argv is not None:
+                    continue
+                import io
+                from contextlib import redirect_stdout
+
+                def said(call, *args):
+                    tg.ARGS[:], got = list(args), io.StringIO()
+                    with redirect_stdout(got), mock.patch.object(tg, "win_enter", lambda: 1):
+                        call()
+                    return got.getvalue()
+                self.assertIn(step, said(tg.census))
+                # the step, its second way: the first screen is past and its file is there (another conversation's)
+                self.plant(650, "2", self.work, now - 300)
+                self.assertIn("start one (", self.revive(tg, "--dry-run")[1])
+                os.remove(os.path.join(self.home, ".claude", "sessions", "650.json"))
+                # the step, its first way: it is closed. The tab's own look: another came up after revive had looked
+                made, was = fake.procs.pop(650), fake.on_start
+                fake.on_start = None
+                self.revive(tg)
+                self.assertEqual(len(self.starts(fake, "tab")), 1)
+                fake.on_start, fake.procs[650] = was, made
+                out = said(tg.launch_tab, sid)
+                self.assertEqual(len(self.starts(fake, "here")), 0, out)
+                self.assertIn(step, out)
 
     def test_G5_19_every_reason_a_session_can_be_held_back_for_has_words_in_the_last_line(self):
         """The next new reason cannot be forgotten: every list of names a revive's report can be given, read from the code
