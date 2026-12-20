@@ -1060,6 +1060,7 @@ class Base(unittest.TestCase):
         if a and a[0] in self.TMUX_ENDS and self.own_server(sock, env) is None:
             return 1, ""        # no server answers there: the call would have found none
         r = subprocess.run([TMUX, "-u", "-S", sock, *a], capture_output=True, text=True, env=env or self.env, timeout=30)
+        self.tmux_said = r.stderr.strip()       # tmux's own words, for the message of a test whose call failed
         return r.returncode, r.stdout
 
     def tg(self, *a, **over):
@@ -1842,7 +1843,8 @@ class Record(Base):
             if home != self.home and os.path.exists(log):
                 os.remove(log)
             self.assertEqual(self.tmux(other, "new-session", "-d", "-s", world, "-c", self.work,
-                                       f"HOME={shlex.quote(home)} FAKE_NAME='Theirs' claude --continue")[0], 0)
+                                       f"HOME={shlex.quote(home)} FAKE_NAME='Theirs' claude --continue")[0], 0,
+                             f"{world}: tmux started no session: {self.tmux_said}")
             end = time.time() + WAIT
             rows = []
             while time.time() < end:
@@ -1917,8 +1919,13 @@ class Record(Base):
             self.assertIn("skip  Beta Lane: cannot tell whether it is running.", out)
             self.assertNotIn(oh, out, "the other HOME is never printed")
             # 2. this HOME, started with --continue and no file yet: the hold of G1.37 stands
+            # it was that tmux server's only session, so the server ends too; a session asked of it while it ends is
+            # refused ("server exited unexpectedly": one red in a whole suite, 2026-12-20; 53 of 400 measured alone)
+            server = self.own_server(other)
             self.kill(theirs)
             self.until(lambda: not running(theirs), "the Claude under another HOME to end")
+            if server:
+                self.until(lambda: not running(server), "its tmux server to end")
             mine = plant(self.home, "this")
             n = len(held())
             rc, out = self.tg("revive")
@@ -13394,6 +13401,7 @@ end(0)
         "record": [("record", "--dry-run")], "revive": [("revive", "--dry-run", "--all")], "open": [("open", "--dry-run")],
         "setup": [("setup", "--dry-run")], "uninstall": [("uninstall", "--dry-run")], "let-go": [("let-go", "--dry-run")],
         "trust": [("trust",)], "adopt": [("adopt", "no-such-session")], "wait": [("wait", "s" * 8)],
+        "launch": [("launch", "s" * 8)],        # revive's own step in a Windows tab: off Windows it only says so
     }
     SWEEP_NOT = {}      # {command: why it is not swept}: none. wait reads the restore's progress file (T275)
     SWEEP_UNREAD_WORDS = ("has stopped", "no restore is running")   # said only on a progress file that was read
@@ -15983,7 +15991,7 @@ end(0)
                   # G1.43 (T290): record's Windows line, whole and its piece; its test takes the step word for word
                   ("the tool", "t back after a restart. Remove skip_cwd_prefix from the settings to ha"): 2,
                   # Windows' steps (T238, T239), each a whole line or its piece, and each taken word for word by
-                  # test_G5_36_on_windows_every_step_that_takes_a_key_or_a_task_away_is_true, one in each Windows class
+                  # the two test_G5_36_on_windows_... tests, one in each Windows class
                   ("the tool", " it. Close that one, or empty skip_cwd_prefix, then run revive again."): 2,
                   ("the tool", "nobody sees its screen. Remove skip_cwd_prefix from the settings to ha"): 1,
                   ("the tool", "rrect `python` in {} or take it out, then run setup again"): 1,
@@ -17787,7 +17795,7 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         self.assertEqual(tg.launch_tab(), 0)
         self.assertEqual(len(self.starts(fake, "here")), 1, "a late tab started a second copy")
 
-    def test_G5_36_on_windows_every_step_that_takes_a_key_or_a_task_away_is_true(self):
+    def test_G5_36_on_windows_revives_step_beside_a_claude_it_does_not_read_is_true(self):
         """G2.90's line where a skip folder is set and a Claude Code runs: "Close that one, or empty skip_cwd_prefix, then
         run revive again." Each way is taken alone, and the recorded session comes back, once. Where the one that runs IS
         the recorded session, emptying the setting finds it running and starts no second copy."""
@@ -18280,7 +18288,7 @@ class WindowsSetupStandIn(WindowsStandIn, Base):
                 self.assertEqual("your sessions come back by themselves" in out, not config, out)
                 self.assertNotIn("wsl", "".join(fake.tasks.values()).lower())
 
-    def test_G5_36_on_windows_every_step_that_takes_a_key_or_a_task_away_is_true(self):
+    def test_G5_36_on_windows_setups_steps_that_take_a_key_or_a_task_away_are_true(self):
         """setup's three on Windows, each way it names taken alone: "correct `python` in config.json or take it out, then
         run setup again"; "rename that task in Task Scheduler or remove it, then run setup again" (a renamed one stays
         as it was); "Remove skip_cwd_prefix from the settings to have sessions brought back", with no setup after it."""
