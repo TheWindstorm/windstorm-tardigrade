@@ -17,6 +17,7 @@
   open                open a terminal window for each hidden session
   setup / uninstall   install or remove the boot service and the record timer
   --dry-run           with record, revive, let-go, open or setup: say what would happen, change nothing
+                      (not yet on Windows: open, trust, report, adopt, and the wake-up note)
 
 Rules it keeps:
   * A session comes back as itself: `claude --resume <its own id>` in its own folder, with its own
@@ -87,8 +88,14 @@ if too_old(sys.version_info):
     sys.exit(2)
 
 VERSION = "0.1.11"
-WINDOWS_WORDS = ("Windows is not supported yet. Windstorm Tardigrade stopped before doing anything: nothing was made or "
-                 "changed. Under WSL, use it inside the Linux system.")
+# G5.71 (T242): what does not run on Windows yet, each with what a person does there meanwhile
+WINDOWS_NOT_YET = {
+    "open": "Each session Tardigrade brings back there has a window of its own, so none is hidden.",
+    "wait": "On Linux and macOS it is a step of a start, not a command for you.",
+    "trust": "Where Claude Code asks whether you trust a folder, answer it in that session's window.",
+    "report": "census says which sessions run and which are down.",
+    "adopt": "To keep a session that a loose_skip pattern leaves out, take that pattern out of the setting.",
+}
 
 def stopped_reader(e):
     """G2.83 (T208, family rule 55): a write failed because the program reading it stopped reading: BrokenPipeError,
@@ -152,8 +159,8 @@ class ReaderGuard:
         return getattr(self._stream, name)
 
 
-# G5.51 (T185): on Windows every command stops here, at its first act: before any module Windows lacks is imported,
-# and before any folder, lock, log line, record or setting is made. --version and help are answered here too.
+# G5.51 (T185), G5.71 (T242): on Windows a command that does not run there yet stops here, at its first act: before any
+# folder, lock, log line, record or setting is made. --version and help are answered here too. Every other command goes on.
 if __name__ == "__main__" and sys.platform.startswith("win"):
     # G5.54 (T191, family rule 52 (i)): Windows' Python writes a pipe in the code page (cp1252), not UTF-8, and
     # reads stdin the same way, so all three are UTF-8 before anything prints. The handler is the run's own (T115):
@@ -172,11 +179,8 @@ if __name__ == "__main__" and sys.platform.startswith("win"):
     if sys.argv[1:2] in (["-h"], ["--help"], ["help"]):
         print(__doc__)
         sys.exit(0)
-    # G1.38 (T237), G2.90 (T238): record and revive run on Windows, and launch, the step revive runs in each tab; G5.69
-    # (T239), G5.70 (T240): setup and uninstall too; G3.60 (T241): census, its second name status, and let-go, the step
-    # that record, revive and census print; every other command stops here until its own row lifts it
-    if sys.argv[1:2] not in (["record"], ["revive"], ["launch"], ["setup"], ["uninstall"], ["census"], ["status"], ["let-go"]):
-        print(WINDOWS_WORDS)
+    if sys.argv[1:2] and sys.argv[1] in WINDOWS_NOT_YET:
+        print("`%s` is not yet on Windows: nothing was made or changed. %s" % (sys.argv[1], WINDOWS_NOT_YET[sys.argv[1]]))
         sys.exit(1)
 
 import errno
@@ -7211,7 +7215,7 @@ def _revive(boot):
 
 # ---------- revive on Windows (G2.90, T238) ----------
 # There is no terminal multiplexer on Windows: each session comes back in a tab of its own, in one Windows Terminal
-# window named "tardigrade" (a console window of its own where Windows Terminal is missing). Windows Terminal splits its
+# window named "tardigrade" (a console window of its own where its wt.exe is not there). Windows Terminal splits its
 # own arguments at every ";", so nothing the tool did not write is ever among them: the tab runs `<python> -I
 # <this script> launch <session id>`, and `launch` reads the row itself and starts Claude Code with a list.
 WIN_KEY = re.compile(r"[0-9A-Za-z][0-9A-Za-z-]{0,63}")

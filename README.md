@@ -33,7 +33,7 @@ sentence:
 
 Not seen by us: a computer where another program, such as an agent gateway, starts Claude Code in the same account.
 
-You need Linux or macOS, Python 3.9 or newer, and [tmux](https://github.com/tmux/tmux/wiki): `sudo apt install tmux`
+On Windows, read [On Windows](#on-windows) first: no tmux is needed there. Elsewhere you need Linux or macOS, Python 3.9 or newer, and [tmux](https://github.com/tmux/tmux/wiki): `sudo apt install tmux`
 (Debian, Ubuntu), `sudo dnf install tmux` (Fedora) or `brew install tmux` (macOS, with Homebrew), typed in a terminal
 of your own, since the sudo lines ask for your password. On a Mac where `brew` is not on the `PATH`, type
 Homebrew's whole path: `/opt/homebrew/bin/brew install tmux` (Apple silicon) or `/usr/local/bin/brew install tmux`
@@ -63,7 +63,7 @@ The plugin does not update by itself unless auto-update is turned on for its cat
 update, by hand or by itself, run setup: until then the boot service and the timer run the copy setup installed
 before.
 
-Without the plugin system, it is one file, on Linux and macOS:
+Without the plugin system, it is one file (on Linux and macOS as below; on Windows with the line under [On Windows](#on-windows)):
 
 ```bash
 git clone --depth 1 --branch v0.1.11 https://github.com/TheWindstorm/windstorm-tardigrade
@@ -886,7 +886,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 487 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 488 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -903,33 +903,7 @@ Not yet proven:
   **A Mac that logs in as another user**: setup and the census say what will happen; no such Mac was rebooted. Opening windows on a Mac.
 - **A session pinned to an account by a wrapper** and **a start command of your own**: proven with stand-ins, and
   by a read-only dry run on a machine that uses them, not through a reboot.
-- **Windows** is not supported yet. Under WSL, use it inside the Linux system. On Windows itself only `setup`,
-  `uninstall`, `census` (`status` is its second name), `record`, `revive` and `let-go` run. `setup` gives Windows' Task Scheduler two tasks of your account, with no administrator
-  rights: `revive` when you sign in, and `record` every 5 minutes. Seen so far: Task Scheduler taking both, not yet
-  their start at a real sign-in. `uninstall` deletes both and takes the installed copy away. `record` writes down this account's running Claude Code sessions in
-  `%USERPROFILE%\.config\windstorm-tardigrade`, and its log, lock and state files in
-  `%USERPROFILE%\.local\state\windstorm-tardigrade`.
-  `revive` brings back each recorded session that does not run, in a tab of its own in a Windows Terminal window named
-  tardigrade, or in a console window where Windows Terminal is missing. `census` says which sessions run and which are
-  down, by name and folder; a session inside WSL is counted by Tardigrade inside that Linux. `launch` is the step `revive` runs in each tab, not
-  one for you. Run it in a window at the computer or over Remote Desktop: a remote command line has no desktop to show a
-  session on. It starts a `claude.exe` (the one of Claude Code's own installer, or the one inside an npm install), never
-  a script. It types nothing into a session, so there is no wake-up note. A session whose conversation was written in the
-  last 10 minutes can be left for a later run, because it may still be in use. Seen so far with stand-ins for Windows
-  Terminal and Claude Code, not yet with the real ones.
-  Every other command stops at once, says so and makes nothing, when it is started with the Python launcher `py -3`,
-  not `python3`. In PowerShell:
-  `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\scripts\tardigrade.py setup`.
-  The setting comes first so that python.org's install manager installs no Python by itself. Without it, `python3`
-  on a script that is not there installs one too: on a Windows 11 computer with only the install manager, the uninstall
-  line for Linux and macOS, typed in Windows PowerShell, installed Python 3.14.11 by itself and then said the file was
-  not there (seen once). python.org's installer with its defaults (Install Now) puts only `py` on your PATH, not
-  `python`. Only for a Python you put on PATH yourself
-  (the installer's "Add python.exe to PATH" box) does the same line with `python -I` in place of `py -3 -I` work too.
-  If a line prints "Python was not found" and exits 9009, it reached Windows' own stand-in for Python, not Python: run
-  the `py -3 -I` line above. If `py` is not found either, install Python 3.9 or newer from python.org and open a new
-  terminal. If a Python is on your PATH and `python` still says that, switch off the python entries under Settings,
-  Apps, Advanced app settings, App execution aliases.
+- **Windows**: see [On Windows](#on-windows) for what was seen there and what was not.
 
 Things the real machines taught us, which the tests now hold: Claude Code asks "do you trust this folder?" on every
 start of a session in the home folder, even with permission checks off; a session on an account at its limit comes
@@ -945,6 +919,51 @@ The plan this is built from, with each claim and its proof, is
 starting several sessions at a time, attaching each tab as its session comes up, saying on the screen that sessions
 are on their way, waking sessions that came back idle, and twenty more. It is not a wish list. The tests refuse a version while a promise due in it is
 not built, and refuse the next one until the promise has been seen to work on a real machine.
+
+## On Windows
+
+On Windows itself, for your own account and with no administrator rights. Under WSL, use Tardigrade inside the Linux
+system, as on Linux: a session inside WSL is counted there.
+
+| On Windows | What it does |
+|---|---|
+| `setup` | Gives Windows' Task Scheduler two tasks of your account: `revive` when you sign in, and `record` every 5 minutes. No tmux is needed. |
+| `census` (or `status`) | Says which sessions run and which are down, by name and folder. Each has a window, so none is called hidden. |
+| `record` | Writes down this account's running Claude Code sessions in `%USERPROFILE%\.config\windstorm-tardigrade`; its log, lock and state files are in `%USERPROFILE%\.local\state\windstorm-tardigrade`. |
+| `revive` | Brings back each recorded session that does not run, in a tab of its own in a Windows Terminal window named tardigrade, or in a console window where its `wt.exe` is not there. `launch` is the step it runs in each tab, not a command for you. |
+| `let-go` | Moves every recorded session to the down list, where none runs. |
+| `uninstall` | Deletes both tasks and takes the installed copy away. |
+| The wake-up note | Not yet on Windows: nothing is typed into a session. |
+| `open`, `trust`, `wait`, `report`, `adopt` | Not yet on Windows: each says so at once and makes nothing. |
+| Sessions in a Herdr tab or another terminal harness | Not yet on Windows: a session comes back in a Windows Terminal tab. |
+
+- Run `revive` in a window at the computer or over Remote Desktop: a remote command line has no desktop to show a
+  session on. It starts a `claude.exe` (the one of Claude Code's own installer, or the one inside an npm install), never
+  a script.
+- Where another account of the same computer runs Claude Code too, a session whose conversation was written in the last
+  10 minutes is left for a later run, because it may still be in use. Tardigrade says so and names it.
+- Who else can write Tardigrade's folders is not read on Windows yet; on Linux and macOS setup and the census say so.
+- **If `claude` is not found** after Claude Code's own installer: it asks you to add its folder to your PATH by hand
+  (seen on Claude Code 2.1.346). Open System Properties, Environment Variables, Edit User PATH, New, add
+  `%USERPROFILE%\.local\bin`, then open a new terminal and run the install lines there.
+- Start it with the Python launcher `py -3`, not `python3`. In PowerShell:
+  `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I windstorm-tardigrade\scripts\tardigrade.py setup`.
+  The setting comes first so that python.org's install manager installs no Python by itself. Without it, `python3`
+  on a script that is not there installs one too: on a Windows 11 computer with only the install manager, the uninstall
+  line for Linux and macOS, typed in Windows PowerShell, installed Python 3.14.11 by itself and then said the file was
+  not there (seen once). python.org's installer with its defaults (Install Now) puts only `py` on your PATH, not
+  `python`. Only for a Python you put on PATH yourself
+  (the installer's "Add python.exe to PATH" box) does the same line with `python -I` in place of `py -3 -I` work too.
+  If a line prints "Python was not found" and exits 9009, it reached Windows' own stand-in for Python, not Python: run
+  the `py -3 -I` line above. If `py` is not found either, install Python 3.9 or newer from python.org and open a new
+  terminal. If a Python is on your PATH and `python` still says that, switch off the python entries under Settings,
+  Apps, Advanced app settings, App execution aliases.
+
+**Seen so far on Windows:** `record` on a Windows 10 laptop, through a restart; `revive` on a Windows 10 laptop after a
+sign-out and a new sign-in, with the real `claude.exe` (not signed in) and no Windows Terminal there; Task Scheduler
+taking both tasks of `setup` and `uninstall` deleting them, on Windows 11; `census` on Windows 11.
+**Not seen yet:** the two tasks' own start at a real sign-in; the real Windows Terminal (its part was tried with a
+stand-in); a session that is signed in to Claude.
 
 ## Report a problem
 

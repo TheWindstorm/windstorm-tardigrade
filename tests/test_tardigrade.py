@@ -16781,8 +16781,16 @@ class Windows(Base):
 @unittest.skipUnless(sys.platform == "win32" or (sys.platform.startswith("linux") and TMUX),
                      "needs Windows, or Linux and tmux")
 class WindowsFirstAct(unittest.TestCase):
-    WORDS = ("Windows is not supported yet. Windstorm Tardigrade stopped before doing anything: nothing was made or "
-             "changed. Under WSL, use it inside the Linux system.")
+    NOT_YET = {     # G5.71 (T242): what does not run on Windows yet, and what it says there
+        "open": "Each session Tardigrade brings back there has a window of its own, so none is hidden.",
+        "wait": "On Linux and macOS it is a step of a start, not a command for you.",
+        "trust": "Where Claude Code asks whether you trust a folder, answer it in that session's window.",
+        "report": "census says which sessions run and which are down.",
+        "adopt": "To keep a session that a loose_skip pattern leaves out, take that pattern out of the setting."}
+
+    def words(self, cmd):
+        return f"`{cmd}` is not yet on Windows: nothing was made or changed. {self.NOT_YET[cmd]}\n"
+
     # the stand-in, before the script loads: sys.platform is set to "win32" (left as it is where it already is), and
     # every module a Windows Python lacks that the script or its imports could reach is made unimportable by putting
     # None in sys.modules under its name (an import of it then raises ModuleNotFoundError, as on Windows)
@@ -16807,9 +16815,9 @@ class WindowsFirstAct(unittest.TestCase):
         self.addCleanup(Base.guard_end, self)
 
     def test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing(self):
-        """T185: on Windows (native Python, sys.platform win32) every command but --version, help and (from G1.38, T237;
-        G2.90, T238; G5.69, T239; G5.70, T240; G3.60, T241) record, revive, launch, setup,
-        uninstall, census, status and let-go stops at its first act with true words, as the last thing it prints before exit 1, and makes, changes and writes nothing.
+        """T185, G5.71 (T242): on Windows (native Python, sys.platform win32) every command that does not run there yet
+        stops at its first act with true words of its own, as the last thing it prints before exit 1, and makes, changes
+        and writes nothing. --version and help answer.
         Read 2026-12-03 in the code of 0.1.10.4: every command made Tardigrade's two folders first (setup before its
         own Windows words), revive also an empty lock file, trust on the setting. The head after it imported fcntl
         first, so every command ended in a traceback with no words.
@@ -16821,10 +16829,9 @@ class WindowsFirstAct(unittest.TestCase):
         posix module, and the stop is proven only where a real Windows Python runs this same test (there the
         platform is left as it is and the names are missing anyway)."""
         runner = self.RUNNER % (self.POSIX_ONLY,)
-        # G1.38 (T237), G2.90 (T238): record, revive and launch (the step revive runs in each tab) run on Windows
-        # (WindowsRecordStandIn, WindowsReviveStandIn and their Real twins), and setup, uninstall, census and let-go
-        # (G5.69, T239, G5.70, T240, G3.60, T241: WindowsSetupStandIn); they are no longer stopped here
-        forms = ([], ["report"], ["wait"], ["open"], ["adopt", "x"], ["trust"], ["trust", "on"])
+        forms = (["report"], ["wait"], ["wait", "x"], ["open"], ["open", "--dry-run"], ["adopt", "x"], ["trust"],
+                 ["trust", "on"])
+        self.assertEqual({f[0] for f in forms}, set(self.NOT_YET))
         for form in forms + (["--version"], ["help"]):
             home = tempfile.mkdtemp(dir=self.tmp)
             with open(os.path.join(home, "tardigrade-test-home"), "w") as f:
@@ -16838,8 +16845,47 @@ class WindowsFirstAct(unittest.TestCase):
                 if form == ["--version"]:
                     self.assertRegex(r.stdout, r"^\d+(\.\d+)+\n$")
             else:
-                self.assertEqual((r.returncode, r.stdout, r.stderr), (1, self.WORDS + "\n", ""), form)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (1, self.words(form[0]), ""), form)
             self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
+
+    def test_G5_71_on_windows_each_part_not_there_yet_says_so_at_its_first_act_and_the_readme_says_which(self):
+        """T242: the commands of the tool are read from its own code. Each one that says "not yet on Windows" is named so in
+        the README's table, and every other one, a run with no command and a word that is no command go past the gate (run
+        here: the script up to its first import after the gate, as on Windows) and stand in the table as what runs there.
+        The wake-up note and another terminal harness are named too, and what to do where `claude` is not found stands
+        there, with a way to it from the install part."""
+        src = fread(SCRIPT)
+        head, rest = src.split("\nimport errno\n", 1)
+        tree = ast.parse(src)
+        at = {ast.unparse(n.targets[0]): n.value for n in tree.body if isinstance(n, ast.Assign)}
+        commands = {k.value for k in at["COMMANDS"].keys}
+        self.assertEqual(ast.literal_eval(at["WINDOWS_NOT_YET"]), self.NOT_YET)
+        self.assertLess(set(self.NOT_YET), commands)
+        part = os.path.join(self.tmp, "gate.py")
+        with open(part, "w", encoding="utf-8") as f:
+            f.write(head + "\nprint('past the gate')\n")
+        runs = sorted(commands - set(self.NOT_YET))
+        for form in [[c] for c in runs] + [[], ["no-such-word"], ["setup", "--dry-run"]]:
+            r = subprocess.run([sys.executable, "-I", "-B", "-c", self.RUNNER % (self.POSIX_ONLY,), part] + form,
+                               cwd=self.tmp, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "past the gate\n", ""), form)
+        readme = fread(os.path.join(ROOT, "README.md"))
+        section = readme.split("\n## On Windows\n")[1].split("\n## ")[0]
+        table = [[c.strip() for c in x.strip("|").split("|")] for x in section.split("\n") if x.startswith("|")][2:]
+        works = " ".join(" ".join(x) for x in table if "Not yet on Windows" not in x[1])
+        lacks = " ".join(x[0] for x in table if x[1].startswith("Not yet on Windows"))
+        for c in runs:
+            self.assertIn(f"`{c}`", works)
+            self.assertNotIn(f"`{c}`", lacks)
+        for c in list(self.NOT_YET):
+            self.assertIn(f"`{c}`", lacks)
+        self.assertIn("The wake-up note", lacks)
+        self.assertIn("Herdr", lacks)
+        install = readme.split("\n## Install\n")[1].split("\n## ")[0]
+        self.assertIn("[On Windows](#on-windows)", install)
+        self.assertIn("**If `claude` is not found**", section)
+        self.assertIn("%USERPROFILE%\\.local\\bin", section)
+        self.assertNotIn("Windows is not supported", readme + fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")) + src)
 
     def test_G2_83_on_windows_a_line_into_a_stream_that_fails_with_errno_22_ends_with_its_own_code(self):
         """T208 (family rule 55, (d), (g)): on Windows a write to a reader
@@ -16860,7 +16906,7 @@ class WindowsFirstAct(unittest.TestCase):
                "        raise OSError(errno.EINVAL, 'Invalid argument')\n"
                "sys.stdout = Gone()\n")
         runner = bad + self.RUNNER % (self.POSIX_ONLY,)
-        for form, want in (([], 1), (["report"], 1), (["open"], 1), (["--version"], 0), (["help"], 0)):
+        for form, want in ((["trust"], 1), (["report"], 1), (["open"], 1), (["--version"], 0), (["help"], 0)):
             home = tempfile.mkdtemp(dir=self.tmp)
             with open(os.path.join(home, "tardigrade-test-home"), "w") as f:
                 f.write(MARK_TEXT + "\n")
@@ -16921,7 +16967,7 @@ class WindowsFirstAct(unittest.TestCase):
             "sys.stdout.flush()\n"
             "sys.stderr.flush()\n"
             "sys.exit(code)\n") % (self.POSIX_ONLY,)
-        for form, code, first in ((["report"], 1, self.WORDS + "\n"), (["--version"], 0, None)):
+        for form, code, first in ((["report"], 1, self.words("report")), (["--version"], 0, None)):
             home = tempfile.mkdtemp(dir=self.tmp)
             with open(os.path.join(home, "tardigrade-test-home"), "w", encoding="utf-8") as f:
                 f.write(MARK_TEXT + "\n")
@@ -21860,20 +21906,13 @@ class Strand(unittest.TestCase):
         gates = [n for n in tree.body if isinstance(n, ast.If) and "sys.platform.startswith(\"win\")" in
                  ast.unparse(n.test).replace("'", '"') and "__name__" in ast.unparse(n.test)]
         self.assertEqual(len(gates), 1, "the script has one Windows gate at its top (if __name__ ... startswith('win'))")
-        answered, through = [], []
-        for node in ast.walk(gates[0]):
-            if not (isinstance(node, ast.Compare) and ast.unparse(node.left) == "sys.argv[1:2]"):
-                continue
-            seen = []
-            for c in node.comparators:
-                for lst in ([c] if isinstance(c, ast.List) else getattr(c, "elts", [])):
-                    seen += [e.value for e in getattr(lst, "elts", []) if isinstance(e, ast.Constant)]
-            op = node.ops[0]
-            (through if isinstance(op, (ast.NotEq, ast.NotIn)) else answered).extend(seen)
-        self.assertIn("--version", answered, "the gate's own answers were read (--version is one)")
-        line = [x for x in fread(os.path.join(ROOT, "README.md")).split("\n- ") if x.startswith("**Windows**")]
-        self.assertEqual(len(line), 1, "one Windows line in the README")
-        win = " ".join(line[0].split("\n\n")[0].split())
+        at = {ast.unparse(n.targets[0]): n.value for n in tree.body if isinstance(n, ast.Assign)}
+        self.assertIn("sys.argv[1] in WINDOWS_NOT_YET", ast.unparse(gates[0]), "what the gate stops is that list")
+        stopped = [k.value for k in at["WINDOWS_NOT_YET"].keys]
+        through = [k.value for k in at["COMMANDS"].keys if k.value not in stopped]
+        line = fread(os.path.join(ROOT, "README.md")).split("\n## On Windows\n")
+        self.assertEqual(len(line), 2, "one Windows part in the README")
+        win = " ".join(line[1].split("\n## ")[0].split())
         says_all_stop = "every command stops" in win
         self.assertEqual(says_all_stop, not through,
                          f"the gate lets {through or 'no command'} run on Windows; the README's Windows line "
@@ -21893,7 +21932,7 @@ class Strand(unittest.TestCase):
         self.assertEqual(says_only_stop, not through,
                          f"the gate lets {through or 'no command'} run on Windows; the skill's Windows lines "
                          + ("say it only stops there" if says_only_stop else "do not say it only stops there"))
-        for cmd in through:
+        for cmd in through + stopped:
             self.assertIn(f"`{cmd}`", part, f"the gate lets {cmd} run on Windows and the skill's Windows lines name it not")
 
     def test_no_codon_is_used_twice_in_the_plan(self):

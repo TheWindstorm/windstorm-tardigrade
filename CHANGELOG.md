@@ -36,6 +36,10 @@ Not yet released, for 0.1.12:
   because it may be in use, gets one more look when its ten minutes are over. Sessions inside WSL are not in these
   tasks: where you have a Linux there, setup prints the one step for them. Seen so far: Windows' own Task Scheduler
   taking both tasks and setup reading them back, not yet their start at a real sign-in.
+- **The README and the skill say part by part what works on Windows and what does not yet (T242, #269).** `setup`,
+  `uninstall`, `census`, `record`, `revive` and `let-go` run there. `open`, `trust`, `wait`, `report` and `adopt`, the
+  wake-up note and sessions in another terminal harness do not yet: each of those commands says so and makes nothing.
+  The README also says what to do where `claude` is not found after its installer on Windows.
 - **No command line Tardigrade builds on Windows hides its text (T249, #286).** Microsoft Defender can end a command
   at its launch when it carries encoded text that it decodes and runs. Tardigrade starts plain programs with plain
   words only: your Python, Task Scheduler's own tool, Windows Terminal and `claude.exe`. A test reads every line the
@@ -54,8 +58,8 @@ Not yet released, for 0.1.12:
   terminal run as administrator; on an account that is not an administrator, the names of the tasks to delete in Task
   Scheduler). Setup in the same case says to run uninstall there, then setup in an ordinary terminal.
 - **On Windows, `revive` brings sessions back (T238, #265).** Each recorded session that does not run comes back in
-  a tab of its own, in a Windows Terminal window named tardigrade, or in a console window where Windows Terminal is
-  missing: same conversation, folder, model and permission mode. Windows Terminal is given only the tool's own words and
+  a tab of its own, in a Windows Terminal window named tardigrade, or in a console window where its `wt.exe`
+  is not there: same conversation, folder, model and permission mode. Windows Terminal is given only the tool's own words and
   the session's id, so a name or a folder with a ";" in it starts that session and nothing else. The count LOADED,
   UP-NOT-LOADED and DOWN is read from session files. It needs your own desktop: over a remote command line it starts
   nothing and says so. A session whose conversation was written in the last 10 minutes can be left for a later run, because it may be running where the tool cannot look. After a restart that does not
