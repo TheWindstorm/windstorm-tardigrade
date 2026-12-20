@@ -482,6 +482,7 @@ CFG = {
     "load_wait_s": 120,       # the longest such wait, per session
     "lost_keep_h": 12,        # sessions that vanished together stay revivable this long
     "on_done": "",            # a command run when a restore ends, with the counts: {started} {loaded} {not_loaded} {down} {failed}
+                              # {needs_you} {not_started}
 }
 
 CFG_SHIPPED = dict(CFG)     # what the tool ships with: the kind each key wants (G5.36)
@@ -7239,26 +7240,28 @@ def win_conversation(r):
 
 
 def win_guard(r, P):
-    """"" or why this session is not started now: G1.38's guard. A claude.exe of this account that Windows does not let
-    this account open reads as another's, so a conversation written a moment ago may be in use out of sight. One
+    """-> ("" or why this session is not started now, when that is over or None). G1.38's guard: a claude.exe of this
+    account that Windows does not let this account open reads as another's, so a conversation written a moment ago may be in use out of sight. One
     written before this sign-in began is let through only where every claude.exe that runs, in any sign-in, was read as
     this account's own (and so holds no session that starts here): an ssh sign-in of this account can have begun
     before this one and still hold its session, and its claude.exe can be one that Windows refuses to open."""
     st, at = win_conversation(r)
     if st == "unread":
-        return f"when its conversation was last written could not be read ({at}), so whether it is in use is not known"
+        return (f"when its conversation was last written could not be read ({at}), so whether it is in use is not known",
+                None)
     if st == "none":
-        return ""
+        return "", None
     began = winapi().logon_time()[0]
     age = time.time() - at
     seen_all = not any(is_claude(name) and whose != "mine" for _, whose, name in P.values())
     if age >= WIN_GUARD_S or (began is not None and at < began and seen_all):
-        return ""
+        return "", None
     n, left = max(0, int(age // 60)), max(1, int(-(-(WIN_GUARD_S - max(0.0, age)) // 60)))
     return (f"its conversation was written {n} minute{'' if n == 1 else 's'} ago; it may be running where this account "
             "cannot look"
             + ("" if seen_all else " (another Claude Code on this computer could not be read)")
-            + f". If nobody uses it, run revive again in {left} minute{'' if left == 1 else 's'}; it then starts")
+            + f". If nobody uses it, run revive again in {left} minute{'' if left == 1 else 's'}; it then starts",
+            min(at, time.time()) + WIN_GUARD_S)
 
 
 def win_unseen(P):
@@ -7549,15 +7552,16 @@ def win_revive(boot):
             report["left_out"].append(nm)
             continue
         if not WIN_KEY.fullmatch(sid):
-            keep(r, "its session id holds characters Claude Code never writes in one", "unread")
+            keep(r, "its session id holds characters Claude Code never writes in one", "odd_id")
             continue
         far = folder_state(r)
         if far:
             keep(r, far, "folder")
             continue
-        near = "" if as_if_down else win_guard(r, P)
+        near, over = ("", None) if as_if_down else win_guard(r, P)
         if near:
             keep(r, near, "guarded")
+            report["guarded_until"] = max(report.get("guarded_until") or 0, int(over or 0))
             continue
         log(f"start {nm} ({sid[:8]}, {r['mode']}, {r.get('model') or 'default model'}) in {r['cwd']}"
             + (f"  [account {r['account']}]" if r.get("account") else ""))
@@ -7726,7 +7730,8 @@ def win_revive(boot):
                   uptime_at_start=int(up_began), boot_run=boot, user_up_s=None, boot_wait_s=prog["boot_wait_s"],
                   whole_run=not want)
     log(f"revive: {len(came)} started, {len(report['skipped'])} already running, {len(report['failed'])} failed"
-        + not_started_count(report))
+        + not_started_count(report)
+        + (f", {len(report['left_out'])} never started (print-mode runs, folders left alone)" if report["left_out"] else ""))
     if came:
         report.update(res, counted_at=int(time.time()))
         if not P.ok:
@@ -7833,16 +7838,28 @@ def say_tab(r):
         log(f"revive --only {display(r)}: tab: not attached (Herdr did not answer, or its tmux session is not there)")
 
 
+# why a session was held back, by the list of a revive's report that names it -> its words in the count (G5.19). Every
+# such list stands here: one that does not is a session no last line and no on_done speaks of, and a test fails on it.
+NOT_STARTED = {"in_way": "a tmux session of that name is in the way", "unread": "its tmux session could not be read",
+               "cannot_tell_rows": "could not tell whether it is running",
+               "folder": "its folder is not there or could not be reached",
+               "odd_id": "its session id is not one Claude Code writes",
+               "guarded": ""}       # its words hold the wait: guarded_words
+
+
+def guarded_words(rep, n):
+    """the ten-minute guard's words in the count: what to do, and from when on (T238)"""
+    left = -(-((rep.get("guarded_until") or 0) - time.time()) // 60)
+    return (("it" if n == 1 else "they") + " may be in use; run revive again"
+            + (f" in {int(left)} minute{'' if left == 1 else 's'}" if left > 0 else ""))
+
+
 def not_started_count(rep):
     """G5.19 (T88): a session that was not started is counted as that, never among the ones already running.
     T287: the revive's own hold-backs too (it could not tell whether the session is running; its folder is not there or
-    could not be reached), each with its reason"""
-    way, unread = len(rep.get("in_way") or []), len(rep.get("unread") or [])
-    untold, folder = len(rep.get("cannot_tell_rows") or []), len(rep.get("folder") or [])
-    return ((f", {way} not started: a tmux session of that name is in the way" if way else "")
-            + (f", {unread} not started: its tmux session could not be read" if unread else "")
-            + (f", {untold} not started: could not tell whether it is running" if untold else "")
-            + (f", {folder} not started: its folder is not there or could not be reached" if folder else ""))
+    could not be reached), each with its reason. T238: every reason there is, from one table"""
+    return "".join(f", {len(rep[k])} not started: {words or guarded_words(rep, len(rep[k]))}"
+                   for k, words in NOT_STARTED.items() if rep.get(k))
 
 
 def on_done(report):
@@ -7853,7 +7870,9 @@ def on_done(report):
         return
     counts = {"started": len(report.get("started", [])), "loaded": len(report.get("loaded", [])),
               "not_loaded": len(report.get("not_loaded", [])), "down": len(report.get("down_again", [])),
-              "failed": len(report.get("failed", [])), "needs_you": len(report.get("needs_you", []))}
+              "failed": len(report.get("failed", [])), "needs_you": len(report.get("needs_you", [])),
+              "not_started": "unknown" if report.get("nothing_started") else sum(len(report.get(k) or [])
+                                                                                 for k in NOT_STARTED)}
     if report.get("cannot_tell") or report.get("nothing_started"):      # T53: no count was taken: no number stands for it
         counts.update(loaded="unknown", not_loaded="unknown", down="unknown")
     no_herdr = int((report.get("tabs") or {}).get("herdr_not_running") or 0)      # G4.10

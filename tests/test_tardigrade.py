@@ -7565,7 +7565,7 @@ class Revive(Base):
 
     def test_G2_38_on_done_is_run_with_the_counts_when_a_restore_ends(self):
         self.script("tell", '#!/bin/sh\necho "$* | $TARDIGRADE_STARTED $TARDIGRADE_LOADED $TARDIGRADE_FAILED $TARDIGRADE_NEEDS_YOU" >> "$HOME/told.log"\n')
-        self.cfg({"on_done": "tell started={started} loaded={loaded} not_loaded={not_loaded} down={down} failed={failed} needs_you={needs_you}",
+        self.cfg({"on_done": "tell started={started} loaded={loaded} not_loaded={not_loaded} down={down} failed={failed} needs_you={needs_you} held={not_started}",
                   "wake": "idle"})
         for nm in ("alpha", "beta"):
             self.start_lane(nm, nm.title() + " Lane")
@@ -7579,8 +7579,8 @@ class Revive(Base):
         self.wait_launches(n + 3)
         self.assertIn("needs you  Gamma Lane", out)
         self.assertEqual(fread(os.path.join(self.home, "told.log")),
-                         "started=2 loaded=3 not_loaded=0 down=0 failed=0 needs_you=1 | 2 3 0 1\n", out)
-        self.assertIn("on_done ran (exit 0): 2 started, 3 loaded, 0 not loaded, 0 down, 0 failed, 1 need you", out)
+                         "started=2 loaded=3 not_loaded=0 down=0 failed=0 needs_you=1 held=0 | 2 3 0 1\n", out)
+        self.assertIn("on_done ran (exit 0): 2 started, 3 loaded, 0 not loaded, 0 down, 0 failed, 1 need you, 0 not started", out)
         self.assertIn("revive: 2 started, 0 already running, 0 failed, 1 need you", out)
 
     def test_G2_23_with_load_max_set_a_loaded_machine_is_given_time_between_starts(self):
@@ -17430,9 +17430,70 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                 rc, out = self.revive(tg)
                 self.assertEqual(len(self.starts(fake, "tab")), 0 if held else 1, out)
                 self.assertEqual("written 3 minutes ago; it may be running where this account cannot look" in out, held, out)
+                # the last line counts it too (seen on a real Windows 10, 2026-12-20: two held back, and not a word there)
+                self.assertIn("revive: 0 started, 0 already running, 0 failed, 1 not started: it may be in use; run "
+                              "revive again in 7 minutes\n" if held else "revive: 1 started, 0 already running, 0 failed\n", out)
                 if held:
                     self.assertEqual(jload(self.lanes_file())["lanes"], before)
                 os.remove(self.wt)
+
+    def test_G5_19_every_reason_a_session_can_be_held_back_for_has_words_in_the_last_line(self):
+        """The next new reason cannot be forgotten: every list of names a revive's report can be given, read from the code
+        itself, is in the count's table, or is named here with why it is no hold-back."""
+        import ast
+        tg = self.load_tool()
+        no_hold_back = {"fresh": "started", "failed_ids": "counted as failed", "elsewhere": "something else started it",
+                        "left_out": "never started, with a count of its own"}
+
+        def words(n):
+            if isinstance(n, ast.Constant):
+                return [n.value]
+            if isinstance(n, ast.IfExp):
+                return words(n.body) + words(n.orelse)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Dict):
+                return [w for v in n.func.value.values + n.args[1:] for w in words(v)]
+            self.fail(f"line {n.lineno}: a reason word this test cannot read: {ast.dump(n)[:200]}")
+        with open(SCRIPT, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        seen = {}
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Call):
+                continue
+            if isinstance(n.func, ast.Name) and n.func.id == "keep":
+                got = words(n.args[2])
+            elif (isinstance(n.func, ast.Attribute) and n.func.attr == "setdefault" and len(n.args) == 2
+                  and isinstance(n.func.value, ast.Name) and n.func.value.id == "report"
+                  and isinstance(n.args[1], ast.List) and not (isinstance(n.args[0], ast.Name) and n.args[0].id == "key")):
+                got = words(n.args[0])      # "key" is keep()'s own third word, read at its callers above
+            else:
+                continue
+            for w in got:
+                seen.setdefault(w, n.lineno)
+        self.assertLessEqual({"folder", "cannot_tell_rows", "guarded", "in_way", "unread"}, set(seen))
+        for w, line in sorted(seen.items()):
+            with self.subTest(reason=w, line=line):
+                said = tg.not_started_count({w: ["one", "two"]})
+                self.assertRegex(said, r"\A\Z" if w in no_hold_back else r"\A, 2 not started: \S+ \S+")
+
+    def test_G5_19_on_windows_the_last_line_and_on_done_count_every_session_held_back(self):
+        """Seen on a real Windows 10 on 2026-12-20: two of three sessions held back by the ten-minute guard, and the
+        last line read "1 started, 0 already running, 0 failed". Now four sessions, each held back or left out for a
+        reason of its own, are in the last line, with what to do for the guarded one, and their number is in on_done."""
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {}),
+                               ("3", "three", os.path.join(self.tmp, "gone"), {}),
+                               ("4", "four", self.work, {"session_id": "not an id"})], logon=time.time() - 4000)
+        c = jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json"))
+        jdump(dict(c, on_done="tell {started} of 4, {not_started} held"),
+              os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json"))
+        tg.load_cfg()
+        told = []
+        fake.shell = lambda line, env: told.append((line, env.get("TARDIGRADE_NOT_STARTED"))) or 0
+        self.conversation(self.SID["1"], time.time() - 130)
+        rc, out = self.revive(tg)
+        self.assertIn("revive: 1 started, 0 already running, 0 failed, 1 not started: its folder is not there or could not "
+                      "be reached, 1 not started: its session id is not one Claude Code writes, 1 not started: it may be in "
+                      "use; run revive again in 8 minutes\n", out)
+        self.assertEqual(told, [("tell 1 of 4, 3 held", "3")], out)
 
     def test_G2_90_on_windows_a_claude_started_before_this_sign_in_is_never_joined_by_a_second_copy(self):
         """The maintainer's two worlds: a claude.exe started over ssh, in another sign-in of this account, its conversation

@@ -34,7 +34,9 @@ Not yet released, for 0.1.12:
   the session's id, so a name or a folder with a ";" in it starts that session and nothing else. The count LOADED,
   UP-NOT-LOADED and DOWN is read from session files. Nothing starts it by itself yet, and it needs your own desktop: over
   a remote command line it starts nothing and says so. A session whose conversation was written in the last 10 minutes
-  can be left for a later run, because it may be running where the tool cannot look. A script
+  can be left for a later run, because it may be running where the tool cannot look. The last line counts each
+  session held back, with its reason and, for this one, in how many minutes to run revive again; `on_done` is given
+  their number as `{not_started}` (on every system). A script
   such as `claude.cmd` is not started (it runs through cmd.exe, which reads the words a second time): where npm installed
   Claude Code, the `claude.exe` inside that install is. No wake-up note is typed on Windows. Seen so far with stand-ins
   for Windows Terminal and Claude Code only.
