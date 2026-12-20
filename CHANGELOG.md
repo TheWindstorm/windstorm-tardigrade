@@ -35,8 +35,17 @@ Not yet released, for 0.1.12:
   3.9 or gives no answer, and where a task of the same name is not Tardigrade's. A session the sign-in run held back,
   because it may be in use, gets one more look when its ten minutes are over. Sessions inside WSL are not in these
   tasks: where you have a Linux there, setup prints the one step for them. Seen so far: Windows' own Task Scheduler
-  taking both tasks and setup reading them back, not yet their start at a real sign-in. `uninstall` and `census` do not
-  run on Windows yet.
+  taking both tasks and setup reading them back, not yet their start at a real sign-in. `census` does not run on Windows
+  yet.
+- **On Windows, `uninstall` takes away what `setup` made (T240, #267).** It deletes the two scheduled tasks and reads
+  each gone before it removes any file, then removes the installed copy. Where a task is still there or could not be
+  read, it removes no file, says which task it deleted, and does not say that Tardigrade is off. Other tasks and your own files stay, and your files
+  in its folders are named. Sessions that run are not touched; one that Tardigrade brought back keeps a small file open
+  until it ends, and uninstall says where.
+  A task made by a run with administrator rights (such as a terminal run as administrator) cannot be deleted from an
+  ordinary one: Windows says "Access is denied.", and uninstall says so with the step that works (uninstall in a
+  terminal run as administrator; on an account that is not an administrator, the names of the tasks to delete in Task
+  Scheduler). Setup in the same case says to run uninstall there, then setup in an ordinary terminal.
 - **On Windows, `revive` brings sessions back (T238, #265).** Each recorded session that does not run comes back in
   a tab of its own, in a Windows Terminal window named tardigrade, or in a console window where Windows Terminal is
   missing: same conversation, folder, model and permission mode. Windows Terminal is given only the tool's own words and

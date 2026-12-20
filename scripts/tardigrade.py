@@ -173,8 +173,8 @@ if __name__ == "__main__" and sys.platform.startswith("win"):
         print(__doc__)
         sys.exit(0)
     # G1.38 (T237), G2.90 (T238): record and revive run on Windows, and launch, the step revive runs in each tab; G5.69
-    # (T239): setup too; every other command stops here until its own row lifts it (census T241, uninstall T240)
-    if sys.argv[1:2] not in (["record"], ["revive"], ["launch"], ["setup"]):
+    # (T239), G5.70 (T240): setup and uninstall too; every other command stops here until its own row lifts it (census T241)
+    if sys.argv[1:2] not in (["record"], ["revive"], ["launch"], ["setup"], ["uninstall"]):
         print(WINDOWS_WORDS)
         sys.exit(1)
 
@@ -1323,6 +1323,10 @@ class WinApi:
         a.GetTokenInformation.restype = w.BOOL
         a.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(w.LPWSTR)]
         a.ConvertSidToStringSidW.restype = w.BOOL
+        a.GetNamedSecurityInfoW.argtypes = [w.LPCWSTR, ctypes.c_int, w.DWORD, ctypes.POINTER(ctypes.c_void_p),
+                                            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                                            ctypes.POINTER(ctypes.c_void_p)]
+        a.GetNamedSecurityInfoW.restype = w.DWORD
         n.NtQueryInformationProcess.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.ULONG,
                                                 ctypes.POINTER(w.ULONG)]
         n.NtQueryInformationProcess.restype = w.LONG
@@ -1421,6 +1425,28 @@ class WinApi:
         if self._me is None:
             self._me = self._sid(self.k.GetCurrentProcess())
         return self._me
+
+    def task_owner(self, name):
+        """G5.70 (T240): who owns a scheduled task, read from its file in Windows' own Tasks folder -> (the owner's SID
+        as text, "") or (None, why). A task an elevated run made is owned by Administrators (seen 2026-12-20, tgk1220)."""
+        folder = self.system_file("Tasks")
+        if not folder:
+            return None, self._err("GetSystemDirectoryW")
+        owner, sd = self.ct.c_void_p(), self.ct.c_void_p()
+        rc = self.a.GetNamedSecurityInfoW(os.path.join(folder, name), 1, 1, self.ct.byref(owner), None, None, None,
+                                          self.ct.byref(sd))        # 1: a file; 1: its owner
+        if rc:
+            return None, self._err("GetNamedSecurityInfoW", rc)
+        try:
+            text = self.w.LPWSTR()
+            if not self.a.ConvertSidToStringSidW(owner, self.ct.byref(text)):
+                return None, self._err("ConvertSidToStringSidW")
+            try:
+                return text.value, ""
+            finally:
+                self.k.LocalFree(self.ct.cast(text, self.w.HLOCAL))
+        finally:
+            self.k.LocalFree(self.ct.cast(sd, self.w.HLOCAL))
 
     def system_file(self, name):
         """the whole path of a program in Windows' own system folder, or "" where that folder could not be read"""
@@ -7626,6 +7652,8 @@ def second_look(lock, owner, rc):
     log(f"revive --boot: {n} session{'' if n == 1 else 's'} held back because {guarded_words({}, n).split(';')[0]}: one "
         f"more look at {time.strftime('%H:%M:%S', time.localtime(time.time() + wait))}, the last for this sign-in")
     time.sleep(wait)
+    if path_state(os.path.abspath(__file__))[0] == "none":      # G5.70 (T240): uninstall took it away meanwhile
+        return rc
     read_table()
     try:
         took = take_lock(lock, owner)
@@ -9123,6 +9151,26 @@ WantedBy=timers.target
 # G5.69 (T239): THE TWO SCHEDULED TASKS ON WINDOWS, this account's alone: its identifier is in their names
 WIN_TASKS = (("revive", "the sign-in task"), ("record", "the record task"))
 TASK_MARK = "Windstorm Tardigrade: "        # the first words of each one's description: a task without them is not ours
+ADMINS_SID = "S-1-5-32-544"     # Administrators: the owner of a task an elevated run made (seen 2026-12-20, tgk1220)
+
+
+def admin_made(names):
+    """G5.70 (T240): the sentence for tasks whose owner READ as Administrators, or "" where any of them was another owner
+    or could not be read: the cause is said only where it was read, and a failed read is never "not an administrator".
+    The owner shows a run with an administrator's rights made it, not what kind of run. Each name's owner is read once
+    here: a caller keeps the answer, so what it says comes from one read."""
+    if not names or any(winapi().task_owner(n)[0] != ADMINS_SID for n in names):
+        return ""
+    return (("These tasks were made" if len(names) > 1 else "This task was made")
+            + " by a run with administrator rights, such as a terminal run as administrator.")
+
+
+def admin_step(names):
+    """G5.70 (T240): who can take away tasks an ordinary run cannot. Another administrator's own uninstall reads only
+    the tasks named with its own account, so that person is given the tasks' names, never this uninstall."""
+    return ("If this account is not an administrator on this computer, the person who administers it deletes "
+            + ("these tasks" if len(names) > 1 else "this task") + " in Task Scheduler: "
+            + " and ".join(f'"{n}"' for n in names) + ".")
 
 
 def task_name(kind, sid):
@@ -9233,6 +9281,70 @@ def win_will_refuse():
     return None
 
 
+def tasks_off(sid, why):
+    """G5.70 (T240): deletes this account's two tasks, by their names and only where they carry our mark, and reads each
+    gone -> [(what, state, why, deleted by this run)], state "gone", "there" or "unread". A task of that name that is not
+    ours is left, and counts as ours being gone. No run of them is ended: the sessions a sign-in run started are its
+    children, and a run's end could be theirs. uninstall waits for it instead. sid, why: winapi().account()'s answer."""
+    if not sid:
+        return [(what, "unread", f"which account this is could not be read: {why}", False) for _, what in WIN_TASKS]
+    out = []
+    for kind, what in WIN_TASKS:
+        name, told, said = task_name(kind, sid), False, ""
+        state, got = task_read(name)
+        if state == "there" and not task_ours(got):
+            out.append((what, "gone", f"a task named \"{name}\" is there that Tardigrade does not know as its own: left "
+                        "as it is", False))
+            continue
+        if state == "there":
+            rc, o, e = winapi().schtasks(["/Delete", "/TN", name, "/F"])
+            told, said = True, " ".join((e or o).split())[:200] if rc else ""
+            state, got = task_read(name)
+        out.append((what, state, "" if state == "gone" else got if state == "unread" else
+                    "Task Scheduler still holds it" + (f": \"{said}\"" if said else ""), told and state == "gone"))
+    return out
+
+
+def tasks_not_off(offs, run=0, sid=""):
+    """G5.70 (T240): uninstall's stop on Windows where a task was not read gone, or where a revive (run: its process, or
+    why that could not be told) began while the tasks were taken away. No file has been removed -> 1 where a task is still
+    there, or a revive runs; 3 where the only trouble is a read. A task still there is one an ordinary run could not
+    delete: the step is uninstall in a terminal run as administrator, and the cause is said only where its owner read
+    as Administrators (seen 2026-12-20, tgk1220: "ERROR: Access is denied." at Medium for a task made at High)."""
+    on = any(state == "there" for _, state, _, _ in offs)
+    still = [task_name(kind, sid) for kind, what in WIN_TASKS for w, state, _, _ in offs if w == what and state == "there"]
+    said_else = on or any(state != "gone" for _, state, _, _ in offs)
+    if run and not said_else:
+        on = not isinstance(run, str)
+        print("Tardigrade is NOT off this computer yet: " + (f"a revive began meanwhile (process {run})" if on else
+              f"whether a revive runs could not be told ({run})") + ", and uninstall takes no file away under one. What it "
+              "read of each task:")
+    else:
+        print(("Tardigrade is NOT off this computer: uninstall" if on else
+               "Uninstall could not read whether Tardigrade's two scheduled tasks are gone: it")
+              + " removes no file before it has read both gone. What it read of each:")
+    for what, state, why, told in offs:
+        print(f"  {what}: " + (("deleted by this run" if told else "not there") + (f" ({why})" if why else "")
+                               if state == "gone" else f"STILL THERE ({why})" if state == "there" else
+                               f"could not be read ({why})"))
+    if run and said_else:
+        print((f"A revive runs now (process {run})" if not isinstance(run, str) else
+               f"Whether a revive runs could not be told ({run})") + ", and uninstall takes no file away under one.")
+    if any(told for _, _, _, told in offs):
+        print("What this run deleted, setup makes again.")
+    cause = admin_made(still) if still and not run else ""
+    if cause:
+        print(cause)
+    print("Running sessions were not touched.")
+    if still and not run:
+        print(f"Next step: open a terminal with Run as administrator and run uninstall there: {own_line('uninstall')}")
+        print(admin_step(still))
+        return 1
+    print("Next step: run uninstall again " + ("in a minute" if isinstance(run, str) else "when that revive has ended" if run
+                                               else "once Task Scheduler answers") + f": {own_line('uninstall')}")
+    return 1 if on else 3
+
+
 def make_tasks(py, script):
     """gives Task Scheduler the two tasks, from a file each that is taken away again -> None, or (what was not taken and
     why, what was taken before it)"""
@@ -9249,7 +9361,7 @@ def make_tasks(py, script):
                 pass            # held by another program for a moment: the next setup writes over it
         if rc != 0:
             said = " ".join((err or out).split())[:300]
-            return f"Task Scheduler did not take {what} (exit {rc}" + (f": \"{said}\"" if said else "") + ")", took
+            return f"Task Scheduler did not take {what} (exit {rc}" + (f": \"{said}\"" if said else "") + ")", took, kind
         took.append(what)
     return None
 
@@ -9692,9 +9804,16 @@ def setup_writes(script, py, new, older, before, py_note):
     elif WIN:
         refused = make_tasks(py, script)
         if refused:
+            # G5.70 (T240): a task of ours that is there and was not written over is one an ordinary run cannot change
+            name = task_name(refused[2], winapi().account()[0] or "")
+            held = task_read(name)[0] == "there"
+            cause = admin_made([name]) if held else ""
             print(f"NOT set up: {refused[0]}. Nothing comes back by itself yet."
                   + (f" It took {refused[1][0]} before that, and that stays." if refused[1] else "")
-                  + f" The copy {script} is written. Next step: run setup again once Task Scheduler takes it.")
+                  + f" The copy {script} is written."
+                  + (f" {cause}" if cause else "")
+                  + (" Next step: run uninstall in a terminal run as administrator, then run setup again in an ordinary "
+                     "terminal." if held else " Next step: run setup again once Task Scheduler takes it."))
             return 1
     else:
         ud = os.path.join(HOME, ".config", "systemd", "user")
@@ -11111,11 +11230,12 @@ def revive_holding():
     return got if state in ("held", "unread") else 0
 
 
-def still_on():
+def still_on(sid=""):
     """G5.12 (T59), G5.27 (T107): after an uninstall's steps, asked of systemd or launchd itself once more: (what of
     ours still runs; what could not be read). On Linux a timer or a record service found running again is told to
     stop once more, by name, and read (units_off); the person is handed the command for the timer only where that
-    did not stop it, and never one for the boot service."""
+    did not stop it, and never one for the boot service. sid: on Windows the account uninstall read at its start, which
+    names both tasks (a second read of it could fail, and a wrong name is never there)."""
     on, unread = [], []
     if MAC:
         uid = str(os.getuid())
@@ -11127,6 +11247,13 @@ def still_on():
                 on.append(f"launchd still holds {label}. To make it let go: launchctl bootout gui/{uid}/{label}")
             elif state == "unread":
                 unread.append(why)
+    elif WIN:
+        for kind, what in WIN_TASKS:
+            state, got = task_read(task_name(kind, sid))
+            if state == "there" and task_ours(got):
+                on.append(f"{what} is there again")
+            elif state == "unread":
+                unread.append(f"{what} ({got})")
     else:
         for unit, what, state, why, _ in units_off():
             if state == "there":        # the tool's own stop did not do it: only then a command, and for the timer only
@@ -11260,7 +11387,8 @@ def marked_sessions():
 
 def uninstall():
     if DRY:
-        print("would remove the boot service, the record timer and the installed copy; the record and the log stay")
+        print(f"would remove {'the two scheduled tasks' if WIN else 'the boot service, the record timer'} and the installed "
+              "copy; the record and the log stay")
         return 0
     # G5.12 (T59): a revive that is starting sessions is waited for, never cut under and never a refusal
     # G5.27 (T107): and a boot service that is on its way (its wait, then its revive) is waited for in the same
@@ -11270,7 +11398,7 @@ def uninstall():
         while True:
             pid = revive_holding()
             why = pid if isinstance(pid, str) else ""
-            way = "" if pid or MAC else boot_on_its_way()
+            way = "" if pid or MAC or WIN else boot_on_its_way()
             if not pid and not way:
                 break
             now_kind = "unread" if why else "held" if pid else "way"
@@ -11306,9 +11434,16 @@ def uninstall():
     # G5.27 (T107), family rule 30: every job or unit of ours is told off and READ off before anything is removed.
     # One that is not read off stops the leave here, with nothing removed: a copy and its keys are never taken from
     # under a job that may still run, and the step it prints is a line that still works.
-    read, cleared = ([] if MAC else units_off()), []
-    offs = ([(label,) + job_off(label) for label in BOOT_JOBS] if MAC else
+    read, cleared = ([] if MAC or WIN else units_off()), []
+    sid, sid_why = winapi().account() if WIN else ("", "")       # read once: every look at the tasks goes by it
+    offs = ([(label,) + job_off(label) for label in BOOT_JOBS] if MAC else tasks_off(sid, sid_why) if WIN else
             [(unit, state, why, told == "stop") for unit, _, state, why, told in read])
+    if WIN:         # a sign-in run that began after the look above has the sessions it starts as its children
+        run_now = revive_holding()
+        if run_now or any(state != "gone" for _, state, _, _ in offs):
+            return tasks_not_off(offs, run_now, sid)
+        if os.path.lexists(RECORD_LOCK):        # a record run is waited for: once this has its lock, it has ended
+            record_unlock(record_lock()[0])
     if any(state != "gone" for _, state, _, _ in offs):
         return not_off(offs, any(state == "there" and told == "never" for _, _, state, _, told in read))
     kept, failed, gone, untold = [], [], [], []
@@ -11320,7 +11455,7 @@ def uninstall():
     # "removed" only of what was, never of what was not there
     core = [p for p, kind in places if kind in ("copy", "unit", "plist")]
     found = [p for p in core if path_state(p)[0] != "none"]
-    if not MAC:
+    if not MAC and not WIN:
         env = user_env()
         run(["systemctl", "--user", "disable", BOOT_UNITS[1]], env=env)   # read stopped above; no stop from here on
         run(["systemctl", "--user", "disable", BOOT_UNITS[0]], env=env)
@@ -11337,7 +11472,7 @@ def uninstall():
     if CFG_READ["state"] != "unread" and os.path.isfile(CFG_COPY):
         # G5.36: the copy holds nothing the settings file does not, so it goes; where the file could not be read it stays
         remove_ours(CFG_COPY, "settings copy", kept, failed, gone, untold)
-    if not MAC:
+    if not MAC and not WIN:
         run(["systemctl", "--user", "daemon-reload"], env=env)
         # a boot service stopped inside its wait is left "failed" by systemd (seen); its unit is gone, so that goes
         # too. What "cleared" stands on is a read after it, not reset-failed's exit code
@@ -11360,7 +11495,18 @@ def uninstall():
             sorted(f for f in os.listdir(launch_dir()) if f.endswith(".mark"))
     except OSError:
         marks = []
+    held = 0
     for f in marks:
+        if WIN:     # the window of a session that still runs holds its mark's lock, and Windows removes no open file
+            try:
+                fd = win_claim(f[:-5])
+            except OSError:
+                fd = -1         # not told: the removal says what there is to say
+            if fd is None:
+                held += 1
+                continue
+            if fd >= 0:
+                os.close(fd)
         remove_ours(os.path.join(launch_dir(), f), "mark", kept, failed, gone, untold)
     remove_ours(RECORD_LOCK, "record lock", kept, failed, gone, untold)     # G1.27 (T168): removed by nothing else
     stayed, went = [], []      # (folder, why) for each of our folders that is still there; folders taken away
@@ -11377,7 +11523,8 @@ def uninstall():
                 inside = []
             stayed.append((d, "it holds " + (", ".join(inside[:5])
                                              + (f" and {len(inside) - 5} more" if len(inside) > 5 else "")
-                                             if inside else "something that could not be read")))
+                                             if inside else "something that could not be read" if not WIN else
+                                             "nothing: Windows keeps it while a window or a program stands in it")))
     # G3.26, G3.31: the folders setup made, by its own list, deepest first, each only when it is empty
     full = []
     for d in sorted(made or [], key=lambda x: (-x.count(os.sep), x)):
@@ -11391,14 +11538,28 @@ def uninstall():
     unread_settings = CFG_READ["state"] == "unread"
     if not unread_settings and CFG.get("auto_revive"):
         save_cfg_key("auto_revive", False)
-    on, unread = still_on()
+    on, unread = still_on(sid)
     if not (on or unread):
         # setup's own record of the two paths it wrote into the service files (G5.31) goes with those files: a key
         # the tool wrote for itself is not left in the person's settings (G3.31). While a service is still on, or
         # could not be read, the record stays: the read back compares with it
         drop_cfg_keys(("service_python", "service_script", "service_copy_size", "service_copy_sha256"))
     cfgf = os.path.join(CFG_DIR, "config.json")
-    if not (was_here or gone or went or failed or on or unread or kept or untold):
+    if WIN:
+        deleted, copy = any(told for _, _, _, told in offs), script in gone
+        if not (was_here or gone or went or failed or on or unread or kept or untold or deleted):
+            print("Tardigrade is already off this computer: its two scheduled tasks and its installed copy are not here.")
+        elif on or unread:
+            print("Tardigrade's files are taken away as listed below, but it is not all off yet.")
+        else:
+            print("Tardigrade's two scheduled tasks are " + ("deleted" if all(told for _, _, _, told in offs) else
+                  "gone (one was not there before)" if deleted else "not there, and were not before")
+                  + ", and its installed copy " + ("is removed." if copy else "was not here." if not found else
+                                                   "was not removed: it is named below."))
+        for what, _, why, _ in offs:
+            if why:
+                print(f"Not Tardigrade's, and not touched: {why}.")
+    elif not (was_here or gone or went or failed or on or unread or kept or untold):
         print("Tardigrade is already off this computer: its boot service, its record timer and its installed copy "
               "are not here, and nothing of it runs.")
     elif on or unread:
@@ -11450,9 +11611,13 @@ def uninstall():
         print(f"Your settings file {cfgf} could not be read ({CFG_READ['why']}), so uninstall left it as it is, and "
               "automatic revive was not switched off in it.")
     elif os.path.isfile(cfgf) and not CFG.get("auto_revive") and (was_here or gone):
-        print(f"Your settings now say that the boot service is not installed (auto_revive false in {cfgf}): that "
+        print(f"Your settings now say that the {'sign-in task' if WIN else 'boot service'} is not installed (auto_revive false in {cfgf}): that "
               "line is setup's own mark, and a setup after this sets it again.")
     print("Running sessions were not touched.")
+    if held:
+        print(f"{held} of them run{'s' if held == 1 else ''} in a window that Tardigrade opened, which holds a small file in "
+              f"{launch_dir()} until it ends. Nothing reads {'that file' if held == 1 else 'those files'} any more: delete "
+              "that folder when the sessions have ended, or leave it.")
     for said in dict.fromkeys(why for _, _, why, _ in offs if why in (NO_SCREEN, NO_MANAGER)):
         # G5.27: where nothing could be asked, how "off" is known is said, never passed over
         print(("Not asked of launchd: " if MAC else "Not asked of systemd: ") + said + ".")
@@ -11470,7 +11635,7 @@ def uninstall():
               "lives in its group, and a `systemctl --user stop` of it can end that server and the sessions in it.")
     # G5.19, family rule 8: the mark on a tmux session the tool made stays (uninstall touches no session), and a
     # later setup reads it. So it is named here: a count, or that it could not be read, never "none" for that.
-    marked, mark_unread = marked_sessions()
+    marked, mark_unread = (0, []) if WIN else marked_sessions()
     if mark_unread:
         print(f"Whether a running tmux session still carries Tardigrade's mark (the tmux option {OURS_MARK}) could "
               "not be read: " + "; ".join(mark_unread) + ". Uninstall touches no session; a mark ends with its tmux "
@@ -11492,11 +11657,14 @@ def uninstall():
     for x in on:
         print("Still on: " + x)
     if unread:
-        step = (f"log in at this Mac's screen as this user and run: launchctl print gui/{os.getuid()}/{BOOT_JOBS[0]}" if MAC else
+        step = ("look in Task Scheduler for " + " and ".join(f'"{task_name(k, sid)}"' for k, _ in WIN_TASKS)
+                + ", and delete each that is there" if WIN else
+                f"log in at this Mac's screen as this user and run: launchctl print gui/{os.getuid()}/{BOOT_JOBS[0]}" if MAC else
                 f"in a login where `systemctl --user` answers, run: systemctl --user stop {BOOT_UNITS[1]}")
-        print("Could not be read, so it is not said to be off: " + "; ".join(unread) + ". The unit files are gone, so "
+        print("Could not be read, so it is not said to be off: " + "; ".join(unread) + (". Next: " + step + "." if WIN else
+              ". The unit files are gone, so "
               "nothing of Tardigrade starts at the next boot or login; what may still run until then is the record "
-              "timer. Next: " + step + ".")
+              "timer. Next: " + step + "."))
     if failed or on:
         print("Tardigrade is not all off this computer yet: what is left is named above.")
         return 1

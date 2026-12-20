@@ -15996,7 +15996,8 @@ end(0)
                   ("the tool", "nobody sees its screen. Remove skip_cwd_prefix from the settings to ha"): 1,
                   ("the tool", "rrect `python` in {} or take it out, then run setup again"): 1,
                   ("the tool", "or take it out, then run setup again"): 1,
-                  ("the tool", "sk in Task Scheduler or remove it, then run setup again"): 1}
+                  ("the tool", "sk in Task Scheduler or remove it, then run setup again"): 1,
+                  ("the tool", "would remove {} and the installed copy;"): 1}     # uninstall's dry run, no step
 
     def test_G5_36_every_step_that_takes_a_key_back_is_true(self):
         """every step the tool prints, and every line of the README and the skill text, that tells a person to set a key
@@ -16800,7 +16801,8 @@ class WindowsFirstAct(unittest.TestCase):
 
     def test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing(self):
         """T185: on Windows (native Python, sys.platform win32) every command but --version, help and (from G1.38, T237;
-        G2.90, T238; G5.69, T239) record, revive, launch and setup stops at its
+        G2.90, T238; G5.69, T239; G5.70, T240) record, revive, launch, setup and
+        uninstall stops at its
         first act with true words, as the last thing it prints before exit 1, and makes, changes and writes nothing.
         Read 2026-12-03 in the code of 0.1.10.4: every command made Tardigrade's two folders first (setup before its
         own Windows words), revive also an empty lock file, trust on the setting. The head after it imported fcntl
@@ -16814,10 +16816,10 @@ class WindowsFirstAct(unittest.TestCase):
         platform is left as it is and the names are missing anyway)."""
         runner = self.RUNNER % (self.POSIX_ONLY,)
         # G1.38 (T237), G2.90 (T238): record, revive and launch (the step revive runs in each tab) run on Windows
-        # (WindowsRecordStandIn, WindowsReviveStandIn and their Real twins), and setup (G5.69, T239:
-        # WindowsSetupStandIn); they are no longer stopped here
+        # (WindowsRecordStandIn, WindowsReviveStandIn and their Real twins), and setup and uninstall
+        # (G5.69, T239, G5.70, T240: WindowsSetupStandIn); they are no longer stopped here
         forms = ([], ["census"], ["status"], ["report"], ["wait"], ["open"], ["trust"],
-                 ["trust", "on"], ["uninstall"], ["uninstall", "--dry-run"])
+                 ["trust", "on"])
         for form in forms + (["--version"], ["help"]):
             home = tempfile.mkdtemp(dir=self.tmp)
             with open(os.path.join(home, "tardigrade-test-home"), "w") as f:
@@ -16853,7 +16855,7 @@ class WindowsFirstAct(unittest.TestCase):
                "        raise OSError(errno.EINVAL, 'Invalid argument')\n"
                "sys.stdout = Gone()\n")
         runner = bad + self.RUNNER % (self.POSIX_ONLY,)
-        for form, want in (([], 1), (["census"], 1), (["uninstall"], 1), (["--version"], 0), (["help"], 0)):
+        for form, want in (([], 1), (["census"], 1), (["open"], 1), (["--version"], 0), (["help"], 0)):
             home = tempfile.mkdtemp(dir=self.tmp)
             with open(os.path.join(home, "tardigrade-test-home"), "w") as f:
                 f.write(MARK_TEXT + "\n")
@@ -16996,10 +16998,15 @@ class FakeWin:
     # G5.69 (T239): what setup asks. tasks: name -> its XML as given; schtasks answers as Windows' own was read to on
     # 2026-12-20 (a Windows 10 laptop): its output through the OEM code page, its own words for a name that is not there
     sid, sid_why, has_wsl, page, missing = "S-1-5-21-11-22-33-1001", "", "no", "cp437", "The system cannot find the file specified."
-    tasks, refuse = None, {}
+    tasks, refuse, owners = None, {}, {}
 
     def account(self):
         return (self.sid, "") if self.sid else (None, self.sid_why)
+
+    def task_owner(self, name):
+        """G5.70 (T240): a task's owner as its file in Windows' Tasks folder gives it; the account's own unless planted"""
+        self.asked.append(("owner", name))
+        return self.owners.get(name, (self.sid, ""))
 
     def error_text(self, e):
         return {2: self.missing}[e]
@@ -17024,6 +17031,10 @@ class FakeWin:
             assert name not in self.tasks or "/F" in words
             self.tasks[name] = b.decode("utf-16")
             return 0, said(f'SUCCESS: The scheduled task "{name}" has successfully been created.\n'), ""
+        if verb == "/Delete" and name in self.tasks:
+            assert "/F" in words, "else it asks a person"
+            del self.tasks[name]
+            return 0, said(f'SUCCESS: The scheduled task "{name}" was successfully deleted.\n'), ""
         if verb == "/Query" and not name:
             return 0, said("".join(f'"\\{n}","N/A","Ready"\n' for n in ["Not ours"] + list(self.tasks))), ""
         if name not in self.tasks:
@@ -17695,7 +17706,8 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         is of both looks. A second look that could not be made, whatever the reason, leaves the first look's report as it
         was, the held-back session still in it and the reason beside it, and on_done hears nothing new: what it heard
         after the first look still holds. A revive by hand waits for nothing."""
-        for world, boot in (("back", True), ("written in", True), ("unread", True), ("taken", True), ("switched off", True),
+        for world, boot in (("back", True), ("written in", True), ("unread", True), ("taken", True), ("taken away", True),
+                            ("switched off", True),
                             ("no desktop", True), ("off the record", True), ("back", False)):
             with self.subTest(world=world, boot=boot):
                 now = time.time()
@@ -17727,6 +17739,8 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                     self.conversation(self.SID["2"], now - (5 if world == "written in" else 700))
                     if world == "unread":
                         fake.snapshot_why = "CreateToolhelp32Snapshot failed (Windows error 5: Access is denied.)"
+                    if world == "taken away":       # G5.70 (T240): uninstall ran while it waited
+                        tg.__file__ = os.path.join(self.tmp, "gone", "tardigrade.py")
                     if world == "taken":
                         os.mkdir(lock)
                         self.put(os.path.join(lock, "owner"), f"{tg.boot_id()} {os.getpid()} {tg.life()}\n")
@@ -17754,6 +17768,9 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                                   "to look again", out)
                     self.assertEqual((rep["started"], rep["guarded"]), (["one"], ["two"]))
                     self.assertEqual(told[1:], [("tell 1 1 1", "1", "1", "1")])
+                elif world == "taken away":
+                    self.assertEqual((rc, tabs, "second look" in out, rep, len(told)),
+                                     (0, [self.SID["1"]], False, kept[0], 1), out)
                 elif world in ("unread", "switched off", "no desktop", "off the record"):
                     why = {"unread": "Access is denied", "switched off": "a planted switch-off", "no desktop":
                            "has no desktop", "off the record": "no longer on the record"}[world]
@@ -18335,6 +18352,266 @@ class WindowsSetupStandIn(WindowsStandIn, Base):
                 self.assertEqual((rc, [r["session_id"] for r in jload(self.lanes_file())["lanes"]]),
                                  (0, [] if skips else [self.SID["1"]]), out)
 
+    def uninstall_run(self, tg, *args):
+        with mock.patch.object(tg, "setup", tg.uninstall):
+            return self.setup_run(tg, *args)
+
+    def test_G5_70_on_windows_uninstall_removes_its_own_two_tasks_and_copy_and_says_off_only_after_reading_back(self):
+        """After setup: a task of another name stays, a person's file in Tardigrade's folder stays and is named, the two
+        tasks and the copy go, and off is the last word, after both tasks were read gone. Run again it says it is off
+        already. No task is told to end, and nothing is asked of systemd, tmux or launchd."""
+        tg, fake = self.ready()
+        before = self.tree()
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        fake.tasks["Windstorm Tardigrade revive of my own"] = fake.tasks["Other"] = "<Task/>"
+        d = os.path.join(self.home, ".local", "share", "windstorm-tardigrade")
+        rc, out = self.uninstall_run(tg, "--dry-run")
+        self.assertEqual((rc, len(fake.tasks), os.path.exists(os.path.join(d, "tardigrade.py"))), (0, 4, True), out)
+        self.assertIn("would remove the two scheduled tasks and the installed copy", out)
+        with open(os.path.join(d, "mine.txt"), "w") as f:
+            f.write("a person's\n")
+        fake.asked.clear()
+        rc, out = self.uninstall_run(tg)
+        self.assertEqual((rc, sorted(fake.tasks)), (0, ["Other", "Windstorm Tardigrade revive of my own"]), out)
+        v = self.verbs(fake)
+        self.assertEqual((v.count("/Delete"), v[-2:], "/End" in v), (2, ["/Query", "/Query"], False))
+        self.assertEqual(os.listdir(d), ["mine.txt"])
+        self.assertIn("Tardigrade's two scheduled tasks are deleted, and its installed copy is removed.", out)
+        self.assertIn("mine.txt", out)
+        self.assertIn("Tardigrade is off this computer: nothing comes back by itself any more.", out)
+        self.assertIn("the sign-in task is not installed (auto_revive false", out)
+        for no in ("systemd", "tmux", "launchd", "boot service", "timer", "unit"):
+            self.assertNotIn(no, out)
+        os.remove(os.path.join(d, "mine.txt"))
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        rc, out = self.uninstall_run(tg)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse([x for x in self.tree() if x not in before and "/state/" not in x + "/" and ".config" not in x
+                          and x not in ("/.local", "/.local/share")],
+                         "what setup made is gone; .local/share stood before this setup, as the one before was kept for mine.txt")
+        rc, out = self.uninstall_run(tg)
+        self.assertEqual((rc, "Tardigrade is already off this computer" in out), (0, True), out)
+
+    def test_G5_70_on_windows_uninstall_removes_no_file_before_both_tasks_are_read_gone(self):
+        """A task that is not deleted, one that could not be read, an account that could not be read: no file goes, and
+        off is not said. A task of one of the two names without our mark is left, named, and no reason to stop."""
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        denied = (1, "", "ERROR: Access is denied.\n")
+        for plant, code, says in (
+                (lambda f: f.refuse.update({("/Delete", "record"): denied}), 1,
+                 ("Tardigrade is NOT off this computer: uninstall removes no file", "the sign-in task: deleted by this run",
+                  'the record task: STILL THERE (Task Scheduler still holds it: "ERROR: Access is denied.")',
+                  "What this run deleted, setup makes again.")),
+                (lambda f: f.refuse.update({("/Query", "revive"): (99, "", "schtasks.exe gave no answer within 60 s")}), 3,
+                 ("Uninstall could not read whether Tardigrade's two scheduled tasks are gone",
+                  "the sign-in task: could not be read (schtasks.exe gave no answer within 60 s)")),
+                (lambda f: setattr(f, "sid", "") or setattr(f, "sid_why", "a planted refusal"), 3,
+                 ("which account this is could not be read: a planted refusal",))):
+            with self.subTest(says=says[0]):
+                tg, fake = self.ready()
+                fake.refuse = {}
+                rc, out = self.setup_run(tg)
+                self.assertEqual(rc, 0, out)
+                before = self.tree()
+                plant(fake)
+                rc, out = self.uninstall_run(tg)
+                self.assertEqual((rc, self.tree()), (code, before), out)
+                for x in says:
+                    self.assertIn(x, out)
+                self.assertNotIn("is off this computer", out)
+        for run, code, says in ((4321, 1, "a revive began meanwhile (process 4321)"),
+                                ("a planted why", 3, "whether a revive runs could not be told (a planted why)")):
+            with self.subTest(run=run):         # the run at the sign-in begins between the first look and the delete
+                tg, fake = self.ready()
+                fake.refuse = {}
+                rc, out = self.setup_run(tg)
+                self.assertEqual(rc, 0, out)
+                before = self.tree()
+                with mock.patch.object(tg, "revive_holding", mock.Mock(side_effect=[0, run])):
+                    rc, out = self.uninstall_run(tg)
+                self.assertEqual((rc, self.tree(), fake.tasks), (code, before, {}), out)
+                self.assertIn(says, out)
+                self.assertIn("run uninstall again " + ("when that revive has ended: " if code == 1 else "in a minute: "), out)
+                self.assertNotIn("is off this computer", out)
+        # both at once: the revive is named before the step speaks of it
+        tg, fake = self.ready()
+        fake.refuse = {}
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        before = self.tree()
+        fake.refuse = {("/Delete", "record"): denied}
+        with mock.patch.object(tg, "revive_holding", mock.Mock(side_effect=[0, 4321])):
+            rc, out = self.uninstall_run(tg)
+        self.assertEqual((rc, self.tree()), (1, before), out)
+        self.assertIn('the record task: STILL THERE (Task Scheduler still holds it: "ERROR: Access is denied.")', out)
+        self.assertIn("A revive runs now (process 4321), and uninstall takes no file away under one.", out)
+        self.assertLess(out.index("A revive runs now (process 4321)"), out.index("when that revive has ended: "), out)
+        self.assertNotIn("is off this computer", out)
+        tg, fake = self.ready()
+        fake.refuse = {}
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        # a session brought back still runs: its window holds its mark, which is left and said; another's goes
+        os.makedirs(tg.launch_dir(), exist_ok=True)
+        for n in "12":
+            with open(tg.mark_path(self.SID[n]), "w") as f:
+                f.write("start 1\nspawned 700\n")
+            self.assertTrue(tg.is_ours(tg.mark_path(self.SID[n]), "mark"))
+        fd = tg.win_claim(self.SID["1"])
+        name = f"Windstorm Tardigrade record {fake.sid}"
+        fake.tasks[name] = "<Task/>"
+        rc, out = self.uninstall_run(tg)
+        self.assertEqual((rc, fake.tasks, os.path.exists(copy)), (0, {name: "<Task/>"}, False), out)
+        self.assertIn(f'Not Tardigrade\'s, and not touched: a task named "{name}" is there', out)
+        self.assertEqual(os.listdir(tg.launch_dir()), [self.SID["1"] + ".mark"], out)
+        self.assertIn("1 of them runs in a window that Tardigrade opened, which holds a small file in ", out)
+        self.assertIn("Tardigrade is off this computer: ", out)
+        os.close(fd)
+        # its step, taken: the session has ended, the folder is deleted, and a setup after that works
+        self.assertIn(f"{tg.launch_dir()} until it ends. Nothing reads that file any more: delete that folder when the "
+                      "sessions have ended, or leave it.", out)
+        shutil.rmtree(tg.launch_dir())
+        fake.tasks.clear()
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        # which account this is, read once for the whole uninstall: a later read of it that fails never turns a task that
+        # is there again into "off"
+        real, account = tg.remove_ours, fake.account
+
+        def again(path, *a, **k):
+            fake.account = lambda: (None, "a planted refusal")
+            fake.tasks[f"Windstorm Tardigrade revive {fake.sid}"] = ("<Task><RegistrationInfo><Description>" + tg.TASK_MARK
+                                                                     + "x</Description></RegistrationInfo></Task>")
+            return real(path, *a, **k)
+        with mock.patch.object(tg, "remove_ours", again):
+            rc, out = self.uninstall_run(tg)
+        fake.account, fake.tasks = account, {}
+        self.assertIn("Still on: the sign-in task is there again", out)
+        self.assertEqual((rc, "is off this computer" in out), (1, False), out)
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        # a task that comes back or cannot be read once the files are gone: the last read says so, and off is not said
+
+        def after(path, *a, **k):
+            fake.refuse = {("/Query", "record"): (99, "", "schtasks.exe gave no answer within 60 s")}
+            fake.tasks[f"Windstorm Tardigrade revive {fake.sid}"] = ("<Task><RegistrationInfo><Description>" + tg.TASK_MARK
+                                                                     + "x</Description></RegistrationInfo></Task>")
+            return real(path, *a, **k)
+        with mock.patch.object(tg, "remove_ours", after):
+            rc, out = self.uninstall_run(tg)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Still on: the sign-in task is there again", out)
+        self.assertIn("the record task (schtasks.exe gave no answer within 60 s). Next: look in Task Scheduler for "
+                      f'"Windstorm Tardigrade revive {fake.sid}" and "Windstorm Tardigrade record {fake.sid}", and delete '
+                      "each that is there.", out)
+        self.assertNotIn("is off this computer", out)
+        fake.refuse, fake.tasks = {}, {}        # the step, taken
+        rc, out = self.uninstall_run(tg)
+        self.assertEqual((rc, "Tardigrade is already off this computer" in out), (0, True), out)
+
+    def test_G5_70_on_windows_a_task_an_ordinary_run_cannot_delete_is_named_with_the_step_that_works(self):
+        """Seen 2026-12-20 in a Windows 11 VM (tgk1220): a task made at High is owned by Administrators, and at Medium
+        schtasks answers "ERROR: Access is denied." to its delete and to a /Create over it. uninstall and setup say
+        Windows' words and the step that works: uninstall in a terminal run as administrator (the tasks are named with
+        this account, so another administrator deletes them by their names), then setup in an ordinary terminal. The
+        cause is said only where the owner READ as Administrators: another owner, or a read that failed, says none."""
+        denied = (1, "", "ERROR: Access is denied.\n")
+        cause1, cause2 = ("This task was made by a run with administrator rights, such as a terminal run as administrator.",
+                          "These tasks were made by a run with administrator rights, such as a terminal run as "
+                          "administrator.")
+
+        def owner_reads(since):
+            # each task's owner is read once in a run, so the sentence and the step cannot come from two reads
+            return sorted(a[1] for a in fake.asked[since:] if a[0] == "owner" and isinstance(a[1], str))
+        for owner, cause in ((("S-1-5-32-544", ""), cause1), (None, ""),
+                             ((None, "GetNamedSecurityInfoW failed (Windows error 5: Access is denied.)"), "")):
+            with self.subTest(owner=owner):
+                tg, fake = self.ready()
+                fake.refuse = {}
+                rc, out = self.setup_run(tg)
+                self.assertEqual(rc, 0, out)
+                rec = tg.task_name("record", fake.sid)
+                fake.owners = {rec: owner} if owner else {}
+                before = self.tree()
+                fake.refuse = {("/Delete", "record"): denied}
+                since = len(fake.asked)
+                rc, out = self.uninstall_run(tg)
+                self.assertEqual((rc, self.tree(), rec in fake.tasks), (1, before, True), out)
+                self.assertEqual(owner_reads(since), [rec], out)
+                self.assertIn('the record task: STILL THERE (Task Scheduler still holds it: "ERROR: Access is denied.")', out)
+                if cause:
+                    self.assertIn(cause, out)
+                for no in (cause1, cause2, "once Task Scheduler answers"):
+                    if no != cause:
+                        self.assertNotIn(no, out)
+                step = f"Next step: open a terminal with Run as administrator and run uninstall there: {tg.own_line('uninstall')}"
+                self.assertIn(step, out)
+                self.assertIn("If this account is not an administrator on this computer, the person who administers it "
+                              f'deletes this task in Task Scheduler: "{rec}".', out)
+                self.assertNotIn("is off this computer", out)
+                # the step, taken: a run as administrator may delete it, and the same uninstall then ends off
+                fake.refuse = {}
+                rc, out = self.uninstall_run(tg)
+                self.assertEqual((rc, rec in fake.tasks), (0, False), out)
+                self.assertIn("Tardigrade is off this computer: ", out)
+        # both tasks made at High: the plural, both names whole
+        tg, fake = self.ready()
+        fake.refuse = {}
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        names = [tg.task_name(k, fake.sid) for k, _ in tg.WIN_TASKS]
+        fake.owners = {n: ("S-1-5-32-544", "") for n in names}
+        fake.refuse = {("/Delete", None): denied}
+        since = len(fake.asked)
+        rc, out = self.uninstall_run(tg)
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(owner_reads(since), sorted(names), out)
+        self.assertIn(cause2, out)
+        self.assertIn('the person who administers it deletes these tasks in Task Scheduler: "%s" and "%s".' % tuple(names), out)
+        # the second way of the step, taken: that person deletes both by their names, and uninstall ends off
+        for n in names:
+            del fake.tasks[n]
+        fake.refuse = {}
+        rc, out = self.uninstall_run(tg)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Tardigrade is off this computer: ", out)
+        # setup over a task of ours it cannot write over: the same cause where it was read, and its own step
+        for owner, cause in ((("S-1-5-32-544", ""), cause1), ((None, "a planted refusal"), "")):
+            with self.subTest(setup_owner=owner):
+                tg, fake = self.ready()
+                fake.refuse = {}
+                rc, out = self.setup_run(tg)
+                self.assertEqual(rc, 0, out)
+                rec = tg.task_name("record", fake.sid)
+                fake.owners = {rec: owner}
+                fake.refuse = {("/Create", "record"): denied}
+                since = len(fake.asked)
+                rc, out = self.setup_run(tg)
+                self.assertEqual(rc, 1, out)
+                self.assertEqual(owner_reads(since), [rec], out)
+                self.assertIn('NOT set up: Task Scheduler did not take the record task (exit 1: "ERROR: Access is denied.").', out)
+                self.assertEqual(cause1 in out, bool(cause), out)
+                self.assertIn(" Next step: run uninstall in a terminal run as administrator, then run setup again in an "
+                              "ordinary terminal.", out)
+                self.assertNotIn("once Task Scheduler takes it", out)
+                # the step, taken: uninstall as administrator, then setup in an ordinary terminal
+                fake.refuse = {}
+                rc, out = self.uninstall_run(tg)
+                self.assertEqual(rc, 0, out)
+                fake.refuse = {("/Delete", None): denied}       # an ordinary run again: it deletes nothing, and need not
+                rc, out = self.setup_run(tg)
+                self.assertEqual(rc, 0, out)
+                self.assertIn(rec, fake.tasks)
+        # a task that was not there and was not taken keeps the step it had
+        tg, fake = self.ready()
+        fake.tasks, fake.refuse = {}, {("/Create", "record"): denied}
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Next step: run setup again once Task Scheduler takes it.", out)
+        self.assertNotIn("administrator", out)
+
     def test_G5_69_on_windows_after_setup_the_record_waits_for_the_run_at_the_sign_in_and_goes_on_after_it(self):
         """At a sign-in after setup the record waits until the run at that sign-in has ended. It waits for no run that
         will not come: setup was run over ssh (a sign-in of its own) while the person was at the desktop already; a
@@ -18593,14 +18870,14 @@ class WindowsSetupReal(unittest.TestCase):
         self.assertEqual(rc, 0, out[-300:])
         return sorted({m for m in re.findall(r'"\\([^"]*)"', out) if m.endswith(self.tag)})
 
-    def setup_run(self, *args):
+    def setup_run(self, *args, cmd="setup"):
         env = dict({k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_")}, USERPROFILE=self.home,
                    HOME=self.home, TARDIGRADE_TESTING="1", TARDIGRADE_FAKE_TASK_TAG=self.tag)
-        r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "setup", *args], env=env, cwd=self.tmp, timeout=170,
+        r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, cmd, *args], env=env, cwd=self.tmp, timeout=170,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return r.returncode, r.stdout.decode("utf-8", "replace")
 
-    def test_G5_69_on_a_real_windows_task_scheduler_takes_both_tasks_and_setup_reads_them_back(self):
+    def test_G5_69_on_a_real_windows_task_scheduler_takes_both_tasks_and_uninstall_takes_them_away(self):
         rc, out = self.setup_run("--dry-run")
         self.assertEqual((rc, self.mine(), os.listdir(self.home)), (0, [], ["tardigrade-test-home"]), out)
         try:
@@ -18616,6 +18893,35 @@ class WindowsSetupReal(unittest.TestCase):
                 xml = self.ask("/Query", "/TN", n, "/XML")[1]
                 self.assertIn("<LogonType>InteractiveToken</LogonType>", xml)
                 self.assertNotIn("HighestAvailable", xml)
+            # G5.70 (T240): uninstall takes both away, reads them gone, and leaves a task of another name
+            other = os.path.join(self.tmp, "o.xml")
+            with open(other, "wb") as f:
+                f.write(("<Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers/><Actions><Exec>"
+                         "<Command>whoami.exe</Command></Exec></Actions></Task>").encode("utf-16"))
+            rc, out = self.ask("/Create", "/TN", "A person's own " + self.tag, "/XML", other)
+            self.assertEqual(rc, 0, out)
+            # a session that Tardigrade brought back still runs: its window holds its mark's lock (here this test does)
+            import msvcrt
+            marks = os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "launch")
+            os.makedirs(marks, exist_ok=True)
+            for n in "12":
+                with open(os.path.join(marks, n * 8 + "-0000-4000-8000-000000000000.mark"), "w", newline="\n") as f:
+                    f.write("start 1\nspawned 700\n")
+            fd = os.open(f.name, os.O_RDWR)
+            os.lseek(fd, 1 << 30, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            try:
+                rc, out = self.setup_run(cmd="uninstall")
+                self.assertEqual(os.listdir(marks), [os.path.basename(f.name)], out)
+            finally:
+                os.close(fd)
+            self.assertIn("1 of them runs in a window that Tardigrade opened, which holds a small file in ", out)
+            self.assertIn("Tardigrade is off this computer: nothing comes back by itself any more.", out)
+            self.assertEqual((rc, self.mine()), (0, ["A person's own " + self.tag]), out)
+            self.assertIn("Tardigrade's two scheduled tasks are deleted, and its installed copy is removed.", out)
+            self.assertFalse(os.path.exists(os.path.join(self.home, ".local", "share")), out)
+            rc, out = self.setup_run()
+            self.assertEqual(rc, 0, out)
             rc, out = self.ask("/Change", "/TN", names[1], "/DISABLE")
             self.assertEqual(rc, 0, out)
             self.assertIn("<Enabled>false</Enabled>", self.ask("/Query", "/TN", names[1], "/XML")[1])
