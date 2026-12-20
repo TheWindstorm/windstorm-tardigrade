@@ -20432,6 +20432,85 @@ class Tests(unittest.TestCase):
         self.assertEqual(os.listdir(parent), [], "something of the stopped run wrote in its folder afterwards")
 
 
+    def test_G7_23_the_gate_stops_a_run_that_passes_its_time_limit_with_every_process_it_started(self):
+        """T204: on Windows os.killpg is not there and a process's children are not stopped with it. A planted test
+        starts a process of its own and then hangs. With a limit of 4 s the gate ends in time, says NOT GREEN with the
+        limit and that it stopped the run, and neither the run nor what it started goes on: each writes a letter to a
+        file of its own ten times a second, and the two files grow no more. The same for a gate told to stop (on Linux and
+        macOS), also when the run ignores the request. Where Windows will not take the run into its job, the run is not
+        started and the gate says so (stand-in: the call refused)."""
+        d = tempfile.mkdtemp(prefix="tglimit")
+        self.addCleanup(shutil.rmtree, d, True)
+        run_whole = os.path.join(ROOT, "tests", "run_whole.py")
+        beat = ("import signal, sys, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                "end = time.time() + 60\nwhile time.time() < end:\n    with open(sys.argv[1], 'a') as f:\n"
+                "        f.write('x')\n    time.sleep(0.1)\n")
+        with open(os.path.join(d, "beat.py"), "w") as f:
+            f.write(beat)
+        plant = os.path.join(d, "planted.py")
+        with open(plant, "w") as f:
+            f.write("import os, subprocess, sys, unittest\n\n\nclass A(unittest.TestCase):\n    def test_1(self):\n"
+                    "        d = os.path.dirname(os.path.abspath(__file__))\n"
+                    "        b = [sys.executable, '-I', os.path.join(d, 'beat.py')]\n"
+                    "        subprocess.Popen(b + [os.path.join(d, 'child')])\n"
+                    "        sys.argv[1:] = [os.path.join(d, 'run')]\n"
+                    "        exec(compile(open(b[2]).read(), b[2], 'exec'), {'__name__': 'x'})\n\n\n"
+                    "if __name__ == '__main__':\n    unittest.main()\n")
+
+        def sizes():
+            return [os.path.getsize(os.path.join(d, n)) if os.path.exists(os.path.join(d, n)) else 0
+                    for n in ("run", "child")]
+
+        def gate(limit, stop=None):
+            for n in ("run", "child"):
+                if os.path.exists(os.path.join(d, n)):
+                    os.remove(os.path.join(d, n))
+            t0 = time.time()
+            p = subprocess.Popen([sys.executable, "-I", "-B", run_whole, plant], stdout=subprocess.PIPE, text=True,
+                                 stderr=subprocess.STDOUT, env=dict(os.environ, TARDIGRADE_RUN_LIMIT_S=str(limit)))
+            if stop is not None:
+                end = time.time() + 30
+                while time.time() < end and not all(sizes()):
+                    time.sleep(0.1)
+                p.send_signal(stop)
+            out = p.communicate(timeout=90)[0]
+            took, now = time.time() - t0, sizes()
+            time.sleep(1.5)
+            self.assertTrue(all(now), (now, out))
+            self.assertEqual(sizes(), now, "a process of the stopped run goes on: " + out)
+            self.assertEqual(p.returncode, 1, out)
+            return took, out.strip().splitlines()[-1]
+        took, last = gate(4)
+        self.assertTrue(last.startswith("run_whole: NOT GREEN: it passed its time limit of 4 s, and it was stopped with every "
+                                        "process it had started; "), last)
+        self.assertLess(took, 4 + 30)
+        if sys.platform != "win32":
+            took, last = gate(80, stop=signal.SIGTERM)
+            self.assertTrue(last.startswith(f"run_whole: NOT GREEN: it was told to stop (signal {signal.SIGTERM:d}), and it was "
+                                            "stopped with every process it had started; "), last)
+            self.assertLess(took, 60)
+        r = subprocess.run([sys.executable, "-I", "-B", "-c",
+                            "import sys\nsys.path.insert(0, sys.argv[1])\nimport run_whole as r\n"
+                            "def no(*a):\n    raise OSError('AssignProcessToJobObject: Access is denied.')\n"
+                            "r.Group.__init__ = no\nsys.exit(r.main([sys.argv[2]]))\n", os.path.dirname(run_whole), plant],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual((r.returncode, r.stdout), (1, "run_whole: NOT GREEN: the run was not started, because nothing could "
+                                                    "have stopped it here (AssignProcessToJobObject: Access is denied.).\n"))
+
+        for bad in ("nan", "inf", "0", "-5", "x"):
+            r = subprocess.run([sys.executable, "-I", "-B", run_whole, plant], capture_output=True, text=True, timeout=60,
+                               env=dict(os.environ, TARDIGRADE_RUN_LIMIT_S=bad))
+            self.assertEqual((r.returncode, r.stdout), (1, "run_whole: NOT GREEN: the run was not started: "
+                                                        f"TARDIGRADE_RUN_LIMIT_S is '{bad}', and it must be a number of seconds above 0.\n"))
+        # a run that ends by itself and leaves a process: said, and left to the verdict as before
+        left = os.path.join(d, "leaves.py")
+        with open(left, "w") as f:
+            f.write("import os, subprocess, sys, unittest\n\n\nclass A(unittest.TestCase):\n    def test_1(self):\n"
+                    "        subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(25)'], stdout=-3, stderr=-3)\n\n\n"
+                    "if __name__ == '__main__':\n    unittest.main()\n")
+        r = subprocess.run([sys.executable, "-I", "-B", run_whole, left], capture_output=True, text=True, timeout=60)
+        self.assertIn("\nrun_whole: the run ended by itself, and something it started is still there", r.stdout)
+
     def test_G7_12_a_run_that_ends_early_or_writes_its_own_summary_is_not_green(self):
         """T108. Seen in a throwaway copy: a test that calls os._exit(0) ends the whole run with exit 0, before the
         runner's summary and before the gate, which runs in the same process; the CI step was that one command. So
