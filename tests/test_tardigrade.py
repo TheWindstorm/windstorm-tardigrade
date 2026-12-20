@@ -131,6 +131,22 @@ def fread(path):
         return f.read()
 
 
+def edited(text, *changes):
+    """text with each (old, new) done: the one road by which a test changes a copy of the tool's script. old is a string or
+    a compiled pattern. One that is not found fails at once: a copy in which nothing was replaced is the tool itself, and a
+    test that runs it reads another world than the one it names."""
+    for old, new in changes:
+        text, n = (old if isinstance(old, re.Pattern) else re.compile(re.escape(old))).subn(lambda m: new, text)
+        if not n:
+            raise AssertionError(f"nothing was replaced, this text is not there: {getattr(old, 'pattern', old)!r}")
+    return text
+
+
+VERSION_LINE = re.compile(r'(?m)^VERSION = "[^"]*"')
+NO_TMUX = ('    elif not CFG["tmux"]:\n        print("tmux is not installed. Tardigrade starts',
+           '    elif True:\n        print("tmux is not installed. Tardigrade starts')
+
+
 class CannotRead(AssertionError):
     """G1.39 (T251): a process whose state could not be read is neither gone nor running; a wait fails on it"""
 
@@ -11974,8 +11990,7 @@ end(0)
                 self.assertIn("after ! in Claude Code", got[0])
         no_tmux = os.path.join(self.home, "no-tmux.py")
         with open(no_tmux, "w", encoding="utf-8") as f:
-            f.write(fread(SCRIPT).replace('    if not CFG["tmux"]:\n        print("tmux is not installed. Tardigrade starts',
-                                          '    if True:\n        print("tmux is not installed. Tardigrade starts'))
+            f.write(edited(fread(SCRIPT), NO_TMUX))
         r = subprocess.run([sys.executable, "-I", no_tmux, "setup"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, timeout=240, env=self.env)
         self.assertEqual(r.returncode, 1, r.stdout)
@@ -12718,7 +12733,7 @@ end(0)
         os.makedirs(os.path.dirname(above))
         self.assertEqual(src.count("FLOOR = (3, 9)"), 1)
         with open(above, "w") as f:
-            f.write(src.replace("FLOOR = (3, 9)", "FLOOR = (9, 9)"))
+            f.write(edited(src, ("FLOOR = (3, 9)", "FLOOR = (9, 9)")))
         every_command_stops(sys.executable, above, ".".join(map(str, sys.version_info[:3])), "9.9")
         # with a real older python3 where one is found; CI brings one, and must
         older = os.environ.get("TARDIGRADE_TEST_OLDER_PYTHON") or next(
@@ -13790,7 +13805,7 @@ end(0)
         self.assertIn(f"Installed copy: version {ver} now; before this setup: version {ver} (the same).", out)
 
         def installed_says(v):
-            text = fread(SCRIPT).replace(f'VERSION = "{ver}"', f'VERSION = "{v}"', 1)
+            text = edited(fread(SCRIPT), (VERSION_LINE, f'VERSION = "{v}"'))
             with open(copy, "w") as f:
                 f.write(text)
 
@@ -15311,7 +15326,7 @@ end(0)
         text = fread(inst)
         for v, line in older.items():
             with open(inst, "w", encoding="utf-8") as f:
-                f.write(re.sub(r'(?m)^VERSION = "[^"]*"', f'VERSION = "{v}"', text).replace("starts_nothing", "x7313"))
+                f.write(edited(text, (VERSION_LINE, f'VERSION = "{v}"'), ("starts_nothing", "x7313")))
             for cmd in (["setup"], ["setup", "--dry-run"]):
                 with self.subTest(cmd=cmd, installed=v):
                     rc, out = self.tg(*cmd)
@@ -15402,9 +15417,9 @@ end(0)
         self.assertEqual(rc, 0, out)
         inst = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
         good, text = jload(cfgf), fread(inst)
-        olds = {v: re.sub(r'(?m)^VERSION = "[^"]*"', f'VERSION = "{v}"', text).replace("starts_nothing", "x7313")
+        olds = {v: edited(text, (VERSION_LINE, f'VERSION = "{v}"'), ("starts_nothing", "x7313"))
                 for v in ("0.1.10.4", "0.1.9")}
-        news = re.sub(r'(?m)^VERSION = "[^"]*"', 'VERSION = "99.0"', text).replace("starts_nothing", "x7313")
+        news = edited(text, (VERSION_LINE, 'VERSION = "99.0"'), ("starts_nothing", "x7313"))
 
         def place(copy, **kw):
             with open(inst, "w", encoding="utf-8") as f:
@@ -15437,8 +15452,7 @@ end(0)
         owned = self.python_at("h", ".pyenv", "versions", "3.12.1", "bin")
         no_tmux = os.path.join(self.home, "no-tmux.py")
         with open(no_tmux, "w", encoding="utf-8") as f:
-            f.write(fread(SCRIPT).replace('    if not CFG["tmux"]:\n        print("tmux is not installed. Tardigrade starts',
-                                          '    if True:\n        print("tmux is not installed. Tardigrade starts'))
+            f.write(edited(fread(SCRIPT), NO_TMUX))
         systemctl = fread(os.path.join(self.bin, "systemctl"))
         stops = {"NOT set up: the installed copy is version 99.0": (news, "99.0", {}),
                  "NOT set up: the `python` setting names": (olds["0.1.10.4"], "0.1.10.4", {"python": "/no/such/python3"}),
@@ -15967,7 +15981,14 @@ end(0)
                   # G3.51 (T216): what census --json gives where other accounts' processes are hidden; no step
                   ("README.md", "on` gives `other_users` null with the reason in `oth"): 1,
                   # G1.43 (T290): record's Windows line, whole and its piece; its test takes the step word for word
-                  ("the tool", "t back after a restart. Remove skip_cwd_prefix from the settings to ha"): 2}
+                  ("the tool", "t back after a restart. Remove skip_cwd_prefix from the settings to ha"): 2,
+                  # Windows' steps (T238, T239), each a whole line or its piece, and each taken word for word by
+                  # test_G5_36_on_windows_every_step_that_takes_a_key_or_a_task_away_is_true, one in each Windows class
+                  ("the tool", " it. Close that one, or empty skip_cwd_prefix, then run revive again."): 2,
+                  ("the tool", "nobody sees its screen. Remove skip_cwd_prefix from the settings to ha"): 1,
+                  ("the tool", "rrect `python` in {} or take it out, then run setup again"): 1,
+                  ("the tool", "or take it out, then run setup again"): 1,
+                  ("the tool", "sk in Task Scheduler or remove it, then run setup again"): 1}
 
     def test_G5_36_every_step_that_takes_a_key_back_is_true(self):
         """every step the tool prints, and every line of the README and the skill text, that tells a person to set a key
@@ -17030,11 +17051,6 @@ class WindowsStandIn:
     def lanes_file(self):
         return os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
 
-
-class WindowsRecordStandIn(WindowsStandIn, Base):
-    """G1.38 (T237): record's reads and rules on Windows, driven on Linux in this process through a stand-in for the
-    Windows calls (FakeWin). The same calls on a real Windows are WindowsRecordReal's (the Windows leg)."""
-
     def run_record(self, tg):
         import io
         from contextlib import redirect_stdout
@@ -17042,6 +17058,11 @@ class WindowsRecordStandIn(WindowsStandIn, Base):
         with redirect_stdout(out):
             rc = tg.record()
         return rc, out.getvalue()
+
+
+class WindowsRecordStandIn(WindowsStandIn, Base):
+    """G1.38 (T237): record's reads and rules on Windows, driven on Linux in this process through a stand-in for the
+    Windows calls (FakeWin). The same calls on a real Windows are WindowsRecordReal's (the Windows leg)."""
 
     def test_G1_38_on_windows_record_reads_the_snapshot_and_session_files_and_never_signals(self):
         """One snapshot gives the list. A claude.exe of this account with its own session file is a row, by its id and
@@ -17766,6 +17787,35 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         self.assertEqual(tg.launch_tab(), 0)
         self.assertEqual(len(self.starts(fake, "here")), 1, "a late tab started a second copy")
 
+    def test_G5_36_on_windows_every_step_that_takes_a_key_or_a_task_away_is_true(self):
+        """G2.90's line where a skip folder is set and a Claude Code runs: "Close that one, or empty skip_cwd_prefix, then
+        run revive again." Each way is taken alone, and the recorded session comes back, once. Where the one that runs IS
+        the recorded session, emptying the setting finds it running and starts no second copy."""
+        step = ("so it may be this session; it is not started beside it. Close that one, or empty skip_cwd_prefix, then run "
+                "revive again.")
+        cfgf = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        for how, runs, started in (("closed", "3", 1), ("emptied", "3", 1), ("emptied", "1", 0)):
+            with self.subTest(how=how, runs=runs):
+                tg, fake = self.ready([("1", "one", self.work, {})])
+                jdump(dict(jload(cfgf), skip_cwd_prefix=[os.path.join(self.home, "agents")]), cfgf)
+                tg.load_cfg()
+                at = time.time() - 50
+                fake.procs[640] = (4, "claude.exe", "mine", "alive", at, ["claude.exe"])
+                self.plant(640, runs, self.work, at + 1)
+                rc, out = self.revive(tg)
+                self.assertIn(step, out)
+                self.assertEqual(self.starts(fake, "tab"), [], out)
+                if how == "closed":
+                    del fake.procs[640]
+                else:
+                    jdump(dict(jload(cfgf), skip_cwd_prefix=[]), cfgf)
+                    tg.load_cfg()
+                rc, out = self.revive(tg)
+                self.assertEqual((rc, len(self.starts(fake, "tab"))), (0, started), out)
+                self.assertNotIn("skip_cwd_prefix", out)
+                self.assertEqual("already running on this machine" in out, not started, out)
+                self.tearDownHome()
+
     def tearDownHome(self):
         """the next world starts in the same home with no mark, no marker and no session file"""
         shutil.rmtree(self.state, True)
@@ -18229,6 +18279,53 @@ class WindowsSetupStandIn(WindowsStandIn, Base):
                 self.assertEqual(out.count("Tardigrade makes no task that starts WSL."), int(wsl != "no"))
                 self.assertEqual("your sessions come back by themselves" in out, not config, out)
                 self.assertNotIn("wsl", "".join(fake.tasks.values()).lower())
+
+    def test_G5_36_on_windows_every_step_that_takes_a_key_or_a_task_away_is_true(self):
+        """setup's three on Windows, each way it names taken alone: "correct `python` in config.json or take it out, then
+        run setup again"; "rename that task in Task Scheduler or remove it, then run setup again" (a renamed one stays
+        as it was); "Remove skip_cwd_prefix from the settings to have sessions brought back", with no setup after it."""
+        cfgf = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        for how in ("corrected", "taken out"):
+            with self.subTest(step="python", how=how):
+                tg, fake = self.ready({"python": self.python("exit 3")})
+                rc, out = self.setup_run(tg)
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"Next step: correct `python` in {cfgf} or take it out, then run setup again.", out)
+                tg, fake = self.ready({"python": self.python(f'exec {shlex.quote(sys.executable)} "$@"')}
+                                      if how == "corrected" else {})
+                rc, out = self.setup_run(tg)
+                self.assertEqual((rc, len(fake.tasks)), (0, 2), out)
+        for how in ("renamed", "removed"):
+            with self.subTest(step="task", how=how):
+                tg, fake = self.ready({})
+                theirs = "<Task><RegistrationInfo/></Task>"
+                name = f"Windstorm Tardigrade record {fake.sid}"
+                fake.tasks = {name: theirs}
+                rc, out = self.setup_run(tg)
+                self.assertEqual((rc, fake.tasks), (1, {name: theirs}), out)
+                self.assertIn(" Rename that task in Task Scheduler or remove it, then run setup again.", out)
+                fake.tasks = {"mine": theirs} if how == "renamed" else {}
+                rc, out = self.setup_run(tg)
+                self.assertEqual((rc, len(fake.tasks), fake.tasks.get("mine")),
+                                 (0, 3, theirs) if how == "renamed" else (0, 2, None), out)
+                self.assertIn("<Triggers>", fake.tasks[name])
+        with self.subTest(step="skip folder"):
+            tg, fake = self.ready({"skip_cwd_prefix": [os.path.join(self.home, "agents")]})
+            rc, out = self.setup_run(tg)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("Remove skip_cwd_prefix from the settings to have sessions brought back.", out)
+            at = time.time() - 50
+            for skips in (True, False):
+                if not skips:
+                    c = jload(cfgf)
+                    del c["skip_cwd_prefix"]
+                    jdump(c, cfgf)
+                tg, fake = self.win_tool({4: (0, "System", None, "alive", at - 9000, []),
+                                          640: (4, "claude.exe", "mine", "alive", at, ["claude.exe"])}, logon=at - 4000)
+                self.plant(640, "1", self.work, at + 1)
+                rc, out = self.run_record(tg)
+                self.assertEqual((rc, [r["session_id"] for r in jload(self.lanes_file())["lanes"]]),
+                                 (0, [] if skips else [self.SID["1"]]), out)
 
     def test_G5_69_on_windows_after_setup_the_record_waits_for_the_run_at_the_sign_in_and_goes_on_after_it(self):
         """At a sign-in after setup the record waits until the run at that sign-in has ended. It waits for no run that
