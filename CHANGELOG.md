@@ -36,6 +36,10 @@ Not yet released, for 0.1.12:
   because it may be in use, gets one more look when its ten minutes are over. Sessions inside WSL are not in these
   tasks: where you have a Linux there, setup prints the one step for them. Seen so far: Windows' own Task Scheduler
   taking both tasks and setup reading them back, not yet their start at a real sign-in.
+- **No command line Tardigrade builds on Windows hides its text (T249, #286).** Microsoft Defender can end a command
+  at its launch when it carries encoded text that it decodes and runs. Tardigrade starts plain programs with plain
+  words only: your Python, Task Scheduler's own tool, Windows Terminal and `claude.exe`. A test reads every line the
+  Windows version builds. Not seen yet: a walk on a laptop with Defender's own log read beside it.
 - **On Windows, `census` says what is running and what is down (T241, #268).** Each session of your account by name and
   folder, from the same reads as `record`. Where the process list cannot be read it says it cannot tell and calls none
   down. A session still waiting at the trust question in your home folder is marked `trust?`. Sessions inside WSL are

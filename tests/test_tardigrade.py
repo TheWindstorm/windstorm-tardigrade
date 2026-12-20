@@ -16940,6 +16940,24 @@ class WindowsFirstAct(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(home)), ["tardigrade-test-home"], form)
 
 
+def runs_decoded_text(words):
+    """G5.73 (T249): what in this command line (its words) runs text decoded from another form, in words, or "". Stock
+    Microsoft Defender ends such a line at its launch on its looks alone. PowerShell takes any short form of
+    -EncodedCommand (-e, -ec, -enc) and a slash for the dash."""
+    line = " ".join(words)
+    for what, form in (("a decode inside the line", r"(?i)FromBase64String|\[Convert\]::|certutil\S*\s.*[-/]decode"),
+                       ("text run as a command", r"(?i)\biex\b|Invoke-Expression"),
+                       ("PowerShell's encoded command", r"(?i)[-/]EncodedCommand\b")):
+        if re.search(form, line):
+            return what
+    shell = re.search(r"(?i)\b(powershell|pwsh)(_ise)?(\.exe)?\b", line)
+    if shell and re.search(r"(?i)\s[-/\u2013\u2014\u2015](e|ec|en[a-z]*)(\s|:|$)", line[shell.end():]):
+        return "PowerShell's encoded command"
+    if shell and re.search(r"(^|[\s\"'=(])[A-Za-z0-9+/]{40,}={0,2}($|[\s\"')])", line[shell.end():]):
+        return "a long word in base64's letters, given to PowerShell"
+    return ""
+
+
 class FakeWin:
     """G1.38 (T237): a stand-in for the tool's Windows calls (WinApi), for a run on Linux. procs: pid -> (parent pid,
     program name, owner, state, made (seconds since 1970), argv). owner: "mine", "other" or "unread"; state: "alive",
@@ -16997,6 +17015,7 @@ class FakeWin:
         self.titles = tuple(self.titles) + (text,)
 
     def start(self, words, env, how, cwd):
+        assert not runs_decoded_text(words), ("G5.73", words)
         self.asked.append(("start", how, list(words), cwd, dict(env)))
         return self.on_start(words, env, how, cwd) if self.on_start else None
 
@@ -17021,6 +17040,7 @@ class FakeWin:
 
     def schtasks(self, words):
         self.tasks = {} if self.tasks is None else self.tasks
+        assert not runs_decoded_text(words), ("G5.73", words)
         self.asked.append(("schtasks", list(words)))
         verb, name = words[0], words[words.index("/TN") + 1] if "/TN" in words else ""
 
@@ -18368,6 +18388,70 @@ class WindowsSetupStandIn(WindowsStandIn, Base):
         with redirect_stdout(out):
             rc = tg.COMMANDS[cmd]()
         return rc, out.getvalue()
+
+    def test_G5_73_on_windows_no_command_line_the_tool_builds_runs_decoded_text(self):
+        """Every line setup, record, census and uninstall give Windows, and the program each of the two tasks runs, is a
+        plain command. (Revive's and launch's starts are read the same way, by the stand-in itself, in each test that
+        starts one.) Then the code: the programs the whole file starts are started in these places only, none of its own
+        words starts a PowerShell, and it decodes nothing from base64. The last part gives the reader the lines that were
+        blocked on a laptop and their short forms: each is told, and a plain line is not."""
+        import ast
+        import xml.etree.ElementTree as ET
+        tg, fake = self.ready()
+        other = []
+        for name in ("run", "run_err"):
+            real = getattr(tg, name)
+            setattr(tg, name, lambda argv, *a, real=real, **k: (other.append(argv), real(argv, *a, **k))[1])
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        for root in [ET.fromstring(re.sub(r"^<\?xml[^>]*>", "", x)) for x in fake.tasks.values()]:
+            ns = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
+            got = [e.text for k in ("Command", "Arguments") for e in root.iter(ns + k)]
+            self.assertEqual(len(got), 2)
+            self.assertEqual((got[0], runs_decoded_text(got)), (sys.executable, ""))
+        self.assertEqual(self.run_record(tg)[0], 0)
+        self.assertEqual(self.census_run(tg)[0], 0)
+        with mock.patch.object(tg, "revive_holding", lambda: 0):
+            rc, out = self.census_run(tg, cmd="uninstall")
+        self.assertEqual((rc, fake.tasks), (0, {}), out)
+        self.assertEqual({"/Create", "/Query", "/Delete"}, set(self.verbs(fake)))
+        with open(SCRIPT, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef))
+                and n.body and isinstance(n.body[0], ast.Expr)}
+        words = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                 and id(n) not in docs]
+        self.assertGreater(len(words), 5000)
+        self.assertEqual([w for w in words if re.search(r"(?i)powershell(\.exe|\s+[-/])|pwsh|FromBase64|Invoke-Expression|\biex\b",
+                                                          w)], [])
+        self.assertEqual([n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
+                          and any("base64" in a.name or "binascii" in a.name for a in n.names)], [])
+        at, where = set(), []
+        for n in ast.walk(tree):
+            for c in ast.iter_child_nodes(n):
+                c.up = n
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and (n.value.id, n.attr) in (
+                    *(("subprocess", x) for x in ("run", "Popen", "call", "check_output", "check_call")),
+                    *(("os", x) for x in ("system", "popen", "startfile", "execv", "execve", "execvp", "spawnv"))):
+                up = n
+                while not isinstance(up, (ast.FunctionDef, ast.Module)):
+                    up = up.up
+                at.add(getattr(up, "name", "the file's top"))
+        self.assertEqual(at, {"schtasks", "shell", "start", "win_answers",      # the four that Windows reaches
+                              "run", "run_err", "make", "panes", "open_windows"},       # systemctl, launchctl, tmux, a terminal
+                         "a new place that starts a program: have its lines read here")
+        self.assertEqual(other, [], "nothing of the run above went through the other five")
+        b = "aQBlAHgAIAAnAGgAaQAnAGEAYgBjAGQAZQBmAGcAaABpAGoAawBsAG0AbgA="
+        for line in (f"powershell -c iex ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{b}')))",
+                     f"powershell.exe -NoProfile -EncodedCommand {b}", f"pwsh -e {b}", f"powershell /enc {b}",
+                     "C:\\W\\powershell.exe -ec YQA=", "powershell -Command Invoke-Expression $x",
+                     f"powershell -File x.ps1 -Text {b}", "certutil.exe -f -decode a.txt b.exe"):
+            self.assertTrue(runs_decoded_text(line.split(" ")), line)
+        for line in ("powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\\kit\\read.ps1",
+                     "C:\\py\\pythonw.exe -I C:\\Users\\t\\tardigrade.py revive --boot",
+                     f"claude.exe --resume {self.SID['1']} --name {'a' * 60}"):
+            self.assertEqual(runs_decoded_text(line.split(" ")), "", line)
 
     def test_G3_60_on_windows_census_names_running_and_down_sessions_and_never_says_down_when_it_cannot_read(self):
         """A session that runs, one that is down and one in the home folder that has not loaded (trust?), each by name and
