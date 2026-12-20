@@ -7096,6 +7096,7 @@ WIN_TAB = "tardigrade"
 WIN_QUIET_S = 30        # a tab that has not run `launch` this long after its start: once more, in a console window
 WIN_START_S = 300       # a window that runs `launch` and has not started its session this long after it was opened
 WIN_GUARD_S = 600       # G1.38's guard: a conversation written this lately may be running out of this account's sight
+WIN_BEFORE_BOOT_S = 60  # ... unless it was written before this machine started, by more than this (the clock can be set)
 WIN_REFUSED = {"running": "it is already running", "untold": "could not tell whether it is running",
                "folder": "its folder is not there or could not be reached", "skip": "its folder is left alone",
                "program": "the program that starts it was not found", "start": "Windows refused to start its program",
@@ -7239,29 +7240,72 @@ def win_conversation(r):
     return ("there", newest) if newest is not None else ("unread", unread) if unread else ("none", None)
 
 
+def win_unopened(r, P):
+    """What this home's own files say of each claude.exe that Windows does not let this run open: an elevated ssh sign-in
+    of this account can have started it, and then Claude Code keeps files of its process number in this home. ->
+    (the process whose session file names this session, or None; the processes that have a file here and name no
+    session: one at its first screens has only a .key file, seen with Claude Code 2.1.353). One with no file here is
+    another account's."""
+    base = r.get("config_dir") or os.path.join(HOME, ".claude")
+    holder, unknown, names = None, [], []
+    try:
+        names = os.listdir(os.path.join(base, "sessions"))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        names = [f"{pid}." for pid in P]    # not read: each of them may have one
+    for pid, (_, whose, name) in sorted(P.items()):
+        if not is_claude(name) or whose == "mine":
+            continue
+        sj, state, _ = session_file(pid, base)
+        if state == "ok" and sj["sessionId"] == r["session_id"]:
+            holder = pid
+        elif state == "unread" or state == "absent" and any(n.startswith(f"{pid}.") for n in names):
+            unknown.append(pid)
+    return holder, unknown
+
+
 def win_guard(r, P):
     """-> ("" or why this session is not started now, when that is over or None). G1.38's guard: a claude.exe of this
-    account that Windows does not let this account open reads as another's, so a conversation written a moment ago may be in use out of sight. One
-    written before this sign-in began is let through only where every claude.exe that runs, in any sign-in, was read as
-    this account's own (and so holds no session that starts here): an ssh sign-in of this account can have begun
-    before this one and still hold its session, and its claude.exe can be one that Windows refuses to open."""
+    account that Windows does not let this account open reads as another's, so a conversation written a moment ago may
+    be in use out of sight. One written before this sign-in began is let through only where every claude.exe that
+    runs, in any sign-in, was read as this account's own (and so holds no session that starts here): an ssh sign-in
+    of this account can have begun before this one and still hold its session, and its claude.exe can be one that
+    Windows refuses to open. After a restart (T239): one written before this machine started, by a clear margin, is let
+    through too, but only where this home holds no file of a claude.exe that could not be opened. One such file that
+    names this session holds it at any age."""
+    holder, unknown = win_unopened(r, P)
+    if holder is not None:
+        return (f"process {holder} is a Claude Code of this home that Windows does not let this run read, and its "
+                "session file names this session: it may be in use there. Close it, or go on where it runs; once it "
+                "has ended, run revive again", None)
     st, at = win_conversation(r)
     if st == "unread":
         return (f"when its conversation was last written could not be read ({at}), so whether it is in use is not known",
                 None)
     if st == "none":
         return "", None
-    began = winapi().logon_time()[0]
-    age = time.time() - at
+    began, boot, up = winapi().logon_time()[0], boot_id(), uptime_s()
+    now = time.time()
+    age = now - at
+    # the earlier of this boot's start as first read and as read now, the margin off; None where it was not read, and
+    # where this sign-in reads as older than the boot: the clock was set since, and then no time tells
+    booted = None if boot is None or up is None else min(int(boot), now - up) - WIN_BEFORE_BOOT_S
+    if booted is not None and began is not None and began < booted:
+        booted = None
     seen_all = not any(is_claude(name) and whose != "mine" for _, whose, name in P.values())
-    if age >= WIN_GUARD_S or (began is not None and at < began and seen_all):
+    if (age >= WIN_GUARD_S or (began is not None and at < began and seen_all)
+            or (booted is not None and at < booted and not unknown)):
         return "", None
     n, left = max(0, int(age // 60)), max(1, int(-(-(WIN_GUARD_S - max(0.0, age)) // 60)))
+    which = ", ".join(map(str, unknown))
     return (f"its conversation was written {n} minute{'' if n == 1 else 's'} ago; it may be running where this account "
             "cannot look"
-            + ("" if seen_all else " (another Claude Code on this computer could not be read)")
+            + (f" (process {which} is a Claude Code of this home that Windows does not let this run read, and which "
+               "session it holds is not known: close it, or sign in where it runs)" if unknown else
+               "" if seen_all else " (another Claude Code on this computer could not be read)")
             + f". If nobody uses it, run revive again in {left} minute{'' if left == 1 else 's'}; it then starts",
-            min(at, time.time()) + WIN_GUARD_S)
+            min(at, now) + WIN_GUARD_S)
 
 
 def win_unseen(P):
@@ -7384,6 +7428,10 @@ def launch_tab():
     dark = unread_claudes(P)
     if unmatched(dark) or win_unseen(P):
         return no("untold", win_unseen(P) or untold_line(dark), fd)
+    holder = win_unopened(row, P)[0]
+    if holder is not None:
+        return no("untold", f"process {holder} is a Claude Code that Windows does not let this run read, and it may hold "
+                  "this session. Close it, then run revive again.", fd)
     far = folder_state(row)
     if far:
         return no("folder", far, fd)

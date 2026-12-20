@@ -17498,16 +17498,20 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
     def test_G2_90_on_windows_a_claude_started_before_this_sign_in_is_never_joined_by_a_second_copy(self):
         """The maintainer's two worlds: a claude.exe started over ssh, in another sign-in of this account, its conversation
         written two minutes ago, then the person signs in and a revive runs. Windows lets this account open it: it is
-        read and already running. Windows does not (an elevated ssh sign-in's can be refused, and a refusal reads as
-        another account's, G1.38): what runs is not known whole, so the plain ten-minute guard holds and nothing starts,
-        though the conversation is older than this sign-in."""
+        read and already running. Windows does not, and this home holds no file of its number (another person's, or one
+        given another config folder; a refusal reads as another account's, G1.38): what runs is not known whole, so the
+        plain ten-minute guard holds and nothing starts, though the conversation is older than this sign-in."""
         now = time.time()
         for whose, said in (("mine", "already running on this machine"),
                             ("other", "written 2 minutes ago; it may be running where this account cannot look")):
             with self.subTest(whose=whose):
                 tg, fake = self.ready([("1", "one", self.work, {})], logon=now - 60)
                 fake.procs[640] = (4, "claude.exe", whose, "alive", now - 900, ["claude.exe"])
-                self.plant(640, "1", self.work, now - 899)
+                if whose == "mine":
+                    self.plant(640, "1", self.work, now - 899)
+                else:
+                    for f in os.listdir(os.path.join(self.home, ".claude", "sessions")):
+                        os.remove(os.path.join(self.home, ".claude", "sessions", f))
                 self.conversation(self.SID["1"], now - 130)
                 rc, out = self.revive(tg)
                 self.assertEqual((self.starts(fake, "tab"), self.starts(fake, "console")), ([], []), out)
@@ -17526,6 +17530,92 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                         for p in [p for p in fake.procs if p > 700]:
                             del fake.procs[p]
                 os.remove(self.wt)
+
+    def unopened(self, written, up=100, name="claude.exe", file="", logon=60, boot=""):
+        """one session, its conversation written so many seconds ago, the machine up for `up` s, and process 640, which
+        this run cannot open (another account's, or this account's from an elevated ssh sign-in) -> (started, output)"""
+        now = time.time()
+        tg, fake = self.ready([("1", "one", self.work, {})], logon=now - logon, ticks=float(up))
+        fake.procs[640] = (4, name, "other", "alive", now - up + 5, [name])
+        d = os.path.join(self.home, ".claude", "sessions")
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+        if file == "names it":
+            self.plant(640, "1", self.work, now - 30)
+        elif file:
+            self.put(os.path.join(d, "640." + file.split(":")[0]), file.partition(":")[2])
+        self.conversation(self.SID["1"], now - written)
+        b = os.path.join(self.state, "boot-windows.txt")
+        os.makedirs(self.state, exist_ok=True)
+        if boot:
+            self.put(b, boot)
+        elif os.path.exists(b):
+            os.remove(b)
+        rc, out = self.revive(tg)
+        os.remove(self.wt)
+        return len(self.starts(fake, "tab")), out
+
+    def test_G2_90_on_windows_a_conversation_written_before_this_machine_started_is_not_held_back(self):
+        """After a restart nothing that runs can have written it, so another account's Claude Code holds nothing back:
+        written 100 s before the machine started, it comes back at once. Written since, or less than a minute before the
+        start (the clock can be set), the ten minutes hold. So they do where this sign-in reads as older than the
+        machine's start: the clock was set forward. Where the start is not read, nothing is started at all."""
+        for written, more, started in ((200, {}, 1), (50, {}, 0), (150, {}, 0), (200, {"logon": 300}, 0),
+                                       (200, {"boot": "not a number"}, 0)):
+            with self.subTest(written=written, **more):
+                got, out = self.unopened(written, **more)
+                self.assertEqual(got, started, out)
+                if not started and not more.get("boot"):
+                    self.assertIn("1 not started: it may be in use; run revive again in ", out)
+
+    def test_G2_90_on_windows_a_claude_code_of_this_home_that_cannot_be_opened_is_told_by_its_own_files(self):
+        """The world the restart rule alone would get wrong: after a restart the person goes on with a session in an
+        elevated ssh sign-in of their own account and types nothing yet, then signs in at the desktop. Windows refuses
+        this run that claude.exe, and the conversation is older than the boot. But Claude Code keeps files of its process
+        number in this home. One that names the session holds it at any age. One that names none (only a .key, as seen
+        on Windows 10 with 2.1.353 at its first screens; or a .json that cannot be read) leaves the ten minutes as they
+        are, with the process named. A file whose number is no claude.exe's now holds nothing."""
+        for written in (200, 7200):
+            with self.subTest(written=written):
+                got, out = self.unopened(written, file="names it")
+                self.assertEqual(got, 0, out)
+                self.assertIn("process 640 is a Claude Code of this home that Windows does not let this run read, and its "
+                              "session file names this session: it may be in use there. Close it, or go on where it runs; "
+                              "once it has ended, run revive again\n", out)
+                self.assertIn("1 not started: it may be in use; run revive again\n", out)
+        for file in ("ab" * 32 + ".key:x", "json:{not whole", 'json:{"pid": 640}'):
+            for written, started in ((200, 0), (700, 1)):
+                with self.subTest(file=file, written=written):
+                    got, out = self.unopened(written, file=file)
+                    self.assertEqual(got, started, out)
+                    if not started:
+                        self.assertIn("(process 640 is a Claude Code of this home that Windows does not let this run read, "
+                                      "and which session it holds is not known: close it, or sign in where it runs). If "
+                                      "nobody uses it, run revive again in 7 minutes; it then starts\n", out)
+            got, out = self.unopened(200, file=file, name="notepad.exe")
+            self.assertEqual(got, 1, out)
+        listed = os.listdir
+
+        def refused(d="."):
+            if str(d).endswith("sessions"):
+                raise PermissionError(13, "Access is denied")
+            return listed(d)
+        with mock.patch.object(os, "listdir", refused):
+            got, out = self.unopened(200)
+        self.assertEqual(got, 0, out)
+        self.assertIn("which session it holds is not known", out)
+
+    def test_G2_90_on_windows_a_claude_that_cannot_be_opened_and_took_the_session_meanwhile_is_not_joined(self):
+        """the same read again in the window itself, right before the start: its session file came after revive's read"""
+        tg, fake = self.ready([("1", "one", self.work, {})])
+        fake.procs[640] = (4, "claude.exe", "other", "alive", time.time() - 50, ["claude.exe"])
+        self.plant(640, "1", self.work, time.time() - 40)
+        with mock.patch.object(tg, "win_guard", lambda r, P: ("", None)):
+            rc, out = self.revive(tg)
+        self.assertEqual((len(self.starts(fake, "tab")), len(self.starts(fake, "here"))), (1, 0), out)
+        self.assertIn("process 640 is a Claude Code that Windows does not let this run read, and it may hold this session. "
+                      "Close it, then run revive again.", out)
+        self.assertIn("1 not started: could not tell whether it is running\n", out)
 
     def test_G2_90_on_windows_with_no_windows_terminal_or_a_tab_that_never_answers_a_console_opens_and_one_copy_runs(self):
         """Windows Terminal missing: a console window with the same words. A tab that never runs launch: a console after
@@ -17762,14 +17852,16 @@ class WindowsReviveReal(unittest.TestCase):
           "with open(os.path.join(os.environ['USERPROFILE'], 'wt.jsonl'), 'a', encoding='utf-8') as f:\n"
           "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
           "subprocess.Popen(sys.argv[sys.argv.index('new-tab') + 1:], creationflags=subprocess.CREATE_NEW_CONSOLE)\n")
-    CLAUDE = ("import json, os, sys, time\n"
+    CLAUDE = ("import ctypes, json, os, sys, time\n"
+              "title = ctypes.create_unicode_buffer(1024)\n"
+              "ctypes.windll.kernel32.GetConsoleTitleW(title, 1024)\n"
               "home, a = os.environ['USERPROFILE'], sys.argv[1:]\n"
               "sid = a[a.index('--resume') + 1]\n"
               "pid = os.getppid()\n"
               "d = os.path.join(home, '.claude', 'sessions')\n"
               "os.makedirs(d, exist_ok=True)\n"
               "with open(os.path.join(home, 'claude.jsonl'), 'a', encoding='utf-8') as f:\n"
-              "    f.write(json.dumps({'args': a, 'cwd': os.getcwd(), 'pid': pid, 'me': os.getpid(),\n"
+              "    f.write(json.dumps({'args': a, 'cwd': os.getcwd(), 'pid': pid, 'me': os.getpid(), 'title': title.value,\n"
               "                        'child': 'CLAUDE_CODE_CHILD_SESSION' in os.environ}) + '\\n')\n"
               "with open(os.path.join(d, '%d.json' % pid), 'w', encoding='utf-8') as f:\n"
               "    json.dump({'pid': pid, 'sessionId': sid, 'cwd': os.getcwd(), 'startedAt': int(time.time() * 1000),\n"
@@ -17870,7 +17962,8 @@ class WindowsReviveReal(unittest.TestCase):
     def test_G2_90_on_a_real_windows_each_session_comes_back_once_in_a_tab_by_its_row_key_alone(self):
         """Two sessions, one whose name holds ";", quotes, a space and a letter outside ASCII and whose folder holds ";", a
         space and that letter: each comes back once, in its folder, with its own words, and Windows Terminal is given
-        nothing but the tool's own. Run again, nothing starts. With Windows Terminal gone, a third comes back in a
+        nothing but the tool's own. The window's title is the session's name when Claude starts (the real Claude Code
+        writes its own over it). Run again, nothing starts. With Windows Terminal gone, a third comes back in a
         console of its own."""
         self.record(("1", 'one; new-tab "x" ü', self.odd), ("2", "two", self.tmp))
         rc, out = self.revive()
@@ -17884,6 +17977,7 @@ class WindowsReviveReal(unittest.TestCase):
         self.assertEqual([os.path.normcase(os.path.realpath(x["cwd"])) for x in ran],
                          [os.path.normcase(os.path.realpath(d)) for d in (self.odd, self.tmp)])
         self.assertEqual([x["child"] for x in ran], [False, False], "the marker of a Claude that asked reached a session")
+        self.assertEqual([x["title"] for x in ran], ['one; new-tab "x" ü', "two"], "the window's title at Claude's start")
         rc, out = self.revive()
         self.assertEqual((rc, out.count("already running on this machine"), len(self.lines("claude.jsonl"))), (0, 2, 2), out)
         os.remove(self.wt)
