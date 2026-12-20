@@ -3599,7 +3599,7 @@
   },
   {
    "id": "T252",
-   "seen": "2026-12-12, once, read only, on a Linux desktop running Claude Code 2.1.341: the login all sessions there share had been changed by hand, and every running session showed Claude Code's account screen (\"This session belongs to another account\"), whose first choice, under the cursor, is \"Exit Claude Code\"; a typed line and an Enter there would end the session. Fed to the released code from a capture of that screen with its styles (capture-pane -e), the check that holds the wake-up note (choice_open) held it, by one sign alone: the cursor line \"  ❯ Exit Claude Code\" is indented. The other sign, the list's foot, is looked for as \"Enter to confirm\", and this screen's foot reads \"enter to confirm · esc to exit\" in lower case, which that check misses. Had the cursor been drawn at the first column, nothing would have held the note.",
+   "seen": "2026-12-12, once, read only, on a Linux desktop running Claude Code 2.1.337: the login all sessions there share had been changed by hand, and every running session showed Claude Code's account screen (\"This session belongs to another account\"), whose first choice, under the cursor, is \"Exit Claude Code\"; a typed line and an Enter there would end the session. Fed to the released code from a capture of that screen with its styles (capture-pane -e), the check that holds the wake-up note (choice_open) held it, by one sign alone: the cursor line \"  ❯ Exit Claude Code\" is indented. The other sign, the list's foot, is looked for as \"Enter to confirm\", and this screen's foot reads \"enter to confirm · esc to exit\" in lower case, which that check misses. Had the cursor been drawn at the first column, nothing would have held the note.",
    "promise": "A screen whose choices include ending the session holds the wake-up note by more than one sign: the list's foot is read case-blind (\"enter to confirm\" as well as \"Enter to confirm\"), and a choice that ends the session (\"Exit Claude Code\", \"No, exit\") near the foot of the screen holds it too, wherever the cursor is drawn. The note is never typed, and no Enter is sent, while such a screen is up.",
    "codon": "G2.80",
    "owner": "maintainer",
@@ -4171,6 +4171,34 @@
    "test": "test_G5_85_the_readmes_windows_line_says_which_commands_run_there_as_the_windows_gate_lets_them",
    "proven": "",
    "issue": 350,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T296",
+   "seen": "2026-12-20, 13:33Z to 13:37Z, on a stock Windows 10 laptop (build 19045), the build head 1e0e274 under Python 3.14.11, a standard user over ssh at the medium level: `record` made Tardigrade's two folders (.local\\state\\windstorm-tardigrade and .config\\windstorm-tardigrade under the profile) with an access list cut off from the profile's, naming only SYSTEM, the administrators and OWNER RIGHTS; the person is not named in it. The cause: the script asks for the folders with mode 0700, and a Python with the fix for CVE-2024-4030 turns that mode into such a list on Windows. The person's own runs could still read and write there, because the person owns the folders. Not seen, read in Python's own code: made from an administrator's elevated window the folders belong to the administrators, so the same person's ordinary runs, the record job among them, could not read them, and no session would be written down. No released version made a folder on Windows: 0.1.11.1 stops there first. Kind RUNS at the build head.",
+   "promise": "On Windows Tardigrade asks for no mode when it makes a folder: each folder it makes takes its access list from the folder above it, so the person can read it whichever window the first run was started from. The same holds for every folder a command brought to Windows later makes. On Linux and macOS the two folders stay 0700. Tests, on a real Windows on every Python the suite runs there (red first): the test home's own list first names the person, inheriting; then each folder and each file `record` makes is read for its access list, which is not cut off from the folder above and names the person; the run prints its Python's version and whether that Python cuts a 0700 folder off, so a green on a Python without the fix is not read as a proof. Proven only by a sighting: made from an elevated window, read from the same person's ordinary one.",
+   "codon": "G1.45",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T297",
+   "seen": "2026-12-20, 13:33Z to 13:37Z, the same laptop and runs as T296: `record --dry-run`, straight after `record` had made the two folders, printed for each of them \"is open to others (mode 777); it holds what Tardigrade keeps of your sessions. `tardigrade record` closes it (mode 700).\" Both halves are untrue there: the folders' access lists let in only SYSTEM, the administrators and the owner, and `record`, run before it, closed nothing and changes no access list. Windows reports mode 777 for a folder whoever may open it. It is printed again at every such run. Kind FALSE at the build head.",
+   "promise": "On Windows no line judges who may open a folder by its mode, no line says `record` closes one, and no folder's mode is changed there. The README's line on the two folders' mode (0700) says it holds on Linux and macOS, and that on Windows the folders take the access of the profile folder above them. On Linux and macOS the line and the cure stay as they are (G5.29). Tests (red first): on a real Windows `record --dry-run` after `record` prints no such line and no changed mode; on Linux a folder at 0755 is still named and still closed.",
+   "codon": "G5.86",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "",
+   "proven": "",
+   "issue": null,
    "moved_why": "",
    "moved_by_person": ""
   }
