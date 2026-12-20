@@ -17587,6 +17587,109 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         self.assertEqual(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "300000")
         self.assertEqual([k for k in env if k.upper() == "SOME_NAME"], ["SOME_NAME"])
 
+    def ends(self, tg, seconds=60):
+        """a revive that must end by itself: one that still waits after this many seconds is ended here and said"""
+        def rang(*_):
+            raise AssertionError(f"revive still waited after {seconds} s, its lock held")
+        was = signal.signal(signal.SIGALRM, rang)
+        signal.alarm(seconds)
+        try:
+            return self.revive(tg)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, was)
+
+    def stuck(self, tg, fake, sid, then=None):
+        """this session's window runs launch no further than its first line in the mark: "reached", as pid 690"""
+        real = fake.on_start
+
+        def start(words, env, how, cwd):
+            if how != "here" and words[-1] == sid:
+                tg.win_mark_add(sid, "reached 690")
+                return None
+            if how != "here" and then:
+                then()
+            return real(words, env, how, cwd)
+        fake.on_start = start
+        return real
+
+    def test_G2_90_on_windows_a_window_closed_before_its_session_started_is_given_up_and_the_next_one_starts(self):
+        """The person closes the tab, or its step dies, between "reached" and the start of Claude Code: its process is not in
+        the list any more. The run says so, starts the next session, ends and frees its lock: the next revive brings
+        the first one back."""
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})])
+        real = self.stuck(tg, fake, self.SID["1"])
+        rc, out = self.ends(tg)
+        self.assertEqual((rc, [w[-1] for w, _, _ in self.starts(fake, "here")]), (10, [self.SID["2"]]), out)
+        self.assertIn("one: GAVE UP: its window was closed, or its start step ended, before the session was started", out)
+        self.assertIn("count: started=1 LOADED=1 UP-NOT-LOADED=0 DOWN=0", out)
+        fake.on_start = real
+        rc, out = self.ends(tg)
+        self.assertEqual((rc, [w[-1] for w, _, _ in self.starts(fake, "here")]), (0, [self.SID["2"], self.SID["1"]]), out)
+
+    def test_G2_90_on_windows_a_window_still_at_work_is_waited_for_so_long_and_no_longer(self):
+        """Its process runs and starts nothing (a folder on a share that does not answer). After the limit the run says its
+        window is still at work, starts the next session, ends and frees its lock. While that window works the next
+        revive opens no second one for it; once it is gone, it comes back. One that starts its session late, while the
+        run still looks, is counted as started."""
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})])
+        fake.procs[690] = (4, "python.exe", "mine", "alive", time.time(), [])
+        real = self.stuck(tg, fake, self.SID["1"])
+        rc, out = self.ends(tg)
+        self.assertEqual((rc, [w[-1] for w, _, _ in self.starts(fake, "here")]), (10, [self.SID["2"]]), out)
+        self.assertIn("one: GAVE UP: its window is still at work and has not started the session after 4 s", out)
+        fake.on_start, held = real, tg.win_claim(self.SID["1"])
+        rc, out = self.ends(tg)
+        self.assertEqual((rc, len(self.starts(fake, "here"))), (10, 1), out)
+        self.assertIn("one: not started: the window an earlier revive opened for it is still at work", out)
+        os.close(held)
+        del fake.procs[690]
+        rc, out = self.ends(tg)
+        self.assertEqual((rc, len(self.starts(fake, "here"))), (0, 2), out)
+
+        self.tearDownHome()
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})])
+        fake.procs[690] = (4, "python.exe", "mine", "alive", time.time(), [])
+
+        def at_last():
+            fake.procs[691] = (690, "claude.exe", "mine", "alive", time.time(), ["claude.exe"])
+            self.plant(691, "1", self.work, time.time())
+            tg.win_mark_add(self.SID["1"], "spawned 691")
+        self.stuck(tg, fake, self.SID["1"], at_last)
+        rc, out = self.ends(tg)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("count: started=2 LOADED=2 UP-NOT-LOADED=0 DOWN=0", out)
+
+    def test_G2_90_on_windows_a_process_list_that_goes_unread_after_a_start_ends_the_wait_as_cannot_tell(self):
+        """The list is read for the first session and no more from the second one's start on. The run ends by itself and
+        frees its lock; what runs is said as cannot tell, never counted. The list read again, the next revive finds
+        the first one running and brings the second back."""
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})])
+        real = self.stuck(tg, fake, self.SID["2"])
+        stuck = fake.on_start
+
+        def start(words, env, how, cwd):
+            got = stuck(words, env, how, cwd)
+            if how != "here" and words[-1] == self.SID["2"]:
+                fake.snapshot_why = "CreateToolhelp32Snapshot failed (Windows error 5: Access is denied.)"
+            return got
+        fake.on_start = start
+        rc, out = self.ends(tg)
+        self.assertEqual((rc, [w[-1] for w, _, _ in self.starts(fake, "here")]), (10, [self.SID["1"]]), out)
+        self.assertIn("two: GAVE UP: its window has not started the session after 4 s, and whether it is still at work "
+                      "could not be read", out)
+        self.assertIn("count: cannot tell which of the 1 started sessions are up", out)
+        self.assertNotIn("LOADED=", out)
+        unread = types.SimpleNamespace(ok=False)
+        row = next(r for r in jload(self.lanes_file())["lanes"] if r["session_id"] == self.SID["1"])
+        for more, stands in (("", "up"), ("ended 1 701", "down")):      # by the mark alone
+            tg.win_mark_new(self.SID["1"])
+            tg.win_mark_add(self.SID["1"], "reached 690\nspawned 701\n" + more)
+            self.assertEqual(tg.win_state(row, unread), stands)
+        fake.on_start, fake.snapshot_why = real, ""
+        rc, out = self.ends(tg)
+        self.assertEqual((rc, [w[-1] for w, _, _ in self.starts(fake, "here")]), (0, [self.SID["1"], self.SID["2"]]), out)
+
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it starts programs there")
 class WindowsReviveReal(unittest.TestCase):
@@ -17742,6 +17845,44 @@ class WindowsReviveReal(unittest.TestCase):
         rc, out = self.revive()
         self.assertEqual(self.lines("claude.jsonl"), [], out)
         self.assertIn(f"could not be reached: {free}: is not there now", out)
+
+    def first_tab(self, plant):
+        """Windows Terminal's stand-in gives the first session's tab, and no other, this planted point"""
+        jdump({"settle_s": 3, "stagger_s": 0.2, "watch_min": 0.5, "retry_gap_s": 1, "retry_min": 0.2},
+              os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json"))
+        key, value = plant.split("=")
+        self.exe(self.wt, self.WT.replace("subprocess.Popen(", f"os.environ.update({{'{key}': '{value}'}} if "
+                                          f"sys.argv[-1] == '{self.SID['1']}' else {{}})\nsubprocess.Popen("))
+
+    def test_G2_90_on_a_real_windows_a_window_gone_before_its_session_started_is_given_up_and_the_next_one_starts(self):
+        """The first session's tab dies between its first line in the mark and the start of Claude Code (a closed tab).
+        The run ends by itself, having started the second; the next revive takes the lock and the dead tab's claim,
+        and brings the first one back."""
+        self.first_tab("TARDIGRADE_FAKE_STOP_AT=tab_reached:1")
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp))
+        rc, out = self.revive()
+        self.assertEqual((rc, [x["args"][-1] for x in self.lines("claude.jsonl")]), (10, [self.SID["2"]]), out)
+        self.assertIn("one: GAVE UP: its window was closed, or its start step ended, before the session was started", out)
+        self.exe(self.wt, self.WT)
+        rc, out = self.revive()
+        self.assertEqual((rc, [x["args"][-1] for x in self.lines("claude.jsonl")]), (0, [self.SID["2"], self.SID["1"]]), out)
+
+    def test_G2_90_on_a_real_windows_a_window_still_at_work_is_waited_for_so_long_and_one_copy_comes_back(self):
+        """The first session's tab hangs for 75 seconds before its start. The run waits its 30, starts the second and
+        ends; a revive while that tab hangs opens no other for it; the tab then goes on and starts the session, once."""
+        self.first_tab("TARDIGRADE_FAKE_PAUSE_AT=tab_reached:75")
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp))
+        rc, out = self.revive()
+        self.assertIn("one: its window has not started the session after 30 s; not waited for any more", out)
+        self.assertEqual((rc, [x["args"][-1] for x in self.lines("claude.jsonl")]), (10, [self.SID["2"]]), out)
+        self.assertIn("one: GAVE UP: its window is still at work and has not started the session after 30 s", out)
+        rc, out = self.revive()
+        self.assertIn("one: not started: the window an earlier revive opened for it is still at work", out)
+        end = time.time() + 90
+        while len(self.lines("claude.jsonl")) < 2 and time.time() < end:
+            time.sleep(0.5)
+        time.sleep(3)
+        self.assertEqual([x["args"][-1] for x in self.lines("claude.jsonl")], [self.SID["2"], self.SID["1"]])
 
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it calls Windows itself")

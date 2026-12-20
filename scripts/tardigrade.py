@@ -7093,6 +7093,7 @@ def _revive(boot):
 WIN_KEY = re.compile(r"[0-9A-Za-z][0-9A-Za-z-]{0,63}")
 WIN_TAB = "tardigrade"
 WIN_QUIET_S = 30        # a tab that has not run `launch` this long after its start: once more, in a console window
+WIN_START_S = 300       # a window that runs `launch` and has not started its session this long after it was opened
 WIN_GUARD_S = 600       # G1.38's guard: a conversation written this lately may be running out of this account's sight
 WIN_REFUSED = {"running": "it is already running", "untold": "could not tell whether it is running",
                "folder": "its folder is not there or could not be reached", "skip": "its folder is left alone",
@@ -7368,6 +7369,8 @@ def launch_tab():
     if fd is None:
         return 0        # another window starts it now
     win_mark_add(key, f"reached {os.getpid()}")
+    planted_stop("tab_reached")
+    planted_pause("tab_reached")
     P = procs()
     if not P.ok:
         return no("untold", f"{P.why}, so it cannot tell whether it runs already. Run revive again in a minute.", fd)
@@ -7435,14 +7438,17 @@ def win_open(r, how):
 
 
 def win_state(r, P):
-    """How this session's start stands -> "quiet" (its window has not answered), "refused", "starting", "up" (it runs
-    and has not loaded), "loaded", "down". Read from its mark, the process list and its own session file, never from
-    a screen."""
+    """How this session's start stands -> "quiet" (its window has not answered), "refused", "starting", "gone" (its
+    window's process ended before it started the session), "up" (it runs and has not loaded), "loaded", "down". Read
+    from its mark, the process list and its own session file, never from a screen. Where the list could not be read,
+    the mark alone says how far the window came."""
     m = win_mark(r["session_id"])
     if "refused" in m:
         return "refused"
     if not m.get("spawned"):
-        return "starting" if m.get("reached") else "quiet"
+        return "quiet" if not m.get("reached") else "gone" if P.ok and m["reached"] not in P else "starting"
+    if not P.ok:
+        return "down" if "ended" in m else "up"
     c = claude_under(m["spawned"], P)
     if c:
         sj = session_json(c)
@@ -7576,20 +7582,29 @@ def win_revive(boot):
         prog["sessions"][r["session_id"]] = {"name": display(r), "state": "not_started", "place": ""}
     write_progress(prog)
     quiet = float(CFG["settle_s"]) if TESTING else max(WIN_QUIET_S, float(CFG["settle_s"]))
+    late = 10 * quiet if TESTING else WIN_START_S
     nap = 0.2 if TESTING else 2
+    gave = {}           # session id -> why its start was given up
     flight = {}         # session id -> [row, how its window was opened, when, how it stands]
 
     def look():
-        """one look at every window opened; -> how many have neither started their program nor ended"""
+        """One look at every window opened -> how many are still waited for. Each wait has its own end, also where the
+        process list cannot be read: a revive that waited for a window without one held its lock for ever."""
         Q = procs()
-        if not Q.ok:
-            return sum(f[3] in ("quiet", "starting") for f in flight.values())
         for sid, f in flight.items():
             r, how, at, was = f
-            if was in ("refused", "failed"):
-                continue
+            if was in ("refused", "failed") or not Q.ok and was not in ("quiet", "starting"):
+                continue            # ended, or seen further than the mark alone can say
             now = win_state(r, Q)
-            if now == "quiet" and time.time() - at >= quiet:
+            if now != was and now in ("gone", "down"):
+                Q = procs()         # the list can be older than the mark: gone only by one read after it
+                now = win_state(r, Q)
+            if now == "gone":
+                now, gave[sid] = "failed", ("its window was closed, or its start step ended, before the session was "
+                                            "started")
+            elif now == "starting" and time.time() - at >= late:
+                now = "late"        # looked at further, waited for no more
+            elif now == "quiet" and time.time() - at >= quiet:
                 if how == "tab":
                     log(f"  {display(r)}: its tab did not answer in {quiet:g} s; it gets a console window of its own")
                     try:
@@ -7597,16 +7612,19 @@ def win_revive(boot):
                         continue
                     except OSError as e:
                         log(f"  {display(r)}: no window could be opened ({e.strerror or e})")
-                now = "failed"
+                now, gave[sid] = "failed", "its window was opened and never answered"
             if now != was:
                 f[3] = now
-                prog["sessions"][sid]["state"] = {"quiet": "waiting", "refused": "not_started", "down": "up"}.get(now, now)
+                prog["sessions"][sid]["state"] = {"quiet": "waiting", "refused": "not_started", "down": "up",
+                                                  "late": "failed"}.get(now, now)
                 if now == "loaded":
                     log(f"  {display(r)}: loaded")
                     if r["now_id"] != sid:
                         win_new_id(r, r["now_id"])
                 elif now == "up":
                     log(f"  {display(r)}: up")
+                elif now == "late":
+                    log(f"  {display(r)}: its window has not started the session after {late:g} s; not waited for any more")
                 write_progress(prog)
         return sum(f[3] in ("quiet", "starting") for f in flight.values())
     cut = ""
@@ -7670,6 +7688,14 @@ def win_revive(boot):
     came, res = [], {"loaded": [], "not_loaded": [], "down_again": []}
     for sid, (r, how, at, was) in flight.items():
         nm = display(r)
+        if was == "late":       # it may have gone on since
+            was = win_state(r, P)
+            if was == "gone":
+                was, gave[sid] = "failed", "its window ended before it started the session"
+            elif was == "starting":
+                was, gave[sid] = "failed", ("its window " + ("is still at work and " if P.ok else "")
+                    + f"has not started the session after {late:g} s"
+                    + ("" if P.ok else ", and whether it is still at work could not be read"))
         if was == "refused":
             w = win_mark(sid).get("refused")
             why = WIN_REFUSED.get(w, "its window did not start it")
@@ -7683,7 +7709,7 @@ def win_revive(boot):
                 report.setdefault("not_started", {})[nm] = why
                 report.setdefault({"folder": "folder", "skip": "left_out"}.get(w, "cannot_tell_rows"), []).append(nm)
         elif was == "failed":
-            why = "its window was opened and never answered"
+            why = gave[sid]
             log(f"  {nm}: GAVE UP: {why}. Next step: run revive again, with --only and its name.")
             report["failed"].append(nm)
             report.setdefault("failed_ids", []).append({"name": nm, "session_id": sid})
