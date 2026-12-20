@@ -978,10 +978,12 @@ system, as on Linux: a session inside WSL is counted there.
   Apps, Advanced app settings, App execution aliases.
 
 **Seen so far on Windows:** `record` on a Windows 10 laptop, through a restart; `revive` on a Windows 10 laptop after a
-sign-out and a new sign-in, with the real `claude.exe` (not signed in) and no Windows Terminal there; Task Scheduler
-taking both tasks of `setup` and `uninstall` deleting them, on Windows 11; `census` on Windows 11.
-**Not seen yet:** the two tasks' own start at a real sign-in; the real Windows Terminal (its part was tried with a
-stand-in); a session that is signed in to Claude.
+sign-out and a new sign-in, with the real `claude.exe` (not signed in) and no Windows Terminal there; `revive` on
+Windows 11 after a real restart and after a real sign-out, started at the sign-in by a task of the test's own, with the
+real Windows Terminal and the real `claude.exe` (not signed in), three sessions in one window and no second copy; Task
+Scheduler taking both tasks of `setup` and `uninstall` deleting them, on Windows 11; `census` on Windows 11.
+**Not seen yet:** the two tasks of `setup` starting at a real sign-in; a session that is signed in to Claude, and so a
+session counted LOADED; a person's own conversation brought back.
 
 ## Report a problem
 

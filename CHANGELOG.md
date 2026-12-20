@@ -82,8 +82,10 @@ Not yet released, for 0.1.12:
   counts each session held back, with its reason and, for this one, in how many minutes to run revive again;
   `on_done` is given their number as `{not_started}` (on every system). A script
   such as `claude.cmd` is not started (it runs through cmd.exe, which reads the words a second time): where npm installed
-  Claude Code, the `claude.exe` inside that install is. No wake-up note is typed on Windows. Seen so far with stand-ins
-  for Windows Terminal and Claude Code only.
+  Claude Code, the `claude.exe` inside that install is. No wake-up note is typed on Windows. Seen so far with the real
+  Windows Terminal and the real `claude.exe`, not signed in: on Windows 11 after a real restart and a real sign-out,
+  and on Windows 10 (which has no Windows Terminal) after a real sign-out, each started by a task of the test's own.
+  Not seen yet: setup's own tasks starting it at a sign-in, and a session signed in to Claude.
 
 - **Words: the plugin does not update by itself (T176, #319).** The README and the skill now say so: unless
   auto-update is turned on for its catalog, you update it yourself, and after any update setup is run, because the
