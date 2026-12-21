@@ -4454,6 +4454,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T316",
+   "seen": "2026-12-21, rehearsed on Ubuntu 24.04.5 with tmux 3.4 for T303's step: a plain `tmux -S <socket> new-session` run with no terminal, as an agent's tool runs it, is refused (\"open terminal failed: not a terminal\", exit 1). The line for a session that ended before its pane's own process wrote a word (T199, in 0.1.11) gives that very step: \"start a tmux session there by hand (`<tmux> -S <socket> new-session`) and read what it says\". Run from a tool, it is a new refusal that sends the agent the wrong way. A detached start alone shows nothing either: where the command ends at once, the session is gone before it can be read (\"can't find pane\"). Seen on the same box: with `\\; set-option -w remain-on-exit on` in the same call the test session's pane stays (\"Pane is dead (status 3)\"), and its words are read with `capture-pane -p -S -` (they were not on its visible screen in 3 of 3 reads), with and without a terminal and through /bin/sh -c; the server's own remain-on-exit stays off. Kind FALSE; in 0.1.11.",
+   "promise": "The by-hand step in the line for a session that ended before its pane's own process wrote a word works from a terminal and from a tool with none: a detached test session that keeps its pane (`<tmux> -S <socket> new-session -d -s tardigrade-try \\; set-option -w remain-on-exit on`), its words read with `capture-pane -p -S - -t tardigrade-try`, then its end (`kill-session -t tardigrade-try`). One next step, as before. Test, red first: the T199 test's whole-words read of that line, with the step in the new form, and the step taken as printed through /bin/sh reads the pane's words.",
+   "codon": "G5.89",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12.2",
+   "ship_in": "0.1.12.2",
+   "test": "test_G5_59_a_pane_that_ends_before_its_own_process_says_a_word_is_never_said_to_have_read_no_start_file",
+   "proven": "",
+   "issue": 353,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
