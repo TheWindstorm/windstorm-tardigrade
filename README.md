@@ -493,11 +493,14 @@ session with the name it had on the record, the same folder and flags.
 name, and after a restart that first message is Tardigrade's wake-up note. So such a session is started with the name
 it showed before the restart, as one word whatever it holds. Claude Code then writes that name as the session's own
 title, so from then on the session shows it as a name of its own, as if you had given it, where before it had none.
-The cost: Claude Code no longer picks a title for that session by itself; `/rename` in the session still gives it any
-name you like. A session that has a title, yours or one Claude Code gave it, keeps it, and nothing is passed. Where
-Tardigrade cannot read whether the conversation holds a title (a file it may not open, a line cut by a power cut), it
-passes no name and says so in the log, with the step: if the first message became its name, type `/rename` and the
-name in that session. A session with no name on the record gets none, and its first message may then name it.
+The cost: Claude Code no longer picks a title for that session by itself (read 2026-12-20 on one Linux machine: 108
+running signed-in sessions that held a title given to them all showed it, and Claude Code wrote a title of its own
+after it in only 1, which still showed the given one; a session started this way while signed in is not yet seen);
+`/rename` in the session still gives it any name you like. A session that has a title, yours or one Claude Code gave
+it, keeps it, and nothing is passed. Where Tardigrade cannot read whether the conversation holds a title (a file it
+may not open, a line cut by a power cut), it passes no name and says so in the log, with the step: if the first
+message became its name, type `/rename` and the name in that session. A session with no name on the record gets none,
+and its first message may then name it.
 
 **After a crash:** if more than half of your sessions vanish at the same moment (a tmux server that died, a
 terminal program closed with everything in it), Tardigrade does not take that for you ending them. They stay on

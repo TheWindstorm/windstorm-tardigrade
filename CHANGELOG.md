@@ -34,9 +34,9 @@ Not yet released, for 0.1.12:
   message as its name, and after a restart that message is the note. Such a session is now started with the name it
   showed (`--name`, one word whatever it holds). Claude Code then writes that name as the session's own title, so
   from then on the session shows it as a name of its own, as if you had given it, where before it had none. The cost:
-  Claude Code no longer picks a title for it by itself; `/rename` still works. A session with a title, the person's
-  or Claude Code's own, is left as it was. Where the conversation cannot be read, no name is passed and the log says
-  so, with the step.
+  Claude Code no longer picks a title for it by itself (read on one machine's 108 signed-in sessions; not yet seen
+  after a revive); `/rename` still works. A session with a title, the person's or Claude Code's own, is left as it
+  was. Where the conversation cannot be read, no name is passed and the log says so, with the step.
 - **An older copy of Tardigrade no longer spoils what a newer one wrote (T170, #183).** Two copies of different versions
   can act on one record: the installed one, and an old clone or a plugin that was not updated. The record now says which
   version wrote it. A copy older than that goes on, so a restart always brings the sessions back, and says in its first
