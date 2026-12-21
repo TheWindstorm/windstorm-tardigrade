@@ -4440,6 +4440,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T315",
+   "seen": "2026-12-17, family rule 74, from the five-run CI read asked of every lane; read in this tree's tests/run_whole.py, tests.yml and test_tardigrade.py, not run: the every-push jobs (test, windows) fail on any failed test, a red-first test of a row due in a later version included, and nothing prints what is owed by row id; the gate that holds a tag (test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built) runs inside the same suite as every other test.",
+   "promise": "CI's every-push jobs are red only for a fault: a built row's test that failed or did not run, a test that could not run on a system its row names, or a gate's own error. What is owed and is not a fault (a row due in a later version with its red-first test, a real-machine proof owed, a test skipped by a written reason on a system its row does not name) is printed by row id in a block headed \"owed, not a fault\", with its count, on every run, and does not turn the job red; every such test's outcome stays in the log by name. A job is never green while its gate printed FAILED. The gate that holds a tag (no version ships while a row due in it is not built or not proven) is a job of its own and stays red at the tag head until those rows are built or proven. Tests (red first): stand-in rows and results for each case; one CI run on GitHub read by job and by lines.",
+   "codon": "G7.25",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
