@@ -4042,7 +4042,7 @@
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
    "test": "test_G2_101_a_revived_session_keeps_the_name_it_showed_and_the_wake_note_never_becomes_it",
-   "proven": "",
+   "proven": "seen once, 2026-12-21, on a stock Ubuntu 24.04 VM, Claude Code 2.1.353, updater off (steered), made-up key refused by the API, so a model-made title could not come: under 0.1.11's line a session with no title came back with another derived name (work-6b, then work-93); under this line it kept work-94, written by Claude Code as its title, and kept it after the wake note.",
    "issue": 341,
    "moved_why": "",
    "moved_by_person": ""
