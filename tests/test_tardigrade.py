@@ -5447,14 +5447,16 @@ class Revive(Base):
             with open(tg.TABLE, "wb") as f:
                 f.write(bad)
             n = len(fread(tg.LOG).splitlines()) if os.path.exists(tg.LOG) else 0
-            done = tg.write_table({"version": 1, "lanes": [], "down": []})
+            # the screen's lines are held here and read, so a green run's output never carries a notice of its own
+            with contextlib.redirect_stdout(io.StringIO()) as shown:
+                done = tg.write_table({"version": 1, "lanes": [], "down": []})
             with open(tg.TABLE, "rb") as f:
                 self.assertEqual(f.read(), bad, "the record was written over")
             self.assertIs(done, False, bad)
-            said = "\n".join(fread(tg.LOG).splitlines()[n:])
-            self.assertIn(f"Tardigrade: the record {tg.TABLE} could not be read (", said)
-            self.assertIn("so this run did not write over it: what a newer version kept there would be lost. ", said)
-            self.assertIn(f"mv -- {shlex.quote(tg.TABLE)} ", said, "the step")
+            for said in ("\n".join(fread(tg.LOG).splitlines()[n:]), shown.getvalue()):     # the log, then the screen
+                self.assertIn(f"Tardigrade: the record {tg.TABLE} could not be read (", said)
+                self.assertIn("so this run did not write over it: what a newer version kept there would be lost. ", said)
+                self.assertIn(f"mv -- {shlex.quote(tg.TABLE)} ", said, "the step")
         os.remove(tg.TABLE)     # a record that is not there is written as before
         self.assertIs(tg.write_table({"version": 1, "lanes": [], "down": []}), True)
         self.assertEqual(jload(tg.TABLE)["lanes"], [])
