@@ -1159,7 +1159,21 @@ def write_table(t):
         raise AssertionError("G1.27 (T168): a write of the record without the record lock")
     # T140 (G2.68): a row the last read could not use is written back as it was, in the list it stood in
     t = dict(t, **{k: list(t.get(k) or []) + [r for _, r, _ in BAD_ROWS[k]] for k in ("lanes", "down")})
-    write_json(TABLE, with_unknown(t))
+    # G5.46 (T170): the record as it is now is read whole, with three answers. Where it cannot be read, what a newer
+    # version kept there is not known, so nothing is written over it: an error is never an absence
+    st, was, why = read_json_whole(TABLE)
+    if st == "read":
+        why = next((f"its {said} is not a list" for k, said in (("lanes", "list of sessions"), ("down", "down list"))
+                    if k in was and not isinstance(was[k], list)), "")
+    if st == "unread" or why:
+        line, cmds = record_unread_lines("Tardigrade", why, "this run did not write over it: what a newer version kept "
+                                         "there would be lost")
+        log(line)
+        for c in cmds:
+            log(c, bare=True)
+        return False
+    write_json(TABLE, with_unknown(t, was if st == "read" else {}))
+    return True
 
 
 # G5.46 (T170): every field this version writes into the record. One it finds there that is not among them is a newer
@@ -1174,11 +1188,10 @@ ROW_KEYS = ("name", "session_id", "cwd", "model", "effort", "mode", "add_dirs", 
 NEWEST_IS_MINE = [False]        # setup puts this version in the newest one's place: a word of the person's (setup --downgrade)
 
 
-def with_unknown(t):
-    """the record as it is written: t, what a newer version keeps there, this version's number, and the newest one's that
-    ever wrote it ("newest"; a rewrite by an older copy does not take it down)"""
-    was = read_json(TABLE, {})
-    was = was if isinstance(was, dict) else {}
+def with_unknown(t, was):
+    """the record as it is written: t, what a newer version keeps there (was: the record as read whole just before),
+    this version's number, and the newest one's that ever wrote it ("newest"; a rewrite by an older copy does not take
+    it down)"""
     rows = {r["session_id"]: r for k in ("down", "lanes") for r in (was[k] if isinstance(was.get(k), list) else [])
             if isinstance(r, dict) and isinstance(r.get("session_id"), str)}
     out = dict({k: v for k, v in was.items() if k not in TABLE_KEYS}, **t)
@@ -9936,6 +9949,12 @@ def setup():
               f"version {was} or newer. To move back to {VERSION} on purpose: setup --downgrade. That word is the "
               "person's choice: an agent does not give it for them unasked.")
         return 1
+    # G5.46 (T170): a newer version wrote the record, and this is not the person's --downgrade: setup says so first,
+    # with the step, and goes on; the record keeps the newer one as its newest, so the line goes on being said
+    newer = newer_writer() if "--downgrade" not in ARGS else ""
+    if newer:
+        print(older_copy_line(newer) + f" To make version {VERSION} the newest here on purpose: setup --downgrade. That "
+              "word is the person's choice: an agent does not give it for them unasked.", flush=True)
     before = (f"version {was}" + (" (the same)" if was == VERSION else "")) if was else (
         "a copy whose version could not be read" if had else "none")
     new, older = not_there_yet(), read_made()       # G3.26 (T73): read before the first write
@@ -10077,7 +10096,7 @@ def setup_writes(script, py, new, older, before, py_note):
                 os.chmod(p, m & ~0o022)
         except OSError:
             pass
-    if newer_writer():      # G5.46 (T170): a person's setup of this version makes it the newest here (setup --downgrade)
+    if "--downgrade" in ARGS and newer_writer():    # G5.46 (T170): only the person's word makes this version the newest
         fd = record_lock()[0]
         if fd is not None:
             NEWEST_IS_MINE[0] = True

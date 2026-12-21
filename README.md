@@ -61,11 +61,14 @@ changed, as it has in 0.1.9), then set up again (on a Mac, while your sessions a
 restart and their return, see below): setup is what refreshes the copy the boot service and the timer run.
 The plugin does not update by itself unless auto-update is turned on for its catalog in Claude Code. After any
 update, by hand or by itself, run setup: until then the boot service and the timer run the copy setup installed
-before. Keep one copy of the tool: an old clone or a plugin left behind is a second version that acts on the same record.
-From 0.1.12 the record says which version wrote it. An older copy (0.1.12 or later) still records and brings sessions
-back; it says first which newer version wrote the record and what to do, keeps every field it does not know, and leaves
-a newer copy's start files and its report of the last revive as they are. `trust on`, `trust off` and `let-go` change
-nothing from such a copy (exit code 1). A copy older than 0.1.12 knows none of this and can write over both.
+before. Keep one copy of the tool: an old clone or a plugin left behind is a second version that acts on the same
+record. From 0.1.12 the record says which version wrote it. An older copy (0.1.12 or later) still records and brings
+sessions back; it says first which newer version wrote the record and what to do, keeps every field it does not know,
+and leaves a newer copy's start files and its report of the last revive as they are. `trust on`, `trust off` and
+`let-go` change nothing from such a copy (exit code 1). A copy older than 0.1.12 knows none of this and can write
+over both. A record that cannot be read is never written over: the line says so, with the step. A plain setup of an
+older version says the same line and leaves the newer one as the record's newest; only `setup --downgrade`, your
+word, makes the older one the newest.
 
 Without the plugin system, it is one file (on Linux and macOS as below; on Windows with the line under [On Windows](#on-windows)):
 
@@ -908,7 +911,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 495 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 497 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

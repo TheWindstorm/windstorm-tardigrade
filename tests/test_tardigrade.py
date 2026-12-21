@@ -5436,6 +5436,55 @@ class Revive(Base):
         self.assertEqual(self.table()["from 99"], {"a": [1, 2]})
         self.assertNotIn("wrote the record", self.tg("census")[1])
 
+    def test_G5_46_a_record_that_cannot_be_read_at_write_time_is_never_written_over(self):
+        """T170, read on 2026-12-20: the write re-reads the record to keep what a newer version wrote there.
+        Read as "no record" when it cannot be read, a write would drop those fields in silence, the loss T170 is there to
+        stop. An error is never an absence: nothing is written over it, and the line says so with the step."""
+        tg = self.load_tool()
+        tg.WRITE_LET[0] = True
+        os.makedirs(os.path.dirname(tg.TABLE), exist_ok=True)
+        for bad in (b'{"version": 1, "from 99": {"a": [1, 2]}, "lanes": [', b"", b'{"version": 1, "lanes": {"a": 1}}'):
+            with open(tg.TABLE, "wb") as f:
+                f.write(bad)
+            n = len(fread(tg.LOG).splitlines()) if os.path.exists(tg.LOG) else 0
+            done = tg.write_table({"version": 1, "lanes": [], "down": []})
+            with open(tg.TABLE, "rb") as f:
+                self.assertEqual(f.read(), bad, "the record was written over")
+            self.assertIs(done, False, bad)
+            said = "\n".join(fread(tg.LOG).splitlines()[n:])
+            self.assertIn(f"Tardigrade: the record {tg.TABLE} could not be read (", said)
+            self.assertIn("so this run did not write over it: what a newer version kept there would be lost. ", said)
+            self.assertIn(f"mv -- {shlex.quote(tg.TABLE)} ", said, "the step")
+        os.remove(tg.TABLE)     # a record that is not there is written as before
+        self.assertIs(tg.write_table({"version": 1, "lanes": [], "down": []}), True)
+        self.assertEqual(jload(tg.TABLE)["lanes"], [])
+
+    def test_G5_46_a_setup_without_the_persons_downgrade_never_takes_a_newer_writer_down(self):
+        """T170, read on 2026-12-20: the installed copy and the script are both this version, and version
+        99.1, run directly (a plugin or a clone), wrote the record. A plain setup sets up this version and says the
+        older-copy line with its step; the record keeps 99.1 as its newest, so the line goes on being said. Only the
+        person's setup --downgrade makes this version the newest."""
+        version = re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1)
+        self.start_lane("alpha", "Alpha Lane")      # every session on the record runs, so setup goes to its end
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        self.tg("setup")        # its exit code is the service read's (none here), not this test's
+        tpath = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        jdump(dict(self.table(), tardigrade="99.1", newest="99.1"), tpath)
+        line = (f"This copy of Tardigrade is version {version}, and version 99.1 wrote the record. It goes on, and keeps "
+                "what the newer one wrote. Next step: run setup from the version 99.1 copy, so that one version runs here; "
+                f"where that is the plugin, update the plugin first. To make version {version} the newest here on purpose: "
+                "setup --downgrade. That word is the person's choice: an agent does not give it for them unasked.")
+        rc, out = self.tg("setup")
+        self.assertEqual(self.table()["newest"], "99.1", out)
+        self.assertIn(line + "\n", out)
+        self.assertIn("version 99.1 wrote the record", self.tg("census")[1])
+        rc, out = self.tg("setup", "--dry-run")
+        self.assertIn(line + "\n", out)
+        rc, out = self.tg("setup", "--downgrade")
+        self.assertNotIn("wrote the record", out)
+        self.assertEqual(self.table()["newest"], version, out)
+        self.assertNotIn("wrote the record", self.tg("census")[1])
+
     def test_G2_70_a_term_to_the_shell_of_a_pane_tardigrade_started_ends_it_once_claude_code_returns(self):
         """T154, seen 2026-11-26 with lingering off: at the last logout the pane scopes, each with its shell still in
         it, outlived the service manager's stop time; the manager was killed and listed as failed. A stop sends TERM to
