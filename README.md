@@ -224,9 +224,11 @@ Type each option exactly as it stands here. From 0.1.11 a command given a word i
 (`revive --only` wants the name as its next word) does nothing: it names the word and the form it reads, and ends
 with exit code 2. Before 0.1.11 the tool passed over such a word and ran the command without it.
 
-A revive ends with exit code 0 where every session it set out to bring back runs at its end (one with a question
-open on its screen runs), and with 10 where not every session is known to be back: one was not started, was given
-up, or started and ended again, or the count could not read which ones run. Its last lines then say which, and the way
+A revive ends with exit code 0 where every session it went on to start runs at its end (one with a question open on
+its screen runs), and with 10 where not every one of them is known to be back: one was given up, or started and ended
+again, or the count could not read which ones run. A session it held back before its start (its folder is not there, it
+may be in use, whether it runs could not be told) does not change the code: the last line counts it as not started, with
+the reason. Its last lines then say which, and the way
 to let go one that will not come back. 1 means it did not run (tmux is not there, its lock folder holds what is not its own, the process
 list could not be read, or the session named with `--only` is not one it starts) and 2 a word it does not read. A dry
 run starts nothing and ends with 0, and so do a boot run that has nothing to do and a revive that finds another one
@@ -989,6 +991,9 @@ system, as on Linux: a session inside WSL is counted there.
   a script.
 - Where another account of the same computer runs Claude Code too, a session whose conversation was written in the last
   10 minutes is left for a later run, because it may still be in use. Tardigrade says so and names it.
+- A session whose Claude Code ends right after its start, or whose window closes first, is not tried again by itself
+  on Windows: the last lines name it, with GAVE UP or DOWN, and `revive` tries it again. `retry_min` and `retry_gap_s`
+  count there only for reading the process list again.
 - Who else can write Tardigrade's folders is not read on Windows yet; on Linux and macOS setup and the census say so.
 - **If `claude` is not found** after Claude Code's own installer: it asks you to add its folder to your PATH by hand
   (seen on Claude Code 2.1.346). Open System Properties, Environment Variables, Edit User PATH, New, add

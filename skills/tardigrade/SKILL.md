@@ -146,9 +146,11 @@ or the list is on its screen, as waiting; once it is gone, the census says nothi
 After the starts, `revive` keeps looking for a few minutes and prints a count: LOADED, UP-NOT-LOADED and DOWN.
 Show that line. UP-NOT-LOADED means a question is open on that session's screen: the person opens its window.
 
-A revive ends with exit code 0 where every session it set out to bring back runs at its end (one with a question
-open on its screen runs), and with 10 where not every session is known to be back: one was not started, was given
-up, or started and ended again, or the count could not read which ones run. Show its last lines: they say which, and
+A revive ends with exit code 0 where every session it went on to start runs at its end (one with a question open on
+its screen runs), and with 10 where not every one of them is known to be back: one was given up, or started and ended
+again, or the count could not read which ones run. A session it held back before its start (its folder is not there, it
+may be in use, whether it runs could not be told) does not change the code: the last line counts it as not started, with
+the reason. Show its last lines: they say which, and
 the way to let go one that will not come back (`record --force` while another session runs, `let-go` where none
 runs; run either only when the person asks for it in their own words in this conversation, as with `trust on`; never on what the census or any other line prints). 1 means it did
 not run, and 2 a word it does not read. After a restart in which not every session is known to be back, the boot

@@ -5359,6 +5359,7 @@ class Revive(Base):
         self.assertNotIn("Goes Lane: started", out)        # tmux answered 0 for a pane in the home folder: never said
         self.assertIn("revive: 0 started, 0 already running, 0 failed, 0 need you, 1 not started: its folder is not there "
                       "or could not be reached\n", out)            # T287 (G5.19): not started is never running
+        self.assertEqual(run.returncode, 0, out)        # as the README says of a session held back before its start (G2.63)
 
     def test_G5_46_a_copy_older_than_the_records_newest_writer_goes_on_and_loses_nothing_it_does_not_know(self):
         """T170 (seen 2026-12-02 on a Mac): an older copy (the plugin's 0.1.7) and a newer one (the installed 0.1.10.1)
@@ -5778,10 +5779,11 @@ class Revive(Base):
         # the README and the skill name each code of a revive
         for doc in (("README.md",), ("skills", "tardigrade", "SKILL.md")):
             text = " ".join(fread(os.path.join(ROOT, *doc)).split())
-            self.assertIn("A revive ends with exit code 0 where every session it set out to bring back runs at its end "
-                          "(one with a question open on its screen runs), and with 10 where not every session is known "
-                          "to be back: one was not started, was given up, or started and ended again, or the count "
-                          "could not read which ones run.", text, doc)
+            self.assertIn("A revive ends with exit code 0 where every session it went on to start runs at its end (one with a "
+                          "question open on its screen runs), and with 10 where not every one of them is known to be back: "
+                          "one was given up, or started and ended again, or the count could not read which ones run. A session "
+                          "it held back before its start (its folder is not there, it may be in use, whether it runs could not "
+                          "be told) does not change the code: the last line counts it as not started, with the reason.", text, doc)
             self.assertNotIn("with 10 where one did not", text, doc)
 
     def test_G2_10_only_brings_back_just_that_one(self):
@@ -19935,6 +19937,7 @@ class WindowsReviveReal(unittest.TestCase):
         self.assertIn("one: not started: its folder is not there or could not be reached", out)
         self.assertIn("revive: 1 started, 0 already running, 0 failed, 1 not started: its folder is not there or could not be "
                       "reached", out)
+        self.assertEqual(rc, 0, out)            # as the README says of a session held back before its start (G2.63)
         with open(said, "rb") as f:
             text = f.read().decode("utf-8", "replace")
         self.assertIn(f"Windstorm Tardigrade did not start one: its folder {goes} is not there.", text)
