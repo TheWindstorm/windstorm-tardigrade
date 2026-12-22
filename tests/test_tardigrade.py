@@ -15667,9 +15667,10 @@ end(0)
                 "cannot_tell_running": [row], "down_during_restore": [who],
                 "by_hand": [{"name": "Alpha", "session_id": "a" * 8, "in_place_of": "b" * 8}],
                 "could_not_tell": 1,        # G2.89 (T234)
+                "up_not_loaded": 1,         # G1.46 (T318)
                 "sessions": {"hidden": [row], "with_window": [row], "down": [dict(row, not_started_since=now)],
                              "coming_back": [row], "waiting_stopped": [row],
-                             "could_not_tell": [dict(row, untold_since=now)]}}
+                             "could_not_tell": [dict(row, untold_since=now)], "up_not_loaded": [row]}}
         with mock.patch.object(tool, "WIN", True), mock.patch.dict(tool.CFG, skip_cwd_prefix=["/p"]), \
                 mock.patch.object(tool, "NODE_NOW", [1]), \
                 mock.patch.object(tool, "winapi", lambda: types.SimpleNamespace(wsl=lambda: "yes")):
@@ -15691,9 +15692,13 @@ end(0)
             seen.add(frame.f_lineno)
             return lines
 
+        real = tool.read_table()        # G2.116 (T317): a row whose name a copy changed
+        named = dict(real, lanes=real["lanes"] + [dict(row, name="Alpha (Branch)", name_before="Alpha")])
+
         def census(data, *args):
             tool.ARGS[:] = args
             with mock.patch.object(tool, "census_data", lambda: json.loads(json.dumps(data))), \
+                    mock.patch.object(tool, "read_table", lambda *a: named), \
                     mock.patch.object(tool, "plugin_facts", lambda: {"answer": "", "installed": "", "plugin": "", "rows": [],
                                                                      "line": "The plugin is newer: run setup again."}), \
                     mock.patch.object(tool, "setup_places", lambda: (["/l"], ["/f"])), \
@@ -15753,6 +15758,8 @@ end(0)
                  r"^A RESTORE IS RUNNING: ", r"^Down during the restore: ",
                  r"^The restore's progress file .* could not be read \(.*\): whether a restore is running now, and "
                  r"which sessions it is bringing back, cannot be told\.$",
+                 r"^UP, NOT LOADED: a revive started Claude Code for each of these and it runs\. .* do not start it a "
+                 r"second time\.$",      # G1.46 (T318): what a revive did, true whatever the settings file says
                  r"^Alpha \(aaaaaaaa\) was started by hand while the restore was bringing back ",
                  "^" + re.escape(tool.own_line("revive")) + "$", "^" + re.escape(tool.own_line("record --force")) + "$",
                  "^" + re.escape(tool.own_line("let-go")) + "$"]     # a step's own line: the clause is on the line above
