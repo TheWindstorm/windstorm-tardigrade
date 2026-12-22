@@ -16676,12 +16676,13 @@ end(0)
                   ("the tool", "/dev/null"): 1,     # T200: tmux's -f /dev/null for the asking's own server, no step
                   # G3.51 (T216): what census --json gives where other accounts' processes are hidden; no step
                   ("README.md", "on` gives `other_users` null with the reason in `oth"): 1,
-                  # G1.43 (T290): record's Windows line, whole and its piece; its test takes the step word for word
-                  ("the tool", "t back after a restart. Remove skip_cwd_prefix from the settings to ha"): 2,
+                  # G1.43 (T290): record's Windows line, whole and its last piece; its test takes the step word for word
+                  ("the tool", "ot: {} running now; {}. Remove skip_cwd_prefix from the settings to ha"): 1,
+                  ("the tool", ". Remove skip_cwd_prefix from the settings to ha"): 1,
                   # Windows' steps (T238, T239), each a whole line or its piece, and each taken word for word by
                   # the two test_G5_36_on_windows_... tests, one in each Windows class
                   ("the tool", " it. Close that one, or empty skip_cwd_prefix, then run revive again."): 2,
-                  ("the tool", "nobody sees its screen. Remove skip_cwd_prefix from the settings to ha"): 1,
+                  ("the tool", "nobody sees its screen. Remove skip_cwd_prefix from the settings to ha"): 2,
                   ("the tool", "rrect `python` in {} or take it out, then run setup again"): 1,
                   ("the tool", "or take it out, then run setup again"): 1,
                   ("the tool", "sk in Task Scheduler or remove it, then run setup again"): 1,
