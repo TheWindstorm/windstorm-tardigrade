@@ -585,7 +585,8 @@ from. Your tmux settings stay yours too. Three things follow.
 
 A session Tardigrade brings back has no window attached at first. If your tmux settings end such sessions
 (`destroy-unattached`), Tardigrade asks tmux to keep that one session. Your setting and your own sessions are not
-changed. A session it brought back therefore also stays when you close its window later.
+changed. A session it brought back therefore also stays when you close its window later. Seen on tmux 3.4;
+not seen on tmux 2.6.
 
 If a start file keeps a session from starting, revive does not count it as brought back. Its line, and the census
 under the session's row, say which case it was and the one next step: the shell ended before it reached the
