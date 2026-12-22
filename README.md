@@ -994,6 +994,11 @@ system, as on Linux: a session inside WSL is counted there.
 - A session whose Claude Code ends right after its start, or whose window closes first, is not tried again by itself
   on Windows: the last lines name it, with GAVE UP or DOWN, and `revive` tries it again. `retry_min` and `retry_gap_s`
   count there only for reading the process list again.
+- What was set in a session's own environment is not read on Windows. So `carry_env` and `account_env` keep nothing
+  there, and a session that ran on a login of its own (an account's token in its environment) comes back on your usual
+  login, with no line that says so. A session under a `CLAUDE_CONFIG_DIR` of its own is not written down. `env_file` is
+  added to each session, as on Linux.
+- The settings about tmux, Herdr, the wake-up note and the trust question change nothing on Windows.
 - Who else can write Tardigrade's folders is not read on Windows yet; on Linux and macOS setup and the census say so.
 - **If `claude` is not found** after Claude Code's own installer: it asks you to add its folder to your PATH by hand
   (seen on Claude Code 2.1.346). Open System Properties, Environment Variables, Edit User PATH, New, add
