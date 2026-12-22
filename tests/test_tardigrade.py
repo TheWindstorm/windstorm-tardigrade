@@ -18621,6 +18621,36 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         rc, out = self.revive(tg)
         self.assertEqual(len(self.starts(fake, "here")), 1, out)
 
+    def test_G3_6_on_windows_the_record_goes_on_once_every_start_is_done_while_the_run_still_watches(self):
+        """T37 on Windows, seen in the log of a real Windows 10 (2026-12-22): the run at the sign-in had done its starts and
+        watched a session at its first question, 15 minutes long, and the record was skipped at every pass until that watch
+        ended. A session the person opened meanwhile was on no record: a power cut then loses it. The record goes on from
+        the end of the starts, as on Linux; the watched session's row stays."""
+        tg, fake = self.ready([("1", "one", self.work, {})], logon=time.time() - 100)
+        self.loads = False
+        os.remove(os.path.join(self.home, ".claude", "projects", "p", self.SID["1"] + ".jsonl"))
+        real, got = time.sleep, []
+
+        def nap(s):
+            pr = jload(tg.progress_path()) if os.path.exists(tg.progress_path()) else {}
+            if pr.get("watch_until") and not got:
+                got.append("")
+                hand = (4, "claude.exe", "mine", "alive", time.time(), [self.exe])      # opened by hand just now
+                fake.procs[800] = hand
+                self.plant(800, "5", self.work, time.time(), name="by hand")
+                was, tg.PROCS_NOW[:] = (tg.ARGS[:], tg.PROCS_NOW[:]), []
+                tg.ARGS[:] = []
+                got[0] = self.run_record(tg)[1]
+                tg.ARGS[:], tg.PROCS_NOW[:] = was
+            real(s)
+        with mock.patch.object(tg, "life_wait", lambda: "come"), mock.patch.object(time, "sleep", nap), \
+                mock.patch.object(tg, "boot_run_installed", lambda: True):
+            rc, out = self.revive(tg, "--boot")
+        self.assertIn("every start is done", out)
+        self.assertEqual(len(got), 1, out)
+        self.assertNotIn("skipped", got[0])
+        self.assertEqual({r["session_id"] for r in jload(self.lanes_file())["lanes"]}, {self.SID["1"], self.SID["5"]}, got[0])
+
     def test_G1_46_on_windows_a_session_at_a_question_of_its_own_is_up_in_the_census_never_down(self):
         """T318, seen on a real Windows 11 (2026-12-22): a revive had started Claude Code for a session, it stood at its
         first question, and the census said "down". Nobody had ever written in it, so it was started new and no session id

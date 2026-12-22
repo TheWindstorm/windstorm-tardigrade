@@ -8298,6 +8298,9 @@ def win_revive(boot, first=None, ids=()):
     until = time.time() + watch_s
     prog["watch_until"] = int(until)
     write_progress(prog)
+    # G3.6 (T37): from here the record runs again, as on Linux: a session opened by hand during the watch is written down
+    if boot or (not want and not boot_run_can_come() and record_file_whole()):
+        write_marker(("" if boot else "by hand ") + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
     if any(f[3] == "up" for f in flight.values()):
         log(f"every start is done; the sessions that came up are watched until loaded, until "
             f"{time.strftime('%H:%M:%S', time.localtime(until))} at the latest")
@@ -8372,8 +8375,6 @@ def win_revive(boot, first=None, ids=()):
                 rc = win_mark(r["session_id"]).get("ended")
                 log(f"  DOWN {nm}: it started and ended again"
                     + (f" with exit code {rc}; its window says why" if rc else ""))
-    if boot or (not want and not boot_run_can_come() and record_file_whole()):
-        write_marker(("" if boot else "by hand ") + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
     say_unlooked(unlooked)
     if first:
         back, held_back = len(report["started"]) + len(report["skipped"]), len(report.get("guarded", []))
