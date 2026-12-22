@@ -105,8 +105,8 @@ whatever umask it was started with (it reads and sets the mode bits; it does not
 with a wide-open umask (umask 000, as some job runners start every job), run setup again with 0.1.10 or later: it
 closes its own copy, units and install folder, and it names each folder above them, or above its settings and state
 folders, whose mode bits and group members let another account in to write, with the one command that closes it
-(`chmod go-w <folder>`); census repeats it until it is closed. A folder another account owns is named with its owner,
-and no command: only an administrator can change it.
+(`chmod go-w <folder>`); census repeats it until it is closed. For a folder another account owns it names the folder
+and no command: only that account or an administrator can close it.
 
 Taking the plugin off with Claude Code's own `claude plugin uninstall` does not take off what setup installed. The
 boot service still brings your sessions back after a restart, and the 5-minute record timer still runs, both from
@@ -214,7 +214,7 @@ working with Claude Code 2.1.330; that is what was seen, not a lowest version.
 | `tardigrade adopt "Name"` | For one running session outside tmux that a `loose_skip` pattern leaves out: keeps it on the record (its session id goes into the setting `loose_keep`, and its row is written at once), so it comes back after a reboot on `loose_socket`, as any session that ran outside tmux does. The census prints this line, whole, under the session it is for. Where nothing leaves the session out it writes nothing and says so. `adopt --undo "Name"` takes it back out. |
 | `tardigrade revive --dry-run --all` | Before a planned reboot: shows the line that would start each recorded session, and starts nothing. A `VAR=value` word of your own start command is shown as `VAR=(set)`. |
 | `tardigrade trust on` | Opt-in: after a restart, answer Claude Code's "trust this folder?" for a session's own folder. `trust off` undoes it. Off unless you switch it on. |
-| `tardigrade uninstall` | Switches it off: removes the boot service, the record timer and the installed copy. Running sessions are not touched. Your settings, your record and the log stay, and it says where they are. A file in one of Tardigrade's folders that Tardigrade did not write stays as it is, and it is named, with why its folder stayed. What stayed is yours, to keep or delete after you look inside. It reads back what went: something of its own that could not be removed, or a timer that still runs, is named with the one command to use, and then it does not say off (exit 1; exit 3 when systemd or launchd gave no answer). While a restore is starting sessions it waits for it. When all is off, the last line says Tardigrade is off this computer; run again, it says it is already off. |
+| `tardigrade uninstall` | Switches it off: removes the boot service, the record timer and the installed copy. Running sessions are not touched. Your settings, your record and the log stay, and it says where they are. A file in one of Tardigrade's folders that Tardigrade did not write stays as it is, and it is named, with why its folder stayed. What stayed is yours, to keep or delete after you look inside. It reads back what went: something of its own that could not be removed, or a timer that still runs, is named with its path and what the system answered, or with the one step to take, and then it does not say off (exit 1; exit 3 when systemd or launchd gave no answer). While a restore is starting sessions it waits for it. When all is off, it says Tardigrade is off this computer. Run from the installed copy, it adds one line: that copy is gone with the rest, so the same command run again gets Python's answer that it cannot open the file, and that answer means it is off. Run from another copy of the script, it says it is already off. |
 
 In Claude Code you can say these in plain words. In a terminal on Linux or macOS, each is
 `python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py <command>`.
@@ -327,7 +327,7 @@ those lines it keeps the time and whether it is exactly `/exit` or `/quit`, and 
 line only its shape is looked at (is it one whole line), and nothing of it is kept, logged or shown. To bring such
 a session back anyway: `revive --only <its id>`. One known edge: a session being moved to another login at the
 very moment of a restart (ended with `/exit` and resumed on the other login seconds later) may stay down;
-`revive --only <its name>` brings it back.
+`revive --only <its id>` brings it back (by its name it is refused, and the refusal prints the id).
 
 **A session on the down list** (it ended by itself, or you let it go: with `record --force` while another session
 runs, or with `let-go` where none runs) is not started by a
@@ -412,12 +412,13 @@ has read the start lines back from the service manager itself.
 The census reads the boot service as the service manager holds it. A service file damaged after that (seen once: one
 cut short inside its start line) still reads as yes until the service manager reads its files again, at the latest
 at the next restart; that restart brought nothing back, and the census then said no. Run setup again after anything
-has touched those files. A setup that ends in an error while it writes its copy (seen: a setup stopped by a
-file-size limit) can leave a cut copy that the census still reads as yes, before and after a restart that brings
-nothing back; after any setup that did not end with its set-up line, run setup again. A disk that is full at a
-restart (seen: the disk that holds the state folder, with no block free) lets the boot run end before it brings
-anything back, and the census still reads yes; free space there, then run `tardigrade revive`. All three were seen
-on 2026-11-26 on a stock Linux virtual machine with stand-in sessions.
+has touched those files. Up to 0.1.10.4 a setup that ended in an error while it wrote its copy (seen: a setup stopped by a
+file-size limit) could leave a cut copy that the census read as yes; from 0.1.11 the copy takes its place only once it
+is whole, and the census compares its size and sum. After any setup that did not end with its set-up line, run setup
+again. A disk that is full at a restart (seen: the disk that holds the state folder, with no block free) lets the boot
+run end before it brings anything back; the census reads that run as failed from 0.1.11 on (up to 0.1.10.4 it read
+yes). Free space there, then run `tardigrade revive`. All three were seen on 2026-11-26 on a stock Linux virtual
+machine with stand-in sessions.
 
 A # in a name or a folder (T119, cured in 0.1.10.3): tmux reads a # in a session's name, a pane's title and a folder
 as the start of one of its own formats. Up to 0.1.10.2 a session that ran in a tmux session whose name holds a #
@@ -518,7 +519,7 @@ it. A branch you made yourself is left as it is while its original still runs be
 from goes to the down list, with the copy's name beside it, and no revive starts it beside the copy; to have it back
 all the same: `revive --only <its id>`.
 
-**After a crash:** if more than half of your sessions vanish at the same moment (a tmux server that died, a
+**After a crash:** if three or more sessions, and more than half of yours, vanish at the same moment (a tmux server that died, a
 terminal program closed with everything in it), Tardigrade does not take that for you ending them. They stay on
 the record for 12 hours, the census says so, and `tardigrade revive` brings them back.
 
@@ -557,7 +558,7 @@ does.
 `--remote-control` is carried. A session started with it comes back with Remote Control on, which 0.1.7 did not
 do, and the log says so the first time a record sees it.
 
-Known edge until 0.1.13 (T70): the permission mode that census and the dry run show is the start flag. A session
+Known edge until 0.1.13 (T70): the permission mode that the dry run and `census --json` show is the start flag. A session
 that Claude Code runs in another mode was shown as "default" (seen once, with auto mode), and it came back in the
 mode Claude Code kept for it.
 
@@ -731,8 +732,8 @@ Setup tells you this for your machine. It never changes it for you.
   `"wake": "idle"`.
 - It never ends a session of yours and never answers a dialog for you. The only tmux sessions it ends are ones it
   made itself in the same run: a waiting screen, and the one it makes to ask tmux one thing (T119 above). If a
-  revived session stops at a question, it waits there for you. The one exception is yours to switch on: `trust on` (above). It is two keys, sent only when the
-  screen shows the cursor on "Yes, I trust".
+  revived session stops at a question, it waits there for you. The one exception is yours to switch on: `trust on` (above). It is two keys at most: Down where the
+  cursor is not seen on "Yes, I trust", and Enter only when the screen shows it there.
 - It types one thing of its own, the wake-up message, and only into a session it started itself that is loaded,
   idle and shows no question and no list of choices. `"wake": "idle"` switches that off. Where Claude Code draws no
   colour (`NO_COLOR` set), an earlier prompt near the foot of the screen cannot be told from such a list: a revived
@@ -758,7 +759,8 @@ Setup tells you this for your machine. It never changes it for you.
   processes are hidden from it: the census then says they are not counted, and `census --json` gives `other_users`
   null with the reason in `other_users_why`, never 0.
 - Python standard library only. No network. It prints names, folders and counts, never message text.
-- The record is never overwritten by a machine that is still starting, and never by an empty list.
+- The record is never overwritten by a machine that is still starting, and no record writes an empty list over it (`let-go`, on
+  your word, can).
 
 ## Settings
 
@@ -812,7 +814,7 @@ file's other keys are used.
 | `watch_min` | `15` | After a boot, keep looking at the started sessions this long: to type the message once each is idle, to answer the trust question if you switched that on, and to count which have loaded. A slow machine loads late. |
 | `load_max` | `0` | With a number here, each start waits (up to `load_wait_s`, default 120) while the machine's load is above it. |
 | `skip_tmux_sockets` | `[]` | tmux socket names to leave alone, for when another tool already brings those sessions back. One restorer per session. |
-| `skip_cwd_prefix` | `[]` | Folders to leave alone, for when another tool runs its own agents with Claude Code there. A claude process working inside one is counted, and Tardigrade's own code reads only its folder (from the system): not its environment, its arguments, its status file or its conversation. It is never recorded or brought back. On Linux, the system's `ps`, which Tardigrade runs to list processes, opens more than that for every process on the machine (its environment and arguments too; seen with strace, procps-ng 4.0.4) and passes back only process id, parent, user, state and program name. From 0.1.11 the list is read from /proc directly (T47). On Windows a process's folder is not read, so a skip folder there makes Tardigrade leave every Claude Code session alone, in that folder or not: none is recorded or brought back after a restart, and `record` says so each time it runs. Leave this empty on Windows to have your sessions brought back. |
+| `skip_cwd_prefix` | `[]` | Folders to leave alone, for when another tool runs its own agents with Claude Code there. A claude process working inside one is counted, and Tardigrade's own code reads only its folder (from the system): not its environment, its arguments, its status file or its conversation. It is never recorded or brought back. On Linux, the system's `ps`, which Tardigrade runs to list processes, opens more than that for every process on the machine (its environment and arguments too; seen with strace, procps-ng 4.0.4) and passes back only process id, parent, user, state and program name. On Windows a process's folder is not read, so a skip folder there makes Tardigrade leave every Claude Code session alone, in that folder or not: none is recorded or brought back after a restart, and `record` says so each time it runs. Leave this empty on Windows to have your sessions brought back. |
 
 On a small machine, set `starts_at_once` to 2, and, if the machine must stay usable while sessions come back, a
 `load_max` of about twice its number of cores. Right after a boot most of the load is the boot itself.
@@ -870,7 +872,7 @@ line says that it cannot tell. Not seen by us: a read of a session's environment
 | `tsv_path` | | Also write the record as a tab-separated table with eight columns at this path, for tools that read one. `tsv_socket` limits it to one tmux socket name. |
 | `lost_keep_h` | `12` | How long sessions that vanished together stay on the record as sessions to bring back. |
 | `on_done` | | A command run once when a restore ends. `{started}` `{loaded}` `{not_loaded}` `{down}` `{failed}` `{needs_you}` `{not_started}` are put in (a session that came back on another login is `needs_you`, not `failed`; one the restore held back, because it may be in use or its folder is not there, is `not_started`), and the same counts are in `TARDIGRADE_STARTED` and so on. `{herdr_tabs_not_attached}` (and `TARDIGRADE_HERDR_TABS_NOT_ATTACHED`) is how many tabs were left because Herdr was not running. For a machine where someone or something should be told. |
-| `service_python` / `service_script` | | Not for you to set. Setup writes them: the Python and the path of the copy as it wrote them into the service files, kept for its own read back of those files. Uninstall leaves them in the file. |
+| `service_python` / `service_script` | | Not for you to set. Setup writes them: the Python and the path of the copy as it wrote them into the service files, kept for its own read back of those files. Uninstall takes them out once all is off. |
 
 Before a planned reboot, run `tardigrade revive --dry-run --all` and read the lines. That is what will run, with one thing left out: where your `claude_command`, `account_command` or `start_command` holds a word of the form `VAR=value` (before the program, after `env` or `export`, at the start of a quoted command), the line shows `VAR=(set)`, because a printed line lands in whatever reads it. A value written any other way, such as a flag's (`--token VALUE`, `--token=VALUE`), is shown as it is. The value itself is in your config.json and in the session's start file, nowhere else of Tardigrade's; `revive --dry-run --start-file` prints the start file whole, values included, and says so.
 
