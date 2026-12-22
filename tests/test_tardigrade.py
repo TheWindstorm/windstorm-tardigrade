@@ -17698,6 +17698,12 @@ class WindowsStandIn:
     def win_tool(self, procs, **kw):
         tg = self.load_tool()
         fake = FakeWin(procs, **kw)
+        # what Python has not on Windows is not there: a call of it ends in the traceback a person would see (found
+        # 2026-12-22 on a real Windows 11, where the census asked systemd about its services)
+        for name in ("getuid", "geteuid", "getgid", "getegid", "uname", "killpg", "getpgid", "setsid"):
+            if hasattr(os, name):
+                self.addCleanup(setattr, os, name, getattr(os, name))
+                delattr(os, name)
         tg.WIN = True
         tg._WINAPI[:] = [fake]
         tg.ARGS[:] = []
@@ -19304,6 +19310,25 @@ class WindowsSetupStandIn(WindowsStandIn, Base):
             g.write("{")
         self.assertIn(f"not known: when the record task last worked could not be read ({f}: ", said())
 
+    def test_G3_42_on_windows_a_copy_that_setup_did_not_write_is_a_no_with_its_step_and_no_service_is_asked_about(self):
+        """T158 on Windows, seen on a real Windows 11 (2026-12-22): with another copy at the installed copy's place the
+        census ended in a traceback: it went on to ask systemd how its services last ran. There are none on Windows."""
+        import io
+        from contextlib import redirect_stdout
+        tg, fake = self.ready()
+        rc, out = self.setup_run(tg)
+        self.assertEqual(rc, 0, out)
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        with open(copy, "a", encoding="utf-8") as f:
+            f.write("# a line of another hand\n")
+        got = io.StringIO()
+        tg.ARGS[:], tg.PROCS_NOW[:], tg.PANES_NOW[:] = [], [], []
+        tg.BOOT_READ_NOW.clear()
+        with redirect_stdout(got):
+            tg.census()
+        self.assertIn(f"Comes back after a reboot: NO: the installed copy {copy} is not the one setup wrote (its size or its "
+                      "sum is not what setup kept) (run setup)", got.getvalue())
+
     def test_G3_60_on_windows_census_says_what_is_left_alone_and_its_printed_steps_work(self):
         """With a skip folder set census says the line record says, and that nothing comes back. A session a loose_skip
         pattern leaves out has a step in the settings, taken here. The step that lets sessions go is one that runs on
@@ -19771,11 +19796,11 @@ class WindowsReviveReal(unittest.TestCase):
                     "" if n == "1" else json.dumps({"type": "custom-title", "customTitle": "its own"}) + "\n"))
             os.utime(f, (now - 5000, now - 5000))
 
-    def revive(self, *args, **more):
+    def revive(self, *args, cmd="revive", **more):
         env = dict({k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_")}, USERPROFILE=self.home,
                    HOME=self.home, LOCALAPPDATA=self.local, TARDIGRADE_TESTING="1", TARDIGRADE_FAKE_WIN_SESSION="1",
                    CLAUDE_CODE_CHILD_SESSION="1", **more)
-        r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "revive", *args], env=env, cwd=self.tmp, timeout=170,
+        r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, cmd, *args], env=env, cwd=self.tmp, timeout=170,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return r.returncode, r.stdout.decode("utf-8", "replace")
 
@@ -19884,6 +19909,7 @@ class WindowsReviveReal(unittest.TestCase):
             p = self.by_hand(*words)
             rc, out = self.revive()
             self.assertIn(said, out)
+            out += self.revive("--only", "one")[1]          # G1.37 (T226): by its name too
             self.assertEqual((self.lines("wt.jsonl"), self.lines("claude.jsonl")), ([], []), out)
             with open(os.path.join(self.home, "stop-hand"), "w"):
                 pass
@@ -19943,6 +19969,67 @@ class WindowsReviveReal(unittest.TestCase):
         self.assertEqual((rc, self.lines("wt.jsonl"), self.lines("claude.jsonl")), (1, [], []), out)
         self.assertIn(f"revive: {lock} is there and holds what Tardigrade does not know as its own (it is not a folder)", out)
         self.assertEqual((os.listdir(elsewhere), fread(owner)), (["owner"], "boot-a 999999999\n"))
+
+    def test_G1_46_on_a_real_windows_a_session_at_its_first_question_is_up_in_the_census_and_is_not_started_twice(self):
+        """T318 on a real Windows: nobody ever wrote in this session, so it is started new, and its Claude Code runs and
+        writes no session file (as at its first question). The census lists it as up and not loaded, a revive leaves it,
+        and once that program is gone it is down."""
+        jdump({"settle_s": 3, "stagger_s": 0.2, "watch_min": 0.1, "retry_gap_s": 1, "retry_min": 0.2},
+              os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json"))
+        self.exe(self.claude, self.CLAUDE.replace("a[a.index('--resume') + 1]", "''").replace(
+            "with open(os.path.join(d, '%d.json' % pid), 'w', encoding='utf-8') as f:", "with open(os.devnull, 'w') as f:"))
+        self.record(("1", "one", self.tmp))
+        os.remove(os.path.join(self.home, ".claude", "projects", "p", self.SID["1"] + ".jsonl"))
+        rc, out = self.revive()
+        self.assertIn("count: started=1 LOADED=0 UP-NOT-LOADED=1 DOWN=0", out)
+        self.assertEqual([x["args"] for x in self.lines("claude.jsonl")],
+                         [["--permission-mode", "plan", "--model", "opus", "--name", "one"]], out)
+        rc, out = self.revive(cmd="census")
+        self.assertIn("Running: 0   up, not loaded: 1   down: 0", out)
+        self.assertIn("UP, NOT LOADED: a revive started Claude Code for each of these and it runs.", out)
+        rc, out = self.revive()
+        self.assertIn("one: already running on this machine", out)
+        self.assertEqual(len(self.lines("claude.jsonl")), 1, out)
+        self.stop()
+        rc, out = self.revive(cmd="census")
+        self.assertIn("Running: 0   down: 1", out)
+
+    def test_G2_90_on_a_real_windows_what_no_revive_starts_is_said_by_its_reason_and_nothing_is_started(self):
+        """The rules every system shares, on a real Windows: two sessions of one name are refused by that name (G2.35); one
+        its owner ended with /exit (G2.36) and one that was a print-mode run (G2.47) are left; a record that is cut
+        short is no empty record (G1.23): nothing is started and the file stays as it is."""
+        self.record(("1", "one", self.tmp), ("2", "one", self.tmp), ("3", "three", self.tmp))
+        talks = os.path.join(self.home, ".claude", "projects", "p")
+        rc, out = self.revive("--only", "one")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("2 sessions on the record match", out)
+        self.assertTrue(self.SID["1"] in out and self.SID["2"] in out, out)
+        with open(os.path.join(self.home, ".claude", "history.jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"display": "go on", "timestamp": int((time.time() - 5000) * 1000), "project": self.tmp,
+                                "sessionId": self.SID["1"]}) + "\n")
+            f.write(json.dumps({"display": "/exit", "timestamp": int((time.time() - 60) * 1000), "project": self.tmp,
+                                "sessionId": self.SID["1"]}) + "\n")
+        for n in "23":
+            f = os.path.join(talks, self.SID[n] + ".jsonl")
+            with open(f, "w", encoding="utf-8") as g:
+                g.write(json.dumps({"type": "user", "entrypoint": "sdk-cli"}) + "\n")
+            os.utime(f, (time.time() - 5000,) * 2)
+        rc, out = self.revive()
+        self.assertIn("skip  one: its owner ended it with /exit", out)
+        self.assertEqual(out.count("its conversation is a print-mode or SDK run (entrypoint sdk-cli)"), 2, out)
+        self.assertIn("revive: 0 started", out)
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        with open(lanes, "rb") as f:
+            whole = f.read()
+        with open(lanes, "wb") as f:
+            f.write(whole[:200])
+        for cmd in ("revive", "record", "census"):
+            rc, out = self.revive(cmd=cmd)
+            self.assertNotIn("Traceback", out)
+            self.assertIn("could not be read", out, cmd)
+        with open(lanes, "rb") as f:
+            self.assertEqual(f.read(), whole[:200])
+        self.assertEqual((self.lines("wt.jsonl"), self.lines("claude.jsonl")), ([], []))
 
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it asks Task Scheduler")
@@ -20055,6 +20142,97 @@ class WindowsSetupReal(unittest.TestCase):
             self.assertRegex(out, "(?m)^  " + re.escape(place) + r"(\\tardigrade\.py)?: could not be read \(.+\)\r?$")
             self.assertIn("Nothing was installed, and no file or folder was made.", out)
         self.assertEqual(tree(), [x for x in before if not x.endswith("windstorm-tardigrade")], "setup wrote something")
+
+    def tree(self):
+        """every name in this home with each file's bytes"""
+        got = {}
+        for d, ds, fs in os.walk(self.home):
+            for n in ds + fs:
+                p = os.path.join(d, n)
+                got[os.path.relpath(p, self.home)] = fread(p) if n in fs else None
+        return got
+
+    def test_G3_31_on_a_real_windows_setup_and_uninstall_leave_the_home_as_it_was_and_name_what_stays(self):
+        """One life of the tool on a real Windows. What only reads makes nothing (G3.30); setup keeps a person's settings
+        file, mark and keys, and writes it only for a value that changes (G5.23, G5.77) and the census then says each fact that it says on Linux: the plugin's updates off,
+        on, and not read (G5.91), a copy that is not the one setup wrote (G3.42). Uninstall says of a copy that was not
+        there that it was not there (G3.70), names a person's file by its name (G3.69) and keeps it."""
+        made = self.tree()
+        for cmd, words in (("census", ()), ("setup", ("--dry-run",)), ("revive", ("--dry-run",)), ("let-go", ("--dry-run",))):
+            rc, out = self.setup_run(*words, cmd=cmd)
+            self.assertNotIn("Traceback", out)
+            self.assertEqual(self.tree(), made, (cmd, out))
+        cfg = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        os.makedirs(os.path.dirname(cfg))
+        with open(cfg, "wb") as f:                                    # a mark, as Notepad and PowerShell 5.1 write (G5.77)
+            f.write(b'\xef\xbb\xbf{ "auto_revive":true,\r\n   "wake" : "idle" }\r\n')
+        base = os.path.join(self.home, ".claude")
+        os.makedirs(os.path.join(base, "plugins"))
+        ver = re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1)
+        own = "windstorm-tardigrade"
+        jdump({"version": 2, "plugins": {f"{own}@{own}": [{"scope": "user", "version": ver}]}},
+              os.path.join(base, "plugins", "installed_plugins.json"))
+        known = os.path.join(base, "plugins", "known_marketplaces.json")
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        launch = os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "launch", "deeper")
+        try:
+            rc, out = self.setup_run()
+            self.assertEqual(rc, 0, out)
+            with open(cfg, "rb") as f:              # its own keys are added, the mark and the person's keys stay
+                laid = f.read()
+            self.assertEqual((laid[:3], json.loads(laid[3:].decode())["wake"]), (b"\xef\xbb\xbf", "idle"), out)
+            rc, out = self.setup_run()              # and a setup that changes nothing writes nothing in it
+            with open(cfg, "rb") as f:
+                self.assertEqual((rc, f.read()), (0, laid), out)
+            for auto, said in ((None, "Claude Code does not update the plugin by itself: auto-update is off"),
+                               (True, "Claude Code updates the plugin by itself: auto-update is on")):
+                e = {"source": {"source": "github", "repo": "TheWindstorm/windstorm-tardigrade"}}
+                jdump({own: dict(e, autoUpdate=auto) if auto else e}, known)
+                self.assertIn(said, self.setup_run(cmd="census")[1])
+            with open(known, "w") as f:
+                f.write("{ not")
+            said = [x for x in self.setup_run(cmd="census")[1].splitlines() if "the plugin by itself" in x]
+            self.assertTrue(len(said) == 1 and "could not be read" in said[0], said)
+            with open(copy, "a", encoding="utf-8") as f:
+                f.write("# a line of another hand\n")
+            out = self.setup_run(cmd="census")[1]
+            self.assertIn("Comes back after a reboot: NO: ", out)
+            self.assertIn(f"the installed copy {copy} is not the one setup wrote", out)
+            os.remove(copy)
+            os.makedirs(launch)
+            with open(os.path.join(launch, "my-notes.txt"), "w") as f:
+                f.write("mine\n")
+            rc, out = self.setup_run(cmd="uninstall")
+            self.assertEqual((rc, self.mine()), (0, []), out)
+            self.assertIn(os.path.join("launch", "deeper", "my-notes.txt"), out)
+            self.assertIn("Tardigrade's two scheduled tasks are deleted, and its installed copy was not here.", out)
+            self.assertEqual(fread(os.path.join(launch, "my-notes.txt")), "mine\n")
+            self.assertFalse(os.path.exists(os.path.join(self.home, ".local", "share")), out)
+        finally:
+            for n in self.mine():
+                self.ask("/Delete", "/TN", n, "/F")
+
+    def test_G5_81_on_a_real_windows_uninstall_never_says_gone_of_a_copy_it_cannot_read(self):
+        """T281 and T283 on a real Windows: the folder of the installed copy may be neither read nor asked about (an access
+        list). Uninstall names it and the copy in it as could not be read, never as removed, and does not say it is off."""
+        share = os.path.join(self.home, ".local", "share")
+        place = os.path.join(share, "windstorm-tardigrade")
+        try:
+            rc, out = self.setup_run()
+            self.assertEqual(rc, 0, out)
+            win_deny(self, os.path.join(place, "tardigrade.py"), "RA")
+            win_deny(self, place, "RD,RA")
+            win_deny(self, share, "RD")
+            rc, out = self.setup_run(cmd="uninstall")
+            self.assertNotIn("Traceback", out)
+            self.assertEqual(rc, 3, out)
+            self.assertIn("Could not be read, so uninstall does not say these are removed:", out)
+            self.assertRegex(out, "(?m)^  " + re.escape(os.path.join(place, "tardigrade.py")) + ": could not be read, left ")
+            self.assertRegex(out, "(?m)^  " + re.escape(place) + ": a folder of Tardigrade's that could not be read, left ")
+            self.assertNotIn("Tardigrade is off this computer:", out)
+        finally:
+            for n in self.mine():
+                self.ask("/Delete", "/TN", n, "/F")
 
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it calls Windows itself")

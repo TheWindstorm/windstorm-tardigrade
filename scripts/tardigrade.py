@@ -11191,7 +11191,7 @@ def comes_back():
             return (word + "; ".join(missing) + ". Next: " + OWN_AFTER + " (the next line lists the service and "
                     "its drop-in files)")
         # G3.43 (T159): where the copy is not the one setup wrote, T158's line first, then the failed runs
-        if any(m.startswith(COPY_DIFFERS) and m.endswith(COPY_DIFFERS_END) for m in missing):
+        if not WIN and any(m.startswith(COPY_DIFFERS) and m.endswith(COPY_DIFFERS_END) for m in missing):
             said, steps = last_runs_answer(copy_differs=True)
             if said.startswith("NOT WHOLE: "):
                 STEP_LINE[0] = "\n".join(steps)
