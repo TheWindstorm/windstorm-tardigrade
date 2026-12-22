@@ -11561,8 +11561,9 @@ elif "start" in a:
             self.assertEqual(census(), "Comes back after a reboot: NO: the service manager does not hold the start "
                              "line of the record service as setup wrote it (run setup)")
         older(old_py, "/home/you space/.local/share/windstorm-tardigrade/tardigrade.py")
-        self.assertEqual(census(), "Comes back after a reboot: could not be read: this setup was made by an older "
-                         "version of Tardigrade, which kept no record of the start lines it wrote. Next: run setup again")
+        self.assertEqual(census(), "Comes back after a reboot: could not be read: this setup kept no record of the start "
+                         "lines it wrote (it stopped before its end, or an older version of Tardigrade made it). Next: run "
+                         "setup again")
         self.bus_meant()                    # what the manager holds once setup has written its lines again
         rc, out = self.tg("setup")
         self.assertEqual(rc, 0, out)
@@ -13114,6 +13115,17 @@ end(0)
             tg.CFG["auto_revive"] = on
             tg.BOOT_READ_NOW.clear()
             self.assertEqual(tg.comes_back(), "NO: launchd has not loaded ai.thewindstorm.tardigrade-record (run setup)")
+        # the next login loads both from their files, and that setup never kept its start lines: "made by an older version"
+        # was said here of this very version (seen on a Mac on 2026-12-22, T83 (b)); the step is taken, and it is yes
+        self.launchd()
+        subprocess.run([os.path.join(self.bin, "launchctl"), "bootstrap", f"gui/{uid}", record], check=True, env=os.environ)
+        tg.BOOT_READ_NOW.clear()
+        self.assertEqual(tg.comes_back(), "could not be read: this setup kept no record of the start lines it wrote (it stopped "
+                                          "before its end, or an older version of Tardigrade made it). Next: run setup again")
+        rc, out = setup()
+        self.assertEqual(rc, 0, out)
+        tg.BOOT_READ_NOW.clear()
+        self.assertEqual(tg.comes_back(), "after you log in at its screen")
 
     def test_G5_22_on_linux_setup_asks_the_user_manager_before_its_first_write(self):
         # seen 2026-11-24 on a stock VM, in an account with no user manager: setup copied itself in and wrote its

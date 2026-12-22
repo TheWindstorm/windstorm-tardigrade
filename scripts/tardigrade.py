@@ -10775,7 +10775,8 @@ BUS_ESC = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11, "\\": 92,
 NOT_AS_WRITTEN = "the service manager does not hold the start line of the "
 HELD_BUT = "the service manager holds the start line of the "       # ours, as written, only not once and first
 NO_WORD_LIST = "the service manager's word list could not be asked"
-OLDER_SETUP = "this setup was made by an older version of Tardigrade, which kept no record of the start lines it wrote"
+OLDER_SETUP = ("this setup kept no record of the start lines it wrote (it stopped before its end, or an older version of "
+               "Tardigrade made it)")
 NO_ARGUMENTS = "launchd answered, and this version did not find the job's arguments in its answer: "
 HAS_DROPIN = "the unit has drop-in files of your own"
 YOURS = []          # what boot_read() found on the units that is the person's own: said, never changed, no value in it
