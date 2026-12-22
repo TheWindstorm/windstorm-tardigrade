@@ -3451,7 +3451,7 @@ def in_skip_folder(path):
     pre = []
     for x in names:
         try:
-            pre.append(os.path.realpath(x).rstrip("/"))
+            pre.append(os.path.realpath(x))
         except OSError as e:
             SKIP_PREFIX_UNREAD.setdefault(x, unread_why(e))
     if len(pre) < len(names):
@@ -3461,7 +3461,7 @@ def in_skip_folder(path):
     except OSError as e:
         SKIP_UNREAD.setdefault(path, unread_why(e))
         return True
-    return any(path_real == x or path_real.startswith(x + "/") for x in pre)
+    return any(under(path_real, x) for x in pre)
 
 
 def left_alone(pid):
@@ -3986,7 +3986,9 @@ def record_unread_lines(who, why, done):
     st, pd, pwhy = read_json_whole(prev)
     ok = st == "read" and all(isinstance(pd.get(k, []), list) for k in ("lanes", "down"))
     aside = TABLE + ".unread-" + time.strftime("%Y%m%d-%H%M%S")
-    move = f"mv -- {shlex.quote(TABLE)} {shlex.quote(aside)}"
+    # G1.23: on Windows for PowerShell (family rule 57), as own_line() has it: the path in single quotes, each ' doubled
+    q = (lambda x: "'" + x.replace("'", "''") + "'") if WIN else shlex.quote
+    move = f"Move-Item -LiteralPath {q(TABLE)} -Destination {q(aside)}" if WIN else f"mv -- {q(TABLE)} {q(aside)}"
     line = f"{who}: the record {TABLE} could not be read ({why}), so {done}. "
     if ok:
         n, when = len(pd.get("lanes", [])), pd.get("recorded_at")
@@ -3995,7 +3997,8 @@ def record_unread_lines(who, why, done):
         line += (f"The copy made before it, {prev}, reads: {n} session{'' if n == 1 else 's'}, recorded {at}. To go "
                  "back to it, set the record aside, put the copy in its place and run revive, with the three commands "
                  "on the next lines (Tardigrade runs none of them):")
-        return line, [move, f"cp -p -- {shlex.quote(prev)} {shlex.quote(TABLE)}", own_line("revive")]
+        back = f"Copy-Item -LiteralPath {q(prev)} -Destination {q(TABLE)}" if WIN else f"cp -p -- {q(prev)} {q(TABLE)}"
+        return line, [move, back, own_line("revive")]
     line += ("There is no copy of it (" + prev + ")" if st == "not there" else
              f"Its copy {prev} could not be read either ({pwhy or 'it is not as Tardigrade writes it'})")
     line += (". Set the record aside with the command on the next line (Tardigrade does not run it); the next record "

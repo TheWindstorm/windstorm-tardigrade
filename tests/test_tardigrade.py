@@ -20179,6 +20179,8 @@ class WindowsReviveReal(unittest.TestCase):
             r["proc_created"], r["last_seen"] = time.time(), int(time.time())
         jdump(t, lanes)
         os.rename(self.claude, self.claude + ".away")
+        # nobody sits here: a window that says why it did not start would stay open for its Enter
+        self.exe(self.wt, self.WT.replace("creationflags", "stdin=subprocess.DEVNULL, creationflags"))
         rc, out = self.revive()
         self.assertEqual(rc, 10, out)
         self.assertIn("(no history.jsonl in that folder)", out)
@@ -20187,6 +20189,7 @@ class WindowsReviveReal(unittest.TestCase):
         t = jload(lanes)
         self.assertEqual((sorted(r["name"] for r in t["lanes"]), t["down"]), (["one", "two"], []), out)
         os.rename(self.claude + ".away", self.claude)
+        self.exe(self.wt, self.WT)
         os.makedirs(lock)
         ended = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
         ended.wait()
@@ -20199,6 +20202,21 @@ class WindowsReviveReal(unittest.TestCase):
         self.assertRegex(out, r"the prompt history in .* could not be read \(PermissionError: ")
         self.assertIn("count: started=2 LOADED=2", out)
         self.assertEqual(rc, 0, out)
+
+    def test_G1_15_on_a_real_windows_no_revive_starts_a_session_whose_folder_is_in_a_skip_folder(self):
+        """A session on the record whose folder lies in a skip_cwd_prefix folder is never started, on a real Windows, where a
+        path is written with its own separator and names one folder in any case (G1.15). The one beside it comes back."""
+        cfg = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        inside, beside = os.path.join(self.tmp, "Agents", "a1"), os.path.join(self.tmp, "agents-of-mine")
+        for d in (inside, beside):
+            os.makedirs(d)
+        self.record(("1", "inside", inside), ("2", "beside", beside))
+        jdump(dict(jload(cfg), skip_cwd_prefix=[os.path.join(self.tmp, "agents")]), cfg)
+        rc, out = self.revive()
+        self.assertIn("skip  inside: its folder is in skip_cwd_prefix, or whether it is could not be read; left alone, never "
+                      "started", out)
+        self.assertEqual([os.path.basename(x["cwd"]) for x in self.lines("claude.jsonl")], ["agents-of-mine"], out)
+        self.assertIn("count: started=1 LOADED=1", out)
 
     def test_G2_68_on_a_real_windows_a_file_it_cannot_use_is_said_first_and_costs_no_session(self):
         """What is wrong beside the sessions, on a real Windows: a word a command does not read stops it (G2.72); a bad row
@@ -20984,6 +21002,33 @@ class WindowsRecordReal(unittest.TestCase):
         for n, still in ((0, True), (2, True), (4, False)):
             self.assertEqual("The record has stood still since " in said[n], still, (n, said))
         self.assertIn("A whole revive ends it:", said[0])
+
+    def test_G1_23_on_a_real_windows_the_step_for_a_record_it_cannot_read_is_taken_as_powershell_takes_it(self):
+        """The record is cut short and the copy made before it reads: the commands that put the copy back are printed, and
+        taken here word for word in the Windows PowerShell every Windows has (G1.23). The path holds a space, a letter
+        outside ASCII and an apostrophe."""
+        self.home = os.path.join(self.tmp, "o'n \u00fc")
+        os.makedirs(self.home)
+        with open(os.path.join(self.home, "tardigrade-test-home"), "w", encoding="utf-8") as f:
+            f.write(MARK_TEXT + "\n")
+        self.cfg()
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        whole = json.dumps({"version": 1, "recorded_at": 1000, "boot": "1", "lanes": [], "down": []})
+        for p, text in ((lanes, whole[:20]), (lanes + ".prev", whole)):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(text)
+        rc, out = self.run_tool("record")
+        self.assertEqual((rc, fread(lanes)), (3, whole[:20]), out)
+        steps = [x.strip() for x in out.splitlines() if x.strip().startswith(("Move-Item ", "Copy-Item ", "mv ", "cp "))]
+        self.assertEqual(len(steps), 2, out)
+        shell = os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        for step in steps:
+            r = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", step + "; exit [int](-not $?)"],
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            self.assertEqual(r.returncode, 0, (step, r.stderr[-600:]))
+        self.assertEqual(fread(lanes), whole)
+        self.assertEqual(len([x for x in os.listdir(os.path.dirname(lanes)) if ".unread-" in x]), 1)
+        self.assertEqual(self.run_tool("record")[0], 0)
 
     def test_G2_117_on_a_real_windows_a_flag_with_an_equals_sign_and_every_add_dir_come_back(self):
         """T322 on a real Windows: the words are read from the running claude.exe's own command line, and the dry run shows
