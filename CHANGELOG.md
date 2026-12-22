@@ -28,6 +28,13 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **On Windows the census no longer calls a session down that stands at Claude Code's first question (T318).** Seen on a
+  real Windows 11: Tardigrade had started a session nobody had ever written in, it stood at that question on the
+  screen, and the census said it was down. Now it is counted and listed as UP, NOT LOADED, with the step: look at its
+  window, do not start it a second time. `census --json` has it as `up_not_loaded`. A revive read this right before,
+  too, and starts no second copy.
+- **The record no longer says that the boot run "has not run yet" while that run is at work (T319).** It says that the
+  run is at work and has not finished. Seen on the same Windows 11 at a sign-in; on Linux the line had the same fault.
 - **A session whose conversation Claude Code copied keeps the name it had (T317).** Claude Code can copy a session's
   conversation and go on in the copy, for example at its question about a session that belongs to another account; the
   copy is then named "... (Branch)". Seen on one machine: 26 of 111 live sessions had lost their names that way, and

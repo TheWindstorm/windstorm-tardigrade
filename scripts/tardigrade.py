@@ -4157,8 +4157,10 @@ def _record():
         # G1.26 (T152), part C: by this life's boot run where it was read; else the rule before 0.1.11
         w = life_wait() if inst else None
         if w == "come":
+            # G5.90 (T319): its marker is written at its end, so a run at work is told from one still to come by its lock
             log("record: skipped (the " + ("run at your sign-in" if WIN else "boot run for this start of your background "
-                "services") + " has not run yet; the record is kept as it was)")
+                "services") + (" is at work and has not finished" if run_going() is True else " has not run yet")
+                + "; the record is kept as it was)")
             return skipped()
         if w == "failed":
             log("record: skipped (this start's boot run failed; the record is kept as it was until tardigrade revive "
@@ -8702,6 +8704,10 @@ def census_data():
             replaced.append({"name": display(r), "was": r["session_id"], "now": now_r["session_id"]})
     gone_ids = {x["was"] for x in replaced}
     down = [r for r in down if r["session_id"] not in gone_ids]
+    # G1.46 (T318): a session nobody ever wrote in is started new, with no id on its command line, and at Claude Code's
+    # first question it has written no session file: nothing names it but this tool's own start mark. Up, never down
+    not_loaded = [r for r in down if WIN and not r.get("ended") and win_still_up(r, PROCS_NOW[0])]
+    down = [r for r in down if r not in not_loaded]
     # G2.75 (T171): read now. A down session whose folder is not there, or could not be reached, says so
     down = [dict(r, folder_why=folder_state(r)) if not r.get("ended") else r for r in down]
     # A name is not an identity (G3.7): a name that more than one session carries, running or on the record,
@@ -8747,7 +8753,7 @@ def census_data():
     return {
         "at": int(time.time()), "uptime_s": int(uptime_s()), "running": len(mine), "with_window": len(shown),
         "running_recorded": len(sessions_running(mine)),
-        "hidden": len(hidden), "down": len(down), "helpers": helpers,
+        "hidden": len(hidden), "down": len(down), "up_not_loaded": len(not_loaded), "helpers": helpers,
         # G3.51 (T216): where other accounts' processes are hidden from this one, their count is not read (null), never 0
         "other_users": None if hid else others, "other_users_why": hid,
         "left_alone": LEFT_ALONE[0],
@@ -8787,12 +8793,12 @@ def census_data():
         "cannot_tell_held_by": [{"pid": u["pid"], "program": PROCS_NOW[0].get(u["pid"], ("", 0, "claude"))[2],
                                  "why": held_by_text(u), **({"no_line": True} if u.get("no_line") else {})}
                                 for u in unmatched(UNREAD_NOW)] if cannot_tell else [],
-        "down_during_restore": down_during_restore(live_ids),
+        "down_during_restore": down_during_restore(live_ids | {r["session_id"] for r in not_loaded}),
         "by_hand": [{"name": r["name"], "session_id": r["session_id"], "in_place_of": r["by_hand"]}
                     for r in mine if r.get("by_hand")],
         "could_not_tell": len(untold),
         "sessions": {"hidden": hidden, "with_window": shown, "down": down, "coming_back": coming,
-                     "waiting_stopped": stopped, "could_not_tell": untold},
+                     "waiting_stopped": stopped, "could_not_tell": untold, "up_not_loaded": not_loaded},
     }
 
 
@@ -8940,7 +8946,8 @@ def census_lines():
     now = time.time()
     print(f"Windstorm Tardigrade census, {time.strftime('%Y-%m-%d %H:%M %Z')} (machine up {ago(d['uptime_s'])})")
     print(f"Running: {d['running']}   " + ("" if WIN else f"with a window: {d['with_window']}   "       # G3.60 (T241)
-          f"hidden (no window open): {d['hidden']}   ") + f"down: {d['down']}")
+          f"hidden (no window open): {d['hidden']}   ") + (f"up, not loaded: {d['up_not_loaded']}   "
+                                                           if d["up_not_loaded"] else "") + f"down: {d['down']}")
     if d["waiting"]:
         print(f"Waiting for you: {d['waiting']} (a question or a dialog is open in the session)")
     rec = f"{ago(now - d['recorded_at'])} ago, {d['on_record']} session(s)" if d["recorded_at"] else "never"
@@ -8988,7 +8995,10 @@ def census_lines():
               + ("The others are on their way: do not start them by hand." if pr["back"] < pr["total"] and not pr.get("starts_done") else
                  f"All are back; it is still watching them load (questions, notes, tabs){until}. Every start is done."
                  if pr["back"] >= pr["total"] else
-                 "Every start is done; the others did not come back" + ("" if WIN else " (see `tardigrade report`)")
+                 (f"Every start is done; {d['up_not_loaded']} of the others run{'s and has' if d['up_not_loaded'] == 1 else ' and have'}"
+                  " not loaded (UP, NOT LOADED below)"
+                  if d["up_not_loaded"] else "Every start is done; the others did not come back")
+                 + ("" if WIN else " (see `tardigrade report`)")
                  + ". It is still watching "
                  f"the ones that did load (questions, notes, tabs){until}."))
         if began_text(pr):
@@ -9082,6 +9092,11 @@ def census_lines():
             print(f"  {display(r):<34} tmux {os.path.basename(r['tmux_socket'])}:{r['tmux_session']}")
     table("HIDDEN: running, but no window shows them", d["sessions"]["hidden"])
     table("RUNNING" if WIN else "WITH A WINDOW", d["sessions"]["with_window"])
+    if d["sessions"]["up_not_loaded"]:      # G1.46 (T318)
+        print("\nUP, NOT LOADED: a revive started Claude Code for each of these and it runs. It has not loaded: it stands "
+              "at a question of its own, or is still loading. Look at its window; do not start it a second time.")
+        for r in sorted(d["sessions"]["up_not_loaded"], key=lambda x: display(x).lower()):
+            print(f"  {display(r):<34} {r.get('cwd', '')}")
     table("DOWN: on the record, not running now", d["sessions"]["down"], down=True)
     told = d["sessions"].get("could_not_tell") or []
     if told:        # G2.89 (T234): never under DOWN, and never said to be down

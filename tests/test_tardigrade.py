@@ -9050,6 +9050,20 @@ class Revive(Base):
             self.assertEqual(rc, 0, out)
             self.assertIn(said, out)
             self.assertEqual(names(), held, out)
+        # T319 (G5.90): the boot run is at work, its lock held by a process that lives: never "has not run yet"
+        svc("activating")
+        work = subprocess.Popen(["sleep", "60"])
+        os.mkdir(self.state("lock"))
+        with open(self.state(os.path.join("lock", "owner")), "w") as f:
+            f.write(f"boot-a {work.pid}")
+        rc, out = self.tg("record", **second)
+        work.kill()
+        work.wait()
+        shutil.rmtree(self.state("lock"))
+        self.assertIn("record: skipped (the boot run for this start of your background services is at work and has not "
+                      "finished; the record is kept as it was)", out)
+        self.assertEqual(names(), held, out)
+        svc("failed")
         rc, text = self.tg("census", **second)                    # failed: the record stands still, with the step
         self.assertIn("the record job is skipped until a revive has been run, because this start's boot run failed. "
                       "A whole revive ends it:", text)
@@ -18345,6 +18359,55 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         self.assertIn("UP-NOT-LOADED one: Claude Code asks whether you trust this folder", out)
         rc, out = self.revive(tg)
         self.assertEqual(len(self.starts(fake, "here")), 1, out)
+
+    def test_G1_46_on_windows_a_session_at_a_question_of_its_own_is_up_in_the_census_never_down(self):
+        """T318, seen on a real Windows 11 (2026-12-22): a revive had started Claude Code for a session, it stood at its
+        first question, and the census said "down". Nobody had ever written in it, so it was started new and no session id
+        is on its command line, and it writes no session file before that question is answered: only the start's own mark
+        names it. (One with a conversation is started by its id, and reads as running.) It is counted and listed as up and not loaded, by itself and while the restore runs; a revive starts no second
+        copy; and once that program is gone the session is down."""
+        import io
+        from contextlib import redirect_stdout
+
+        def census(*args):
+            got = io.StringIO()
+            tg.ARGS[:], tg.PROCS_NOW[:], tg.PANES_NOW[:] = list(args), [], []
+            with redirect_stdout(got):
+                tg.census()
+            return got.getvalue()
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})])
+        self.loads = False
+        os.remove(os.path.join(self.home, ".claude", "projects", "p", self.SID["1"] + ".jsonl"))
+        rc, out = self.revive(tg)
+        self.assertIn("UP-NOT-LOADED=2 DOWN=0", out)
+        for n in "12":          # the stand-in's window ended at once; a real one waits with its program
+            f = tg.mark_path(self.SID[n])
+            lines = fread(f).splitlines(True)
+            with open(f, "w", encoding="utf-8") as g:
+                g.writelines(x for x in lines if not x.startswith("ended"))
+        d = json.loads(census("--json"))
+        self.assertEqual((d["running"], d["up_not_loaded"], d["down"]), (1, 1, 0), d["sessions"])
+        self.assertEqual(sorted(r["name"] for r in d["sessions"]["up_not_loaded"]), ["one"])
+        text = census()
+        self.assertIn("Running: 1   up, not loaded: 1   down: 0", text)
+        self.assertIn("UP, NOT LOADED: a revive started Claude Code for each of these and it runs.", text)
+        self.assertNotIn("DOWN: on the record", text)
+        # while the restore watches them: it does not say that they did not come back
+        pr = {"pid": 4, "boot": tg.boot_id(), "began": int(time.time()), "total": 2, "back": 0, "done": False,
+              "starts_done": True, "sessions": {}}
+        jdump(pr, tg.progress_path())
+        text = census()
+        self.assertIn("Every start is done; 1 of the others runs and has not loaded (UP, NOT LOADED below)", text)
+        self.assertNotIn("did not come back", text)
+        n = len(self.starts(fake, "here"))
+        rc, out = self.revive(tg)
+        self.assertEqual((rc, len(self.starts(fake, "here"))), (0, n), out)
+        self.assertEqual(out.count("already running on this machine"), 2, out)
+        for pid in [p for p, x in fake.procs.items() if x[1] == "claude.exe"]:
+            del fake.procs[pid]
+        text = census()
+        self.assertIn("Running: 0   down: 2", text)
+        self.assertNotIn("UP, NOT LOADED", text)
 
     def test_G2_90_on_windows_with_a_skip_folder_set_nothing_starts_beside_a_claude_that_is_not_read(self):
         """G1.43 (T290): with skip_cwd_prefix set no claude.exe is read on Windows. One that runs may be any session of the

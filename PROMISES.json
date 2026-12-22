@@ -4483,6 +4483,36 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T318",
+   "seen": "2026-12-22, on a real Windows 11 laptop, a standard account, Claude Code 2.1.353 not signed in, at a real sign-in: Tardigrade's own sign-in run had started a session nobody had ever written in. Its claude.exe ran and stood at Claude Code's first question on the screen, and the census said \"Running: 0   down: 3\" and listed it under DOWN, \"not running now\". Such a session is started new, with no session id on its command line, and Claude Code writes its session file only after that question. Kind FALSE: a person who reads \"down\" starts it a second time. The revive itself read it right from the start's own mark and starts no second copy (held by a test). A session with a conversation is started by its id and reads as running.",
+   "promise": "On Windows the census reads the mark of a revive's own start: a session whose Claude Code runs and has not loaded is counted and listed as UP, NOT LOADED, never as down, with the step (look at its window, do not start it a second time). While a restore runs, the line about it says so too, and not that the session did not come back. When that program is gone the session is down. `census --json`: `up_not_loaded`.",
+   "codon": "G1.46",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G1_46_on_windows_a_session_at_a_question_of_its_own_is_up_in_the_census_never_down",
+   "proven": "",
+   "proof_owed": "on a real Windows, at a sign-in: the census read while such a session stands at Claude Code's first question.",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T319",
+   "seen": "2026-12-22, on a real Windows 11 laptop: Tardigrade's own run at the sign-in was at work from 9:56 to after 10:11, and the record job wrote three times in that time \"skipped (the run at your sign-in has not run yet; ...)\". Kind FALSE. The marker the record looks for is written at the run's end, so a run at work read as one still to come. On Linux the line about the boot run has the same fault (shown by the test).",
+   "promise": "Where the run the record waits for is at work (its lock is held by a live process), the record's line says that it is at work and has not finished. \"has not run yet\" is said only where none is at work. The record is kept as it was in both, as before.",
+   "codon": "G5.90",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G1_26_sessions_that_ended_with_the_service_manager_wait_for_this_starts_boot_run",
+   "proven": "",
+   "proof_owed": "on a real Windows, or a stock Linux virtual machine: the record's line in the log while the sign-in run or the boot run is at work.",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
