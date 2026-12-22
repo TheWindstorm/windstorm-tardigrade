@@ -4789,6 +4789,21 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T327",
+   "seen": "Found by reading, not seen on a machine: 2026-12-22, while T326 was cured for Windows. On Linux and macOS the revive's lock and its progress file name the run by its process number alone too. A revive that was killed (or whose computer's services ended it) before it was done leaves its lock; once another process has that number and the machine has not restarted, each later revive says \"another revive is running (lock); nothing done\", the record is skipped as if starts were under way, so a session opened after that is not on it and does not come back, the census says that a restore is running, and uninstall waits. Kinds LOSES and FALSE. Linux on a 64-bit machine gives up to 4 million numbers before they come round, a Mac about 99,999. Released versions have it; 0.1.12 does not make it wider.",
+   "promise": "On Linux and macOS a revive is taken to be running only where the process that has its number began when that run wrote down that it did, as the system itself gives it: on Linux the start in /proc/PID/stat, on macOS what ps prints, in whole seconds (what two processes begun in one second then mean is said). Another process with the number: that run has ended, and its lock is one left behind. A start that could not be read: could not be told, said with why, and nothing is started, let go or removed on it. The same read serves the lock, the progress file, the record, the census, the waiting screen, the wait for Herdr, let-go and uninstall. A lock written by an older version, which holds no such time, is never read as one left behind while its process runs: what it reads as is said and has a test, with an update while a revive of the older version is at work as its world.",
+   "codon": "G2.121",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12.2",
+   "ship_in": "0.1.12.2",
+   "test": "",
+   "proven": "",
+   "windows_test": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
