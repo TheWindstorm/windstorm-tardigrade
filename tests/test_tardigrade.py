@@ -2402,6 +2402,22 @@ class Record(Base):
             lost + " They are still on the record: `tardigrade revive` brings them back. If you ended them yourself and "
             "want none of them back: a session runs now, so the record command's force word lets them go (the command "
             "is on the next line):", force), text)
+        # T103: a revive then tried two of the three and they did not come up (the rows as such a run leaves them, seen
+        # on a real Linux machine 2026-12-22): each is counted once, under what is true of it now
+        whole = fread(tablef)
+        t = json.loads(whole)
+        for r in t["lanes"]:
+            if r["session_id"] in sids[1:3]:
+                self.assertTrue(r["lost_since"])
+                r.update(not_started_since=r["lost_since"], not_started_why="")
+        jdump(t, tablef)
+        rc, text = self.tg("census")
+        self.assertEqual([x.split(":")[0] for x in text.splitlines() if " of the sessions under DOWN" in x], [
+            "1 of the sessions under DOWN vanished together, which looks like a crash. They are still on the record",
+            "2 of the sessions under DOWN"], text)
+        self.assertIn("2 of the sessions under DOWN: a revive was to start them and they were not seen running since.", text)
+        with open(tablef, "w", encoding="utf-8") as f:
+            f.write(whole)
         # 2. THE ROW'S SEEN STATE: Alpha ends too, and none runs
         end(a)
         rc, out = self.tg("record")

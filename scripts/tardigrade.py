@@ -8857,7 +8857,8 @@ def census_data():
         "skip_prefix_unread": [{"folder": k, "why": v} for k, v in sorted(SKIP_PREFIX_UNREAD.items())],
         "waiting": len([r for r in mine if r["status"] in ("waiting", "trust?")]),
         "trust": len([r for r in mine if r["status"] == "trust?"]),
-        "lost": len([r for r in down if r.get("lost_since") and not r.get("ended")]),
+        # T103 (G1.20): one that a revive tried since and that did not come up is counted there, not here
+        "lost": len([r for r in down if r.get("lost_since") and not r.get("not_started_since") and not r.get("ended")]),
         "not_started": len([r for r in down if r.get("not_started_since") and not r.get("ended")]),
         "record_not_written": record_not_written(),
         "ended": len([r for r in down if r.get("ended")]),
