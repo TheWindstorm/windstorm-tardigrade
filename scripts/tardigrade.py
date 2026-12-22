@@ -11496,6 +11496,42 @@ def plugin_facts():
                                                  "computer back: update the plugin in Claude Code."))
 
 
+UPDATE_SETTINGS = ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+                   "FORCE_AUTOUPDATE_PLUGINS")
+CATALOG_SETTINGS = ("extraKnownMarketplaces", "strictKnownMarketplaces", "blockedMarketplaces")
+
+
+def managed_dir():
+    """the system folder Claude Code reads a company's managed files from, as its page on managed settings names it; in
+    the tests (both keys), TARDIGRADE_FAKE_MANAGED_DIR names another"""
+    d = os.environ.get("TARDIGRADE_FAKE_MANAGED_DIR", "") if TESTING else ""
+    return d or ("C:\\Program Files\\ClaudeCode" if WIN else "/Library/Application Support/ClaudeCode" if MAC
+                 else "/etc/claude-code")
+
+
+def company_settings(cats, base):
+    """G5.91 (T320, family rule 83): settings a company gives Claude Code stand above every file of the person's: the
+    managed files, and Claude Code's own copy of what a company sends over the network. -> why they leave the answer on
+    updates open: one of them bears on it, or could not be read; "" when none does. What they say is not worked out, and
+    nothing of them is printed. A Mac profile and the Windows registry carry the same settings and are not read (README)."""
+    folder = os.path.join(managed_dir(), "managed-settings.d")
+    try:
+        extra = sorted(x for x in os.listdir(folder) if x.endswith(".json") and not x.startswith("."))
+    except FileNotFoundError:
+        extra = []
+    except OSError as e:
+        return f"{folder}: it cannot be listed ({e.strerror or type(e).__name__})"
+    for f in ([os.path.join(managed_dir(), "managed-settings.json")] + [os.path.join(folder, x) for x in extra]
+              + [os.path.join(base, "remote-settings.json")]):
+        state, d, why = read_json_whole(f)
+        if state == "unread":
+            return f"{f}: {why}"
+        text = json.dumps(d, ensure_ascii=False) if state == "read" else ""
+        if any(x in text for x in (*cats, *CATALOG_SETTINGS, *UPDATE_SETTINGS)):
+            return f"{f} holds settings of a company that bear on updates, and Tardigrade does not work out what they say"
+    return ""
+
+
 def plugin_updates(rows, base):
     """G5.91 (T320, family rule 83): does Claude Code update the plugin by itself? By the catalogs the plugin's rows name:
     the switch as Claude Code writes it, on the catalog's entry in its settings.json and in its own record
@@ -11509,7 +11545,10 @@ def plugin_updates(rows, base):
 
     def unread(why):
         return dict(out, answer="unread", line="Whether Claude Code updates the plugin by itself could not be read "
-                    f"({why}). To look: in Claude Code type /plugin and open the Marketplaces tab.")
+                    f"({why}). To look: in Claude Code type /plugin, open the Marketplaces tab and choose {cats[0]}.")
+    why = company_settings(cats, base)
+    if why:
+        return unread(why)
     files = []
     for f, part in (("settings.json", "extraKnownMarketplaces"), (os.path.join("plugins", "known_marketplaces.json"), "")):
         state, d, why = read_json_whole(os.path.join(base, f))

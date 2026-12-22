@@ -180,6 +180,10 @@
    "note": "read only with both keys"
   },
   {
+   "name": "TARDIGRADE_FAKE_MANAGED_DIR",
+   "note": "read only with both keys; stands for the system folder of a company's managed settings"
+  },
+  {
    "name": "TARDIGRADE_FAKE_TASK_TAG",
    "note": "read only with both keys"
   }

@@ -14466,6 +14466,62 @@ end(0)
         self.assertEqual(census(False, None)[0], "off")
         os.remove(hosted)
 
+    def test_G5_91_settings_a_company_gives_claude_code_are_never_read_past(self):
+        """T320 (family rule 83, a company's settings): a managed file in Claude Code's system folder, or the copy it keeps
+        of what a company sends (remote-settings.json), stands above the person's own. Where one bears on updates, or cannot
+        be read, the census says "could not be read" with the file and the place that shows it, never on and never off, and
+        prints nothing of the file. One that says nothing on updates changes nothing."""
+        own = "windstorm-tardigrade"
+        self.stand_in_services()
+        self.assertEqual(self.tg("setup")[0], 0)
+        base, system = os.path.join(self.home, ".claude"), os.path.join(self.home, "claude-code-system")
+        self.registry({f"{own}@{own}": [{"scope": "user", "version": "0.1.0"}]})
+        os.makedirs(os.path.join(system, "managed-settings.d"))
+
+        def census(switch):
+            jdump({own: {"source": {"source": "github", "repo": "x/y"}, "autoUpdate": switch}},
+                  os.path.join(base, "plugins", "known_marketplaces.json"))
+            env = {"TARDIGRADE_FAKE_MANAGED_DIR": system}
+            out = self.tg("census", **env)[1]
+            j = json.loads(self.tg("census", "--json", **env)[1])["plugin"]["updates"]
+            self.assertIn(j["line"], out)
+            self.assertNotIn("a-secret", out)
+            return j["answer"], j["line"]
+        self.assertEqual((census(True)[0], census(False)[0]), ("on", "off"))
+        places = (os.path.join(system, "managed-settings.json"), os.path.join(system, "managed-settings.d", "10-a.json"),
+                  os.path.join(base, "remote-settings.json"))
+        bears = ('{"extraKnownMarketplaces": {"other": {"autoUpdate": true}}, "x": "a-secret"}',
+                 '{"form-not-known": {"%s": "a-secret"}}' % own, '{"strictKnownMarketplaces": []}',
+                 '{"env": {"DISABLE_AUTOUPDATER": "a-secret"}}', '{"env": {"DISABLE_UPDATES": "0"}}',
+                 '{"env": {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}}', '{"env": {"FORCE_AUTOUPDATE_PLUGINS": "1"}}')
+        for i, place in enumerate(places):
+            # each place with a text that bears on updates, and cut in the middle (cannot be read); every text at the last
+            for text in (bears if i == 2 else bears[:1]) + ('{"env": {"a-secret', ):
+                with open(place, "w", encoding="utf-8") as f:
+                    f.write(text)
+                for switch in (True, False):
+                    ans, line = census(switch)
+                    self.assertEqual((ans, place in line), ("unread", True), (text, line))
+                    self.assertTrue(line.startswith("Whether Claude Code updates the plugin by itself could not be read ("), line)
+                    self.assertTrue(line.endswith("type /plugin, open the Marketplaces tab and choose windstorm-tardigrade."), line)
+            with open(place, "w", encoding="utf-8") as f:       # says nothing on updates: read on
+                f.write('{"model": "a-secret", "env": {"OTHER": "1"}}')
+            self.assertEqual((census(True)[0], census(False)[0]), ("on", "off"), place)
+            os.remove(place)
+        # Claude Code itself leaves out a hidden file and one that is not .json; a folder that cannot be listed is named
+        for name in (".10-a.json", "10-a.txt"):
+            with open(os.path.join(system, "managed-settings.d", name), "w") as f:
+                f.write(bears[0])
+        self.assertEqual(census(True)[0], "on")
+        os.rename(os.path.join(system, "managed-settings.d"), os.path.join(system, "kept"))
+        with open(os.path.join(system, "managed-settings.d"), "w") as f:
+            f.write("a file where the folder should be")
+        ans, line = census(True)
+        self.assertEqual((ans, os.path.join(system, "managed-settings.d") in line), ("unread", True), line)
+        readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        self.assertIn("Settings a company gives Claude Code stand above your own", readme)
+        self.assertIn("A company's Mac profile and its Windows registry entry are not read", readme)
+
     def test_G5_24_the_plugin_line_reads_every_row_claude_code_keeps_for_the_plugin(self):
         """T99: Claude Code keeps one key per catalog the plugin was installed from, and one row per scope under a
         key. Every row is read: an older, enabled plugin in a second row is named, in whichever order the file

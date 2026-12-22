@@ -4521,7 +4521,7 @@
   {
    "id": "T320",
    "seen": "2026-12-22, by this skill's family: Claude Code leaves auto-update off for a catalog that a person adds, and a catalog has no field that turns it on (Claude Code's own pages). On the family's laptops it was off on 26 of 26 catalog entries. A person who follows the install lines keeps the version of that day, and neither the README's install steps nor the census said so. The step's words were read on the screen of Claude Code 2.1.355 on Linux. Kind FALSE: what is not said reads as \"it stays up to date\".",
-   "promise": "The README's install steps say that Claude Code does not update the plugin by itself until the person switches that on, with the one step. The census says one of three: on, off with the step, or could not be read with why; in one line with the copy that is behind the plugin; and it names a setting that switches updates off for every catalog and where it is set. Nothing of Tardigrade's turns the switch. `census --json`: `plugin.updates`.",
+   "promise": "The README's install steps say that Claude Code does not update the plugin by itself until the person switches that on, with the one step. The census says one of three: on, off with the step, or could not be read with why; in one line with the copy that is behind the plugin; and it names a setting that switches updates off for every catalog and where it is set. Where settings a company gives Claude Code (its managed files, or the kept copy of what it sends) bear on updates or cannot be read, the answer is could not be read, with the file. Nothing of Tardigrade's turns the switch. `census --json`: `plugin.updates`.",
    "codon": "G5.91",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",

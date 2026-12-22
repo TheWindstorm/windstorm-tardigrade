@@ -59,7 +59,10 @@ Claude Code does not update this plugin by itself until you switch that on. The 
 `/plugin`, open the Marketplaces tab, choose `windstorm-tardigrade`, and choose "Turn on auto-update" (the words as
 read on Claude Code 2.1.355 on Linux; not read on a Mac or on Windows). The census says which it is: on, off, or
 could not be read. Where a variable such as `DISABLE_AUTOUPDATER` switches updates off for every catalog, that menu has
-no such line, and the census names the variable instead.
+no such line, and the census names the variable instead. Settings a company gives Claude Code stand above your own
+(managed files, or what it sends over the network): where one bears on updates, the census says "could not be read"
+and names the file (built from Claude Code's own page on managed settings; not seen on a company's computer). A
+company's Mac profile and its Windows registry entry are not read, so there "on" or "off" can be wrong.
 
 Installed as a plugin before? Run `claude plugin marketplace update windstorm-tardigrade`, then `claude plugin update
 windstorm-tardigrade@windstorm-tardigrade` (seen to bring the new script once the plugin's version label had
@@ -935,7 +938,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 518 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 519 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
