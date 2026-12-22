@@ -4747,6 +4747,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T324",
+   "seen": "2026-12-22, by the maintainer's question, read in the code of the 0.1.12 work and in the session files Claude Code 2.1.35x wrote on Linux, not run: a session comes back with the model the last record read for it. In three cases that is not the one the person chose last: a model changed in the minutes between the last record and the stop; a model changed after which nothing has answered yet; and a session started with an older `--model` that has not answered since, whose conversation is newer. An effort set inside a session is not read at all, so one that was started with `--effort` comes back with that one. Claude Code writes both choices in the session's own file (\"Set model to ...\", \"Set effort level to ...\"). The README says all this from 0.1.12. Kind RUNS: the session runs, and spends, on a model or an effort its person had left.",
+   "promise": "A revived session comes back on the model and the effort its person chose last, also where that choice came after the last record or after the last answer, and also where the start line names another. A revive reads the session's own file again right before it starts the session, and takes the later of two: the model that last answered, and the last choice Claude Code wrote there. A choice whose words do not name a model or an effort the tool can hand to Claude Code is never guessed: the session starts as today, and one line names the session, the words read and the step (`/model` or `/effort`). Where the file could not be read, that is said and the record's values are used. The README's paragraph on the model and the effort is made shorter by what no longer holds. Tests, red first: each of the three cases; an effort set inside over one on the start line; a choice before the last answer changes nothing; words that name no model; a file that cannot be read.",
+   "codon": "G2.119",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
