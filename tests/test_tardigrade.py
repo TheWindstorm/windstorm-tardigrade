@@ -19649,6 +19649,18 @@ class WindowsSetupStandIn(WindowsStandIn, Base):
                 self.assertEqual("record: 0 session(s)" in out, not waits, out)
 
 
+def win_deny(case, path, right):
+    """takes one right on path away from everyone, this account too, until the test ends (never the right to read or
+    change the access list, so it can be given back)"""
+    exe = os.path.join(os.environ["SystemRoot"], "System32", "icacls.exe")
+
+    def ask(*words):
+        r = subprocess.run([exe, path, *words], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        case.assertEqual(r.returncode, 0, r.stdout[-500:] + r.stderr[-500:])
+    case.addCleanup(ask, "/remove:d", "*S-1-1-0")
+    ask("/deny", f"*S-1-1-0:({right})")
+
+
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it starts programs there")
 class WindowsReviveReal(unittest.TestCase):
     """G2.90 (T238): `revive` as a person runs it, on a real Windows, in a scratch home. Two stand-ins, both real .exe
@@ -19848,6 +19860,90 @@ class WindowsReviveReal(unittest.TestCase):
         time.sleep(3)
         self.assertEqual([x["args"][-1] for x in self.lines("claude.jsonl")], [self.SID["2"], self.SID["1"]])
 
+    def by_hand(self, *words):
+        """a Claude Code that a person started by hand and that is at its first screens: it runs, and has no session file"""
+        exe = os.path.join(self.tmp, "hand", "claude.exe")
+        if not os.path.exists(exe):
+            os.makedirs(os.path.dirname(exe))
+            self.exe(exe, "import os, sys, time\nend = time.time() + 120\nwhile time.time() < end and not any("
+                          "os.path.exists(os.path.join(os.environ['USERPROFILE'], x)) for x in ('stop', 'stop-hand')):\n"
+                          "    time.sleep(0.2)\n")
+        p = subprocess.Popen([exe, *words], env=dict(os.environ, USERPROFILE=self.home), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+        self.addCleanup(p.wait)
+        time.sleep(1.5)
+        self.assertIsNone(p.poll(), "the stand-in claude.exe did not start")
+        return p
+
+    def test_G2_106_on_a_real_windows_a_session_started_by_hand_with_no_session_file_is_never_joined_by_a_second_copy(self):
+        """T304 on a real Windows: the command line of a running claude.exe is read from Windows itself. With the session's
+        id on it, or with --continue, nothing starts; once it has ended the same revive starts the session, once."""
+        self.record(("1", "one", self.tmp))
+        for words, said in ((("--resume", self.SID["1"]), "one: already running on this machine"),
+                            (("--continue",), "started with --continue and no session file yet")):
+            p = self.by_hand(*words)
+            rc, out = self.revive()
+            self.assertIn(said, out)
+            self.assertEqual((self.lines("wt.jsonl"), self.lines("claude.jsonl")), ([], []), out)
+            with open(os.path.join(self.home, "stop-hand"), "w"):
+                pass
+            p.wait(timeout=30)
+            os.remove(os.path.join(self.home, "stop-hand"))
+        rc, out = self.revive()
+        self.assertEqual((rc, [x["args"][-1] for x in self.lines("claude.jsonl")]), (0, [self.SID["1"]]), out)
+
+    def test_G2_100_on_a_real_windows_a_folder_that_goes_before_the_tab_opens_starts_nothing_in_another_folder(self):
+        """T285 on a real Windows: the session's folder is there at the revive's own check and is removed before its tab
+        runs. Nothing starts, in the home folder or anywhere; the tab's line names the folder; the next session comes."""
+        goes = os.path.join(self.tmp, "goes \u00fc")
+        os.makedirs(goes)
+        said = os.path.join(self.tmp, "tab.txt")
+        self.exe(self.wt, self.WT.replace("subprocess.Popen(", f"mine = sys.argv[-1] == {self.SID['1']!a}\nif mine:\n"
+                                          f"    os.rmdir({goes!a})\nsubprocess.Popen(").replace(
+            "creationflags", f"**(dict(stdin=subprocess.DEVNULL, stdout=open({said!a}, 'wb'), stderr=subprocess.STDOUT) "
+                             "if mine else {}), creationflags"))
+        self.record(("1", "one", goes), ("2", "two", self.tmp))
+        rc, out = self.revive()
+        self.assertFalse(os.path.exists(goes), out)
+        self.assertEqual([x["args"][-1] for x in self.lines("claude.jsonl")], [self.SID["2"]], out)
+        self.assertIn("one: not started: its folder is not there or could not be reached", out)
+        self.assertIn("revive: 1 started, 0 already running, 0 failed, 1 not started: its folder is not there or could not be "
+                      "reached", out)
+        with open(said, "rb") as f:
+            text = f.read().decode("utf-8", "replace")
+        self.assertIn(f"Windstorm Tardigrade did not start one: its folder {goes} is not there.", text)
+
+    def test_G5_78_on_a_real_windows_a_lock_it_cannot_read_and_a_junction_by_its_name_are_never_free(self):
+        """T280 on a real Windows: the lock's folder may not be listed (an access list, not a stand-in); then a real
+        junction stands there, to a folder that holds a stale owner file. Nothing starts and nothing through it goes."""
+        import _winapi
+        self.record(("1", "one", self.tmp))
+        state = os.path.join(self.home, ".local", "state", "windstorm-tardigrade")
+        lock = os.path.join(state, "lock")
+        os.makedirs(lock)
+        with open(os.path.join(lock, "owner"), "w") as f:
+            f.write("boot-a 999999999\n")
+        win_deny(self, lock, "RD")
+        with self.assertRaises(PermissionError, msg="this account lists a folder that is closed to everyone"):
+            os.listdir(lock)
+        rc, out = self.revive()
+        self.assertEqual((rc, self.lines("wt.jsonl"), self.lines("claude.jsonl")), (3, [], []), out)
+        self.assertIn(f"revive: its lock {lock} could not be read (it cannot be read), so whose it is could not be told; no "
+                      "session is started.", out)
+        os.rename(lock, lock + "-was")
+        self.addCleanup(os.rename, lock + "-was", lock)     # back by its name, for the access list's own way back
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.makedirs(elsewhere)
+        owner = os.path.join(elsewhere, "owner")
+        with open(owner, "w") as f:
+            f.write("boot-a 999999999\n")
+        _winapi.CreateJunction(elsewhere, lock)
+        self.addCleanup(os.rmdir, lock)
+        rc, out = self.revive()
+        self.assertEqual((rc, self.lines("wt.jsonl"), self.lines("claude.jsonl")), (1, [], []), out)
+        self.assertIn(f"revive: {lock} is there and holds what Tardigrade does not know as its own (it is not a folder)", out)
+        self.assertEqual((os.listdir(elsewhere), fread(owner)), (["owner"], "boot-a 999999999\n"))
+
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it asks Task Scheduler")
 class WindowsSetupReal(unittest.TestCase):
@@ -19936,6 +20032,29 @@ class WindowsSetupReal(unittest.TestCase):
             for n in self.mine():
                 self.ask("/Delete", "/TN", n, "/F")
         self.assertEqual(self.mine(), [])
+
+    def test_G5_80_on_a_real_windows_setup_writes_nothing_where_a_place_it_would_write_cannot_be_read(self):
+        """T282 on a real Windows: the folder of setup's own copy can be neither read nor asked about (an access list on it
+        and on the folder above). Setup says so, writes no file and gives Task Scheduler nothing."""
+        share = os.path.join(self.home, ".local", "share")
+        place = os.path.join(share, "windstorm-tardigrade")
+        os.makedirs(place)
+
+        def tree():
+            return sorted(os.path.relpath(os.path.join(d, n), self.home) for d, ds, fs in os.walk(self.home) for n in ds + fs)
+        before = tree()
+        win_deny(self, place, "RA")
+        win_deny(self, share, "RD")         # last: while the folder above is open, it answers for the one in it
+        with self.assertRaises(PermissionError, msg="this account asks about a folder that is closed to everyone"):
+            os.lstat(place)
+        for words in (("--dry-run",), ()):
+            rc, out = self.setup_run(*words)
+            self.assertNotIn("Traceback", out)
+            self.assertEqual((rc, self.mine()), (1, []), out)
+            self.assertIn("NOT set up: setup could not read these places it would write, so it writes nothing there:", out)
+            self.assertRegex(out, "(?m)^  " + re.escape(place) + r"(\\tardigrade\.py)?: could not be read \(.+\)\r?$")
+            self.assertIn("Nothing was installed, and no file or folder was made.", out)
+        self.assertEqual(tree(), [x for x in before if not x.endswith("windstorm-tardigrade")], "setup wrote something")
 
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it calls Windows itself")
@@ -20212,11 +20331,11 @@ class WindowsRecordReal(unittest.TestCase):
             self.assertEqual(jload(lanes)["lanes"] if os.path.exists(lanes) else [], [], r.stdout[-1500:])
         self.assertIsNone(a.poll())
 
-    def run_tool(self, *words):
+    def run_tool(self, *words, **more):
         """the command itself, in this test's home; -> (exit code, what it printed on either stream)"""
         env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_") and k not in ("HOMEDRIVE",
                                                                                                    "HOMEPATH")}
-        env.update(USERPROFILE=self.home, HOME=self.home, TARDIGRADE_TESTING="1")
+        env.update(USERPROFILE=self.home, HOME=self.home, TARDIGRADE_TESTING="1", **more)
         r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, *words], env=env, cwd=self.home, capture_output=True,
                            encoding="utf-8", errors="replace", timeout=120)
         return r.returncode, r.stdout + r.stderr
@@ -20252,6 +20371,85 @@ class WindowsRecordReal(unittest.TestCase):
             return bool(control.value & 0x1000), got        # SE_DACL_PROTECTED
         finally:
             k.LocalFree(sd)
+
+    def test_G2_117_on_a_real_windows_a_flag_with_an_equals_sign_and_every_add_dir_come_back(self):
+        """T322 on a real Windows: the words are read from the running claude.exe's own command line, and the dry run shows
+        them in the line that would start it. What stands after -- is a first message and reaches neither."""
+        self.cfg()
+        jdump({"boot_window_min": 0.01, "claude_command": self.claude_exe()},
+              os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json"))
+        x, y = os.path.join(self.tmp, "x a"), os.path.join(self.tmp, "y;\u00fc")
+        a = self.start_claude("--permission-mode=plan", "--model=opus", "--add-dir=" + x, "--add-dir", y, "--",
+                              "--model=zebra")
+        sid = "1" * 8 + "-aaaa-4aaa-8aaa-" + "1" * 12
+        self.plant(a.pid, sid, self.tmp, time.time(), name="one")
+        rc, out = self.run_tool("record")
+        self.assertEqual(rc, 0, out)
+        rows = jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))["lanes"]
+        self.assertEqual([(r["mode"], r["model"], r["add_dirs"]) for r in rows], [("plan", "opus", [x, y])], out)
+        self.assertNotIn("zebra", json.dumps(rows))
+        rc, out = self.run_tool("revive", "--dry-run", "--all", TARDIGRADE_FAKE_WIN_SESSION="1")
+        self.assertIn(subprocess.list2cmdline(["--permission-mode", "plan", "--model", "opus", "--add-dir", x, "--add-dir", y]),
+                      out)
+        self.assertNotIn("zebra", out)
+
+    def test_G2_118_on_a_real_windows_a_session_that_goes_on_in_a_copy_is_moved_and_no_revive_starts_it_beside_it(self):
+        """T323 and T317 on a real Windows: one session ended, and a copy of its conversation runs under the name Claude
+        Code gives such a copy. The original is moved, not down, and a revive leaves it; the copy keeps the name before."""
+        self.cfg()
+        talks = os.path.join(self.home, ".claude", "projects", "p")
+        os.makedirs(talks)
+        one, two = ("%s-aaaa-4aaa-8aaa-%s" % (n * 8, n * 12) for n in "12")
+
+        def talk(sid, *more):
+            with open(os.path.join(talks, sid + ".jsonl"), "w", encoding="utf-8") as f:
+                f.write("".join(json.dumps(x) + "\n" for x in ({"type": "user", "entrypoint": "cli"},) + more))
+        talk(one)
+        a = self.start_claude()
+        self.plant(a.pid, one, self.tmp, time.time(), name="One Lane")
+        rc, out = self.run_tool("record")
+        self.assertEqual(rc, 0, out)
+        a.kill()
+        a.wait()
+        talk(two, {"type": "system", "forkedFrom": {"sessionId": one, "messageUuid": "m"}})
+        b = self.start_claude()
+        self.plant(b.pid, two, self.tmp, time.time(), name="One Lane (Branch)")
+        left = "One Lane: it goes on in a copy of its conversation that runs now (One Lane (Branch)); not started beside it"
+        rc, out = self.run_tool("revive", TARDIGRADE_FAKE_WIN_SESSION="1")      # before any record has seen the copy
+        self.assertIn(left, out)
+        self.assertIn("revive: 0 started", out)
+        rc, out = self.run_tool("record")
+        self.assertEqual(rc, 0, out)
+        t = jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
+        self.assertEqual([(r["session_id"], r.get("name_before")) for r in t["lanes"]], [(two, "One Lane")], out)
+        self.assertEqual([(r["session_id"], r.get("ended"), r.get("copied_to")) for r in t["down"]], [(one, "copied", two)], out)
+        rc, out = self.run_tool("census")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Name changed by a copy: One Lane (Branch): ", out)
+        self.assertIn("goes on in a copy of its conversation: One Lane (Branch)", out)
+
+    def test_G1_42_on_a_real_windows_a_claude_under_another_home_is_no_session_of_this_home(self):
+        """T286 on a real Windows, where no other process's environment is read: a Claude that keeps its files in another
+        home has no session file in this one, so no row is kept for it and no revive lists it."""
+        self.cfg()
+        there = os.path.join(self.tmp, "otherhome")
+        ours, theirs = ("%s-aaaa-4aaa-8aaa-%s" % (n * 8, n * 12) for n in "12")
+        a = self.start_claude()
+        self.plant(a.pid, ours, self.tmp, time.time(), name="Ours")
+        home, self.home = self.home, there
+        try:
+            b = self.start_claude()
+            self.plant(b.pid, theirs, self.tmp, time.time(), name="Their Lane")
+        finally:
+            self.home = home
+        rc, out = self.run_tool("record")
+        self.assertEqual(rc, 0, out)
+        t = jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
+        self.assertEqual([r["session_id"] for r in t["lanes"] + t["down"]], [ours], out)
+        rc, out = self.run_tool("revive", "--dry-run", "--all", TARDIGRADE_FAKE_WIN_SESSION="1")
+        self.assertIn("Ours", out)
+        for word in (theirs, "Their Lane", "otherhome"):
+            self.assertNotIn(word, out)
 
     def test_G1_45_on_windows_each_folder_and_file_record_makes_takes_its_access_from_the_folder_above(self):
         """T296: the folders and files `record` makes have an access list that is not cut off from the folder above and
