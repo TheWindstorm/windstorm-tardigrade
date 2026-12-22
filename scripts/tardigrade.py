@@ -3699,11 +3699,17 @@ def node_said():
             "version records the native claude.exe"] if WIN and NODE_NOW[0] else []
 
 
+# G1.43 (T290): what a skip folder means on Windows for the sessions, in one wording for record, the census and setup (the
+# README has it too)
+SKIP_MEANS = ("no session is written down, and one written down before the setting comes back only if its folder is not in a "
+              "skip folder, and only while no Claude Code of yours runs")
+
+
 def skip_said():
     """G1.43 (T290), as record and the census (G3.60) say it: a line, or none"""
     return ["on Windows a skip folder (skip_cwd_prefix in the settings) makes Tardigrade leave every Claude Code "
-            f"session alone, in that folder or not: {LEFT_ALONE[0]} running now, none written down or brought back "
-            "after a restart. Remove skip_cwd_prefix from the settings to have sessions recorded."] \
+            f"session alone, in that folder or not: {LEFT_ALONE[0]} running now; {SKIP_MEANS}. "
+            "Remove skip_cwd_prefix from the settings to have sessions recorded."] \
         if WIN and CFG.get("skip_cwd_prefix") else []
 
 
@@ -10360,7 +10366,7 @@ def setup_writes(script, py, new, older, before, py_note):
               f"would come back by itself after a restart. The {'two tasks' if WIN else 'boot service and the record timer'} "
               f"are in place. Next step: once `{start_step}` answers, run setup again.")
         return 1
-    print("\nWindstorm Tardigrade is set up. " + ("But the settings keep it from bringing anything back (below)."
+    print("\nWindstorm Tardigrade is set up. " + ("But with a skip folder set it writes no session down (below)."
           if WIN and CFG.get("skip_cwd_prefix") and not starts_nothing() else
           "After a restart, your sessions come back by themselves." if not starts_nothing()
           else f"Until {CFG_FILE} is mended, so that {' and '.join(f'{k} holds {kind_said(k)}' for k in CFG_READ['lines'])}, nothing is "
@@ -11214,7 +11220,7 @@ def comes_back():
     if unread:
         return "could not be read: " + "; ".join(unread) + ". Next: " + unread_step(unread)
     if WIN:         # G3.60 (T241): both tasks were read as setup wrote them (boot_read)
-        return ("NO: a skip folder is set (skip_cwd_prefix in the settings), so no session is written down or brought back"
+        return (f"NO: a skip folder is set (skip_cwd_prefix in the settings), so {SKIP_MEANS}"
                 if CFG.get("skip_cwd_prefix") else win_record_stopped() or "yes, after you sign in to Windows")
     said, steps = last_runs_answer()     # G3.43 (T159): after T158's reads (the copy, the files): those come first
     if said:
@@ -11236,7 +11242,7 @@ def who_logs_in():
                    "sessions as a restart does, and your next sign-in brings them back the same way.")
         if CFG.get("skip_cwd_prefix"):
             out.append("A skip folder is set (skip_cwd_prefix in the settings): on Windows that makes Tardigrade leave every "
-                       "Claude Code session alone, in that folder or not, so none is written down or brought back. The "
+                       f"Claude Code session alone, in that folder or not, so {SKIP_MEANS}. The "
                        "record task runs where nobody sees its screen. Remove skip_cwd_prefix from the settings to have "
                        "sessions brought back.")
         wsl = winapi().wsl()

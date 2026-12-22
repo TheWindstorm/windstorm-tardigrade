@@ -13,6 +13,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import ntpath
 import os
 import pathlib
 import re
@@ -18087,8 +18088,9 @@ class WindowsRecordStandIn(WindowsStandIn, Base):
         procs = {501: (4, "claude.exe", "mine", "alive", now - 52, ["claude.exe"])}
         self.cfg({"skip_cwd_prefix": [os.path.join(self.home, "agents")]})      # the session's folder is not in it
         said = ("record: on Windows a skip folder (skip_cwd_prefix in the settings) makes Tardigrade leave every Claude "
-                "Code session alone, in that folder or not: 1 running now, none written down or brought back after a "
-                "restart. Remove skip_cwd_prefix from the settings to have sessions recorded.")
+                "Code session alone, in that folder or not: 1 running now; no session is written down, and one written "
+                "down before the setting comes back only if its folder is not in a skip folder, and only while no Claude "
+                "Code of yours runs. Remove skip_cwd_prefix from the settings to have sessions recorded.")
         for run in (1, 2):
             tg, fake = self.win_tool(procs)
             rc, out = self.run_record(tg)
@@ -18778,6 +18780,37 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         rc, out = self.revive(tg)
         self.assertEqual((rc, len(self.starts(fake, "here"))), (0, 2), out)
 
+    def test_G1_43_on_windows_what_is_said_of_a_skip_folder_is_what_a_revive_then_does_in_each_world(self):
+        """T290: the words of record, the census, setup and the README on a skip folder, and what a revive does with sessions
+        written down before the setting: the one whose folder is in it never starts; the one beside it starts while no
+        Claude Code of this account runs, and not while one does. The words said "none brought back": untrue of that one."""
+        means = ("no session is written down, and one written down before the setting comes back only if its folder is not in "
+                 "a skip folder, and only while no Claude Code of yours runs")
+        self.assertIn(means + ".", fread(os.path.join(ROOT, "README.md")))
+        inside = os.path.join(self.home, "agents", "a1")
+        os.makedirs(inside)
+        tg, fake = self.ready([("1", "beside", self.work, {}), ("2", "inside", inside, {})])
+        tg.CFG["skip_cwd_prefix"] = [os.path.join(self.home, "agents")]
+        self.assertEqual([x.count(means) for x in tg.skip_said()], [1])
+        fake.procs[650] = (4, "claude.exe", "mine", "alive", time.time() - 50, ["claude.exe"])
+        self.plant(650, "3", self.work, time.time() - 50)
+        rc, out = self.revive(tg)
+        self.assertEqual(self.starts(fake, "tab"), [], out)
+        del fake.procs[650]
+        rc, out = self.revive(tg)
+        self.assertEqual((rc, len(self.starts(fake, "here"))), (0, 1), out)
+        self.assertIn("skip  inside: its folder is in skip_cwd_prefix", out)
+        self.assertIn("count: started=1 LOADED=1", out)
+
+    def test_G5_36_on_windows_a_printed_step_never_names_the_python_that_has_no_window(self):
+        """The two tasks run the tool with pythonw.exe, whose output nobody sees: a step a person types names python.exe
+        beside it, whatever case the name is in. Any other python is named as it is, a quote in its path doubled."""
+        tg, fake = self.ready([])
+        for ran, named in ((r"C:\Py 3\pythonw.exe", r"C:\Py 3\python.exe"), (r"C:\Py 3\PythonW.EXE", r"C:\Py 3\python.exe"),
+                           (r"C:\O'Py\python.exe", r"C:\O''Py\python.exe"), (r"C:\Py\python3.exe", r"C:\Py\python3.exe")):
+            with mock.patch.object(tg, "os", types.SimpleNamespace(path=ntpath)), mock.patch.object(tg.sys, "executable", ran):
+                self.assertEqual(tg.own_line("revive", r"C:\t\tardigrade.py"), f"& '{named}' -I 'C:\\t\\tardigrade.py' revive", ran)
+
     def test_G2_101_on_windows_a_session_whose_conversation_holds_no_title_is_started_with_its_name(self):
         """T289, as on Linux: no title, so the name is passed, as one word; a title, nothing; a cut conversation, nothing,
         and it is said in the log and in the dry run."""
@@ -19175,11 +19208,15 @@ class WindowsSetupStandIn(WindowsStandIn, Base):
                 rc, out = self.setup_run(tg)
                 self.assertEqual(rc, 0, out)
                 self.assertEqual((out.count("A skip folder is set (skip_cwd_prefix in the settings): on Windows that makes "
-                                            "Tardigrade leave every Claude Code session alone"),
+                                            "Tardigrade leave every Claude Code session alone, in that folder or not, so no "
+                                            "session is written down, and one written down before the setting comes back only "
+                                            "if its folder is not in a skip folder, and only while no Claude Code of yours "
+                                            "runs. "),
                                   out.count("You have a Linux under WSL here: "),
                                   out.count("If you have a Linux under WSL here (that could not be read): ")), lines, out)
                 self.assertEqual(out.count("Tardigrade makes no task that starts WSL."), int(wsl != "no"))
                 self.assertEqual("your sessions come back by themselves" in out, not config, out)
+                self.assertEqual("But with a skip folder set it writes no session down (below)." in out, bool(config), out)
                 self.assertNotIn("wsl", "".join(fake.tasks.values()).lower())
 
     def test_G5_36_on_windows_setups_steps_that_take_a_key_or_a_task_away_are_true(self):
@@ -19472,9 +19509,12 @@ class WindowsSetupStandIn(WindowsStandIn, Base):
         fake.procs[501] = (600, "claude.exe", "mine", "alive", now - 52, ["C:\\cc\\claude.exe"])
         rc, out = self.census_run(tg)
         self.assertIn("On Windows a skip folder (skip_cwd_prefix in the settings) makes Tardigrade leave every Claude Code "
-                      "session alone, in that folder or not: 1 running now, none written down or brought back after a "
-                      "restart. Remove skip_cwd_prefix from the settings to have sessions recorded.", out)
-        self.assertIn("Comes back after a reboot: NO: a skip folder is set", out)
+                      "session alone, in that folder or not: 1 running now; no session is written down, and one written "
+                      "down before the setting comes back only if its folder is not in a skip folder, and only while no "
+                      "Claude Code of yours runs. Remove skip_cwd_prefix from the settings to have sessions recorded.", out)
+        self.assertIn("Comes back after a reboot: NO: a skip folder is set (skip_cwd_prefix in the settings), so no session "
+                      "is written down, and one written down before the setting comes back only if its folder is not in a "
+                      "skip folder, and only while no Claude Code of yours runs", out)
         self.assertNotIn("Only their folder read", out)
 
     def uninstall_run(self, tg, *args):
