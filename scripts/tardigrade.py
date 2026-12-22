@@ -6779,8 +6779,9 @@ def take_lock(lock, owner, who="revive"):
                 # G5.61 (T202): written by a revive that could not read this machine's start, its process running:
                 # whether it is this boot's cannot be told, so whose the lock is cannot be either. Never "the person's".
                 done = "no session is started" if who == "revive" else "nothing was let go"
-                log(f"{who}: its lock {lock} was written by a revive that could not read this machine's start, and its "
-                    f"process {o_pid} still runs, so whose the lock is could not be told; {done}. If no revive is "
+                still = f"its process {o_pid} still runs" if runs is True else RUN_UNTOLD.format(pid=o_pid, why=runs)
+                log(f"{who}: its lock {lock} was written by a revive that could not read this machine's start, and "
+                    f"{still}, so whose the lock is could not be told; {done}. If no revive is "
                     f"running (the census names one that is), move {lock} out of {STATE}, then run {who} again.")
                 return 3
             stale = o_boot != boot_id() or not runs

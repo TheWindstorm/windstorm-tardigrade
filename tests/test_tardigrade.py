@@ -18890,6 +18890,13 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                     self.assertIn(f"revive: its lock {lock} is there, and {why}; no session is started. If no revive is "
                                   f"running, move {lock} out of {self.state}, then run revive again.", out)
                     self.assertIn("record: skipped (whether a revive is starting sessions could not be told", said)
+                    # and where the run could not read this machine's start, so that its lock names none
+                    self.put(owner, f" 900 {tg.life()}" + (f" {wrote!r}" if wrote else "") + "\n")
+                    rc, out = self.revive(tg)
+                    self.assertEqual((rc, len(self.starts(fake, "tab")) - n), (3, 0), out)
+                    self.assertIn(f"was written by a revive that could not read this machine's start, and {why}, so whose the "
+                                  "lock is could not be told; no session is started.", out)
+                    self.assertNotIn("still runs", out)
                 shutil.rmtree(lock, ignore_errors=True)
                 for pid in [p for p in fake.procs if p > 100]:      # what this world's revive started is gone again
                     del fake.procs[pid]
@@ -21202,6 +21209,60 @@ class WindowsRecordReal(unittest.TestCase):
             self.assertNotIn("hidden", out)
         rc, out = tg("let-go")
         self.assertEqual((rc, jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))["lanes"]), (0, []), out)
+
+    def test_G3_72_on_a_real_windows_the_census_holds_a_session_back_only_while_the_run_that_does_so_runs(self):
+        """T325 on a real Windows, the commands themselves: a recorded session that ended, and a run's own progress file
+        that says it holds that session back, under the number of a program that runs. With the time that program was made
+        the session is HELD BACK, with nothing to do until the named time; with another time (the number given out again),
+        and once the program has ended, it is down as before."""
+        self.cfg()
+        tool = self.tool()
+        a = self.start_claude()
+        sid = "1" * 8 + "-aaaa-4aaa-8aaa-" + "1" * 12
+        self.plant(a.pid, sid, self.tmp, time.time(), name="first one")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_") and k not in ("HOMEDRIVE",
+                                                                                                   "HOMEPATH")}
+        env.update(USERPROFILE=self.home, HOME=self.home, TARDIGRADE_TESTING="1")
+
+        def tg(word):
+            r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, word], env=env, cwd=self.home, capture_output=True,
+                               encoding="utf-8", errors="replace", timeout=120)
+            self.assertNotIn("Traceback", r.stdout + r.stderr)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            return r.stdout + r.stderr
+        tg("record")
+        a.kill()
+        a.wait()
+        run = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(300)"])
+        self.addCleanup(run.wait)
+        self.addCleanup(run.kill)
+        time.sleep(0.5)
+        st, made = tool.winapi().state(run.pid)
+        self.assertEqual(st, "alive", made)
+        state = os.path.join(self.home, ".local", "state", "windstorm-tardigrade")
+        now = time.time()
+
+        def census(**more):
+            jdump(dict({"pid": run.pid, "made": made, "boot": fread(os.path.join(state, "boot-windows.txt")).strip(),
+                        "began": int(now), "uptime_at_start": 60, "total": 0, "back": 0, "done": True, "ended": int(now),
+                        "boot_run": True, "user_up_s": None, "boot_wait_s": 45, "held": [sid], "held_until": int(now + 900),
+                        "sessions": {}}, **more), os.path.join(state, "progress.json"))
+            return tg("census")
+        out = census()
+        self.assertRegex(out, r"(?m)^Running: 0   held back: 1   down: 0\r?$")
+        self.assertIn("The run at your sign-in looks at it once more by itself, at "
+                      f"{time.strftime('%H:%M', time.localtime(int(now + 900) + 1))}. Nothing to do until then.", out)
+        self.assertIn("A RESTORE IS RUNNING", census(done=False))
+        for what, more in (("its number is another's", {"made": made - 60}), ("the named time has gone by",
+                                                                              {"held_until": int(now - 90), "ended": int(now - 90)})):
+            with self.subTest(what):
+                out = census(**more)
+                self.assertRegex(out, r"(?m)^Running: 0   down: 1\r?$")
+                self.assertNotIn("Nothing to do until then", out)
+        run.kill()
+        run.wait()
+        self.assertRegex(census(), r"(?m)^Running: 0   down: 1\r?$")
+        self.assertNotIn("A RESTORE IS RUNNING", census(done=False))
 
     def test_G1_44_on_windows_the_walk_reads_real_creation_times_and_a_parent_that_ended_holds_no_link(self):
         """T292 on a real Windows, no stand-in: the walk's creation times come from Windows itself. A child whose parent

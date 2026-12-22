@@ -4768,7 +4768,7 @@
    "ship_in": "0.1.12",
    "test": "test_G3_72_on_windows_a_session_the_sign_in_run_holds_back_is_held_back_in_the_census_with_the_time_of_its_look",
    "proven": "",
-   "windows_test": "",
+   "windows_test": "WINDOWS: test_G3_72_on_a_real_windows_the_census_holds_a_session_back_only_while_the_run_that_does_so_runs",
    "proof_owed": "on a real Windows, at a sign-in: the census read while the run at the sign-in holds a session back.",
    "issue": null,
    "moved_why": "",
