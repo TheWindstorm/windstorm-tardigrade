@@ -1184,7 +1184,7 @@ ROW_KEYS = ("name", "session_id", "cwd", "model", "effort", "mode", "add_dirs", 
             "tmux_session", "herdr_tab", "herdr_workspace", "config_dir", "token_keys", "token_print", "account",
             "carry_env", "last_seen", "mount", "mount_unread", "flags_unread", "proc_created", "env_read", "login_seen",
             "login_changed", "env_unread_since", "unread_at", "not_started_since", "not_started_why", "lost_since",
-            "untold_since", "down_since", "ended", "ended_at", "name_before", "name_before_unread")
+            "untold_since", "down_since", "ended", "ended_at", "name_before", "name_before_unread", "copied_to")
 NEWEST_IS_MINE = [False]        # setup puts this version in the newest one's place: a word of the person's (setup --downgrade)
 
 
@@ -4379,6 +4379,22 @@ def _record():
     # a memory kill of many sessions leaves shells behind too, and that is a crash.
     EXIT_SIDS[:], HISTORY_SAY[:] = [r["session_id"] for r in gone], [True]
     exits = {r["session_id"]: exited_at(r) for r in gone}
+    # G2.118 (T323): a session that goes on in a copy of its conversation is moved: never down, lost or not started
+    moved = copies_of(rows, known, running) if gone else {}
+    moved = [dict(r, copied_to=moved[r["session_id"]]) for r in gone if r["session_id"] in moved
+             and not exits[r["session_id"]] and not print_run(r)]
+    if moved:
+        gone = [r for r in gone if r["session_id"] not in {m["session_id"] for m in moved}]
+        of = {r["session_id"]: display(r) for r in rows}
+        n = len(moved)
+        log(f"record: {n} session{'' if n == 1 else 's'} go{'es' if n == 1 else ''} on in a copy of "
+            f"{'its' if n == 1 else 'their'} conversation that runs now, so {'it is' if n == 1 else 'they are'} not down "
+            "and not vanished: " + ", ".join(sorted(f"{display(m)} (in {of[m['copied_to']]})" for m in moved))
+            + f". A revive does not start {'it' if n == 1 else 'them'} beside it; an original comes back by its id: "
+            "`tardigrade revive --only <its id>`.")
+        down += [dict({k: v for k, v in m.items() if k not in ("lost_since", "not_started_since", "not_started_why",
+                                                               "untold_since")}, down_since=now, ended="copied")
+                 for m in moved]
     # G1.17, G1.37 (T226): a running Claude whose session file could not be read or gives no id that can be used, and
     # that the record cannot match to a row, may be any recorded session. Those rows stay, marked, unless their owner
     # ended them.
@@ -4619,6 +4635,44 @@ def copied_from(r):
     except OSError as e:
         why = unread_why(e)
     return "", why
+
+
+def copies_of(rows, known, running):
+    """G2.118 (T323): the sessions that go on in a copy of their conversation: {the original's id: the copy's id}. Only for
+    a copy no record had seen before: one that stood on the record beside its original is a branch a person made, and
+    its original, gone later, is gone as any other. Nothing past an original that runs."""
+    out = {}
+    for r in rows:
+        at, copy, steps = r, r["session_id"], 0
+        while copy not in known and steps < 9:
+            steps += 1
+            sid = copied_from(at)[0]
+            if not sid or sid in running:
+                break
+            out.setdefault(sid, copy)
+            at = {"session_id": sid, "config_dir": (known.get(sid) or {}).get("config_dir") or at.get("config_dir")}
+    return out
+
+
+def copied_line(nm, copy, sid):
+    return (f"skip  {nm}: it goes on in a copy of its conversation that runs now ({copy}); not started beside it. To "
+            f"bring the original back all the same: revive --only {sid}")
+
+
+def copies_now(P, held):
+    """G2.118 (T323): copies_of for a revive that runs before the next record: {the original's id: the copy's name}"""
+    t, new = read_table(), []
+    known = {r["session_id"]: r for r in t["down"] + t["lanes"]}
+    for pid, (_, uid, comm) in P.items():
+        if not is_claude(comm) or uid != my_uid() or left_alone(pid):
+            continue
+        at = env_facts(pid)["config_dir"]
+        sj = session_file(pid, at)[0]
+        sid = sj.get("sessionId")
+        if isinstance(sid, str) and sid and sid not in known:
+            new.append({"session_id": sid, "config_dir": at, "name": sj.get("name") or ""})
+    names = {r["session_id"]: display(r) for r in new}
+    return {k: names[v] for k, v in copies_of(new, known, held).items()}
 
 
 def name_before(r, o, table, running):
@@ -6806,7 +6860,7 @@ def down_not_looked_at(held):
     those their owner ended (/exit), a print-mode run, or those the person let go (let-go), and none in a folder left
     alone"""
     return [r for r in read_table()["down"] if r["session_id"] not in held and not in_skip_folder(r.get("cwd", ""))
-            and r.get("ended") not in ("exit", "print-run") and r.get("ended") != "let-go"
+            and r.get("ended") not in ("exit", "print-run", "copied") and r.get("ended") != "let-go"
             and not print_run(r)]
 
 
@@ -6814,7 +6868,7 @@ def put_back(r, said):
     """A row of the down list that is wanted again goes back on the list a revive reads, marked as one a revive is to
     start, so that a start that fails keeps it there (G1.20). -> that row, or None where it was not moved (said)"""
     nm = display(r)
-    row = {k: v for k, v in r.items() if k not in ("down_since", "ended", "ended_at")}
+    row = {k: v for k, v in r.items() if k not in ("down_since", "ended", "ended_at", "copied_to")}
     row["not_started_since"] = int(time.time())
     if not DRY:
         # G1.27 (T168): the revive's lock is held already; the record lock second, from read to write
@@ -6842,7 +6896,7 @@ def standing_screens():
     """G5.72 (T247): the rows of the down list (an older record moved them there) whose own waiting screen stands:
     they never started, and their screen tells the person to run a revive. Never one its owner ended, a print-mode
     run, or one in a folder left alone."""
-    return [r for r in read_table()["down"] if r.get("ended") not in ("exit", "print-run") and not print_run(r)
+    return [r for r in read_table()["down"] if r.get("ended") not in ("exit", "print-run", "copied") and not print_run(r)
             and not in_skip_folder(r.get("cwd", "")) and r.get("tmux_session")
             and is_waiting(r["tmux_socket"], r["tmux_session"], r["session_id"])]
 
@@ -6901,6 +6955,10 @@ def only_rows(rows):
                     log(f"revive --only: {nm} is on the down list: its owner ended it with /exit"
                         + (f" at {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['ended_at']))}" if r.get("ended_at") else "")
                         + f". To bring it back anyway: revive --only {r['session_id']}")
+                    return want, None
+                if r.get("ended") == "copied" and want != r["session_id"]:      # G2.118 (T323)
+                    log(f"revive --only: {nm} is on the down list: it goes on in a copy of its conversation (session "
+                        f"{r.get('copied_to')}). To bring the original back beside it: revive --only {r['session_id']}")
                     return want, None
                 # the person named it: it is wanted again
                 row = put_back(r, "revive --only")
@@ -7010,6 +7068,7 @@ def _revive(boot):
     EXIT_SIDS[:], HISTORY_SAY[:] = [r["session_id"] for r in rows if r["session_id"] not in held
                                     and not in_skip_folder(r.get("cwd", ""))], [True]
     note = wake_note(boot)
+    copied = copies_now(P, held)        # G2.118 (T323)
     todo, report = [], {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": []}
     mine_again = set()         # G5.19: tmux sessions an earlier run made for a row, where the session is not running
     hidden = 0                 # G2.56: values a dry run's start lines did not show
@@ -7038,6 +7097,12 @@ def _revive(boot):
         if r["session_id"] in held and not as_if_down:
             log(f"skip  {nm}: already running on this machine")
             report["skipped"].append(nm)
+            continue
+        if r["session_id"] in copied and not as_if_down and want != r["session_id"]:
+            log(copied_line(nm, copied[r["session_id"]], r["session_id"]))
+            report["skipped"].append(nm)
+            if want:
+                return 1
             continue
         if r["session_id"] in maybe and not as_if_down:
             # G1.37 (T226): --only too. Two copies of one conversation both act; a session started here by mistake
@@ -8063,6 +8128,7 @@ def win_revive(boot, first=None, ids=()):
                                     and not in_skip_folder(r.get("cwd", ""))], [True]
     report = {"started": [], "skipped": [], "failed": [], "needs_you": [], "ended": [], "left_out": []}
     as_if_down = DRY and "--all" in ARGS
+    copied = copies_now(P, held)        # G2.118 (T323)
     todo, kept, waits, hidden = [], [], [], 0
 
     def keep(r, why, key):
@@ -8079,6 +8145,10 @@ def win_revive(boot, first=None, ids=()):
         if not as_if_down:
             if sid in held or win_still_up(r, P):
                 log(f"skip  {nm}: already running on this machine")
+                report["skipped"].append(nm)
+                continue
+            if sid in copied and want != sid:
+                log(copied_line(nm, copied[sid], sid))
                 report["skipped"].append(nm)
                 continue
             if sid in maybe or win_unseen(P):
@@ -9060,6 +9130,7 @@ def census_lines():
         if not rows:
             return
         print(f"\n{title}")
+        copy_name = {x["session_id"]: display(x) for x in read_table()["down"] + read_table()["lanes"]} if down else {}
         for r in sorted(rows, key=lambda x: display(x).lower()):
             if down:
                 how_not = ""
@@ -9082,6 +9153,8 @@ def census_lines():
                         f"last seen {ago(now - t)} ago")       # G1.26 (T152), line 7: never "last seen" there
                 how = {"exit": "   ended by its owner (/exit)",
                        "shell": "   ended (its pane holds the shell it left)",
+                       "copied": "   goes on in a copy of its conversation: " + copy_name.get(r.get("copied_to"), "a session "
+                                 f"not on the record now ({r.get('copied_to')})"),        # G2.118 (T323)
                        "print-run": "   a print-mode run (claude -p), never brought back"}.get(r.get("ended"), "")
                 print(f"  {display(r):<34} {when}   {r.get('cwd', '')}{how}{how_not}")
             else:

@@ -6671,6 +6671,108 @@ class Revive(Base):
         for sid, name in ((one, "One Lane"), (two, "Two Lane")):
             self.assertEqual(new[sid][-4:], ["--name", name, "--resume", sid], out)
 
+    def test_G2_118_sessions_that_go_on_in_a_copy_are_moved_not_vanished_and_no_revive_starts_them_beside_it(self):
+        """T323: three sessions of four go on in a copy of their conversation, each in another place, before the next
+        record. Up to 0.1.11.1 the three originals counted as vanished together (a crash) and a revive started each beside
+        its copy. An original whose copy runs, first seen now, is moved: on the down list, with the copy's name, in no
+        crash count, started by its id alone. A branch that stood on the record beside its original is no such copy: that
+        original, gone later, counts as gone; nor is a copy whose original runs."""
+        def fork(sid, of):
+            self.titled(sid, json.dumps({"type": "system", "forkedFrom": {"sessionId": of, "messageUuid": "m"}}) + "\n")
+        self.cfg({"stagger_s": 0, "settle_s": 1})
+        first = [self.start_lane(f"a{n}", x) for n, x in enumerate(("One Lane", "Two Lane", "Six Lane"))]
+        stays = self.start_lane("a3", "Stays")
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        for row in self.launches():
+            if row["sid"] in first:
+                self.kill(row["pid"])
+        copies = [self.start_lane(f"c{n}", x) for n, x in enumerate(("One Lane (Branch)", "Two Lane (Branch)", "Six Lane (Branch 2)"))]
+        fork(copies[0], first[0])
+        fork(copies[1], first[1])
+        mid = str(uuid.uuid4())             # a copy of a copy, the first copy gone before any record saw it
+        fork(mid, first[2])
+        fork(copies[2], mid)
+        side = self.start_lane("c3", "Stays (Branch)")
+        fork(side, stays)
+        n = len(self.launches())
+        out = self.tg("revive")[1]          # before any record has seen the copies
+        for a, name, copy in zip(first, ("One Lane", "Two Lane", "Six Lane"), ("(Branch)", "(Branch)", "(Branch 2)")):
+            self.assertIn(f"skip  {name}: it goes on in a copy of its conversation that runs now ({name} {copy}); not "
+                          f"started beside it. To bring the original back all the same: revive --only {a}", out)
+        self.assertIn("revive: 0 started", out)
+        self.assertEqual(len(self.launches()), n)
+        out = self.tg("record")[1]
+        self.assertNotIn("vanished together", out)
+        self.assertIn("record: 3 sessions go on in a copy of their conversation that runs now, so they are not down and not "
+                      "vanished: One Lane (in One Lane (Branch)), Six Lane (in Six Lane (Branch 2)), Two Lane (in Two Lane "
+                      "(Branch)). A revive does not start them beside it", out)
+        t = self.table()
+        self.assertEqual({r["session_id"] for r in t["lanes"]}, set(copies) | {stays, side}, out)
+        self.assertEqual({r["session_id"]: (r.get("ended"), r.get("copied_to")) for r in t["down"]},
+                         {a: ("copied", c) for a, c in zip(first, copies)}, out)
+        n = len(self.launches())
+        self.assertIn("revive: 0 started", self.tg("revive")[1])
+        self.assertEqual(len(self.launches()), n)
+        code, out = self.tg("revive", "--only", "One Lane")[:2]         # by its name: the copy has taken it on
+        self.assertNotEqual(code, 0, out)
+        self.assertIn(f"revive --only {first[0]}", out)
+        self.assertEqual(len(self.launches()), n)
+        said = self.tg("census")[1]
+        self.assertIn("   goes on in a copy of its conversation: One Lane (Branch)", said)
+        self.assertEqual(self.tg("revive", "--only", first[0])[0], 0)       # the person's word: its id
+        self.assertEqual([x["sid"] for x in self.wait_launches(n + 1)[n:]], [first[0]])
+        for row in self.launches():         # the branch stood beside its original: that one, gone now, is down
+            if row["sid"] == stays:
+                self.kill(row["pid"])
+        self.tg("record")
+        self.assertEqual([(r["session_id"], r.get("copied_to")) for r in self.table()["down"] if r["session_id"] == stays],
+                         [(stays, None)])
+        self.assertNotIn("goes on in a copy", self.tg("record")[1])
+
+    def test_G2_118_a_copy_that_ended_holds_no_original_back_and_no_original_goes_unsaid(self):
+        """T323, the other two worlds. (1) Three sessions were copied and the copies ended before any record: nothing runs
+        in their place, so the three originals vanished together as before, are kept, and a revive starts each once.
+        (2) The copy was on the record when it ended: its original stays on the down list, named, and the plain revive
+        says that it did not look at the copy, which can come back by its name."""
+        self.cfg({"stagger_s": 0, "settle_s": 1})
+        first = [self.start_lane(f"a{n}", x) for n, x in enumerate(("One Lane", "Two Lane", "Six Lane"))]
+        self.start_lane("a3", "Stays")
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        def copy_all(at, of):
+            got = []
+            for n, (sid, name) in enumerate(zip(of, ("One Lane", "Two Lane", "Six Lane"))):
+                got.append(self.start_lane(f"{at}{n}", name + " (Branch)"))
+                self.titled(got[-1], json.dumps({"type": "system", "forkedFrom": {"sessionId": sid, "messageUuid": "m"}}) + "\n")
+            for row in self.launches():
+                if row["sid"] in of:
+                    self.kill(row["pid"])
+            return got
+        ended = copy_all("b", first)
+        for row in self.launches():
+            if row["sid"] in ended:
+                self.kill(row["pid"])
+        out = self.tg("record")[1]
+        self.assertIn("3 of 4 recorded sessions vanished together", out)
+        self.assertNotIn("goes on in a copy", out)
+        n = len(self.launches())
+        out = self.tg("revive")[1]
+        self.assertEqual(sorted(x["sid"] for x in self.wait_launches(n + 3)[n:]), sorted(first), out)
+        again = copy_all("d", first)
+        self.assertIn("3 sessions go on in a copy", self.tg("record")[1])
+        for row in self.launches():
+            if row["sid"] in again:
+                self.kill(row["pid"])
+        self.tg("record", "--force")
+        down = {r["session_id"]: r.get("copied_to") for r in self.table()["down"]}
+        self.assertEqual({s: down.get(s) for s in first}, dict(zip(first, again)))
+        self.assertLessEqual(set(again), set(down))
+        n, out = len(self.launches()), self.tg("revive")[1]
+        self.assertIn("revive: 3 session(s) on the down list were not looked at", out)      # the three copies
+        self.assertEqual(len(self.launches()), n)
+        said = self.tg("census")[1]
+        for name in ("One Lane", "Two Lane", "Six Lane"):
+            self.assertIn(f"   goes on in a copy of its conversation: {name} (Branch)", said)
+
     def test_G2_116_a_name_the_person_gave_since_ends_the_name_from_before(self):
         """T317: once the session has another name, the one kept beside it is gone; and a --name flag among the session's
         own flags takes the name from before, never the copy's"""

@@ -4558,6 +4558,21 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T323",
+   "seen": "2026-12-22, in the code while row T317 was written, then in the suite's test world on the 0.1.12 work and on the released 0.1.11.1's rule for the same: three recorded sessions of four went on in a copy of their conversation, each in another place than the original (outside tmux, on Windows, or in another tmux session), before the next record. The three originals counted as sessions that vanished together (a crash), stayed on the record, and a revive started each of them beside its running copy. Kind RUNS. Not seen on a machine: there the copies were made in the original's own tmux session, where the record takes the original as replaced.",
+   "promise": "A session that goes on in a copy of its conversation is moved, not vanished. Where the copy runs and no record had seen it before, the original goes to the down list with the copy's name, is in no crash count and is not kept as one a revive was to start; the record says so in one line, and the census says in what it goes on. A revive never starts it beside the copy, nor one that runs before the next record; by its name it is refused with the line that holds its id, by its id it comes back. A copy that stood on the record beside its original (a branch a person made) changes nothing for that original. Where the copy has ended before a record saw it, the originals are treated as before; where it ended later, both stay on the down list and are said. Read from the mark Claude Code writes on a copy's first lines, through a copy of a copy. Tests, red first: three copied at once with a revive before and after the record, a copy of a copy, a branch beside its original, copies that ended before the record and after it.",
+   "codon": "G2.118",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_118_sessions_that_go_on_in_a_copy_are_moved_not_vanished_and_no_revive_starts_them_beside_it",
+   "proven": "",
+   "proof_owed": "with a real Claude Code: a session outside tmux copied by Claude Code itself, its original gone, then a record and a revive.",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

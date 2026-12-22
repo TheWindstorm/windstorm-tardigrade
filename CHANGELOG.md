@@ -52,6 +52,12 @@ Not yet released, for 0.1.12:
   the record held the lost name. Now the record keeps the name from before beside it, the census says so with the step
   (`/rename` and that name), and a revive starts the session with it. A branch you made yourself, whose original still
   runs, is left as it is. Where the conversation cannot be read, the record says so once and keeps no other name.
+- **A session that goes on in a copy of its conversation is not started again beside the copy (T323).** Where three or
+  more sessions, and more than half of them, were copied so between two records, each in another place than before
+  (outside tmux, on Windows, or in another tmux session), the originals counted as vanished together, and a revive
+  started each beside its running copy. Read in the code and seen in the test world, not on a machine. Now such an
+  original goes to the down list with the copy's name, a revive that runs before the next record leaves it too, and
+  `revive --only` with its id brings it back.
 - **A revived session keeps the name it showed: the wake-up note no longer becomes its name (T289, #341).** Seen on a
   Linux machine with many sessions: of 23 sessions revived with the note, the 4 whose conversation held no title each
   took a new name after the restart, 3 of them the note's opening words. A conversation with no title takes its first
