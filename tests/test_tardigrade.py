@@ -15925,9 +15925,11 @@ end(0)
                 "by_hand": [{"name": "Alpha", "session_id": "a" * 8, "in_place_of": "b" * 8}],
                 "could_not_tell": 1,        # G2.89 (T234)
                 "up_not_loaded": 1,         # G1.46 (T318)
+                "held_back": 1, "held_back_look": "at 09:00",       # G3.72 (T325)
                 "sessions": {"hidden": [row], "with_window": [row], "down": [dict(row, not_started_since=now)],
                              "coming_back": [row], "waiting_stopped": [row],
-                             "could_not_tell": [dict(row, untold_since=now)], "up_not_loaded": [row]}}
+                             "could_not_tell": [dict(row, untold_since=now)], "up_not_loaded": [row],
+                             "held_back": [row]}}
         with mock.patch.object(tool, "WIN", True), mock.patch.dict(tool.CFG, skip_cwd_prefix=["/p"]), \
                 mock.patch.object(tool, "NODE_NOW", [1]), \
                 mock.patch.object(tool, "winapi", lambda: types.SimpleNamespace(wsl=lambda: "yes")):
@@ -16017,6 +16019,8 @@ end(0)
                  r"which sessions it is bringing back, cannot be told\.$",
                  r"^UP, NOT LOADED: a revive started Claude Code for each of these and it runs\. .* do not start it a "
                  r"second time\.$",      # G1.46 (T318): what a revive did, true whatever the settings file says
+                 # G3.72 (T325): the run at work read its settings when it began, so it still looks
+                 r"^HELD BACK: .*The run at your sign-in looks at it once more by itself, at 09:00\. Nothing to do until then\.$",
                  r"^Alpha \(aaaaaaaa\) was started by hand while the restore was bringing back ",
                  "^" + re.escape(tool.own_line("revive")) + "$", "^" + re.escape(tool.own_line("record --force")) + "$",
                  "^" + re.escape(tool.own_line("let-go")) + "$"]     # a step's own line: the clause is on the line above
@@ -18559,7 +18563,7 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         tg, fake = self.ready([("1", "one", self.work, {})])
         fake.procs[640] = (4, "claude.exe", "other", "alive", time.time() - 50, ["claude.exe"])
         self.plant(640, "1", self.work, time.time() - 40)
-        with mock.patch.object(tg, "win_guard", lambda r, P: ("", None)):
+        with mock.patch.object(tg, "win_guard", lambda r, P, *_: ("", None)):
             rc, out = self.revive(tg)
         self.assertEqual((len(self.starts(fake, "tab")), len(self.starts(fake, "here"))), (1, 0), out)
         self.assertIn("process 640 is a Claude Code that Windows does not let this run read, and it may hold this session. "
@@ -18616,7 +18620,8 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                         mock.patch.object(tg, "alive", lambda pid: True):
                     rc, out = self.revive(tg, *(["--boot"] if boot else []))
                 tabs = [w[-1] for w, _, _ in self.starts(fake, "tab")]
-                self.assertIn("1 not started: it may be in use; run revive again in 8 minutes", out)
+                self.assertRegex(out, r"1 not started: it may be in use; this run looks at it once more at \d\d:\d\d, nothing to "
+                                      r"do until then" if boot else "1 not started: it may be in use; run revive again in 8 minutes")
                 self.assertEqual(told[0], ("tell 1 1 1", "1", "1", "1"), out)
                 if not boot:
                     self.assertEqual((slept, tabs), ([], [self.SID["1"]]), out)
@@ -18645,7 +18650,7 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                     self.assertEqual((rc, tabs, rep.get("exit_code")), (1, [self.SID["1"]], 1), out)
                     self.assertIn(why, rep.get("second_look", ""))
                     self.assertEqual({k: v for k, v in rep.items() if k not in ("second_look", "exit_code")},
-                                     {k: v for k, v in kept[0].items() if k not in ("guarded_until", "exit_code")})
+                                     {k: v for k, v in kept[0].items() if k not in ("guarded_until", "look_again", "exit_code")})
                     self.assertEqual((rep["started"], rep["loaded"], rep["guarded"]), (["one"], ["one"], ["two"]))
                     self.assertEqual(len(told), 1, told)
                     self.assertIn("the second look could not be made (", out)
@@ -18661,6 +18666,121 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                                   "held back", out)
                     shutil.rmtree(lock)
                 os.remove(self.wt)
+
+    def test_G1_38_on_windows_a_revive_keeps_this_boots_start_before_it_writes_anything_by_it(self):
+        """T237: only the record kept the start of this boot, and after a restart the sign-in run is at work before the first
+        record. Its lock and its progress carried a start that the next reading, seconds off once Windows had set its clock
+        right, did not match: the lock read as one left by an older boot, so a revive typed meanwhile took it away and could
+        start a second copy, and the census said nothing of the restore. Now the run keeps the start itself, first."""
+        state = os.path.join(self.home, ".local", "state", "windstorm-tardigrade")
+        kept = os.path.join(state, "boot-windows.txt")
+        for args in (["--boot"], []):
+            with self.subTest(args):
+                tg, fake = self.ready([("1", "one", self.work, {})], logon=time.time() - 5)
+                shutil.rmtree(state, ignore_errors=True)
+                shutil.rmtree(os.path.join(self.home, ".claude", "sessions"), ignore_errors=True)
+                os.makedirs(state)
+                self.put(kept, "1700000000\n")          # the boot before this one
+                seen, real = [], tg.win_guard
+
+                def guard(*a):
+                    fake.ticks -= 3                     # the clock is set 3 s forward while the run is at work
+                    with mock.patch.object(tg, "alive", lambda pid: True), contextlib.redirect_stdout(io.StringIO()) as said:
+                        lock = os.path.join(state, "lock")
+                        seen.append((tg.take_lock(lock, os.path.join(lock, "owner")), said.getvalue()))
+                    return real(*a)
+                with mock.patch.object(tg, "win_guard", guard):
+                    rc, out = self.revive(tg, *args)
+                self.assertEqual((rc, len(seen)), (0, 1), out)
+                self.assertIsNot(seen[0][0], True, seen)            # a second revive finds the lock held, never a stale one
+                self.assertEqual(jload(tg.progress_path())["boot"], fread(kept).strip())
+                self.assertEqual(tg.boot_id(), fread(kept).strip())
+                os.remove(self.wt)
+
+    def test_G3_72_on_windows_a_session_the_sign_in_run_holds_back_is_held_back_in_the_census_with_the_time_of_its_look(self):
+        """T325, seen on a real Windows 11 (2026-12-22): the sign-in run had started one session and held two back, to look
+        at them again by itself 11 minutes later. The census said "Every start is done", put the two under DOWN and gave the
+        step that takes them off the record. While that run is at work they are HELD BACK, with the time of the next look
+        and nothing to do until then: while it starts the others, while it watches them, and while it waits. The record's
+        line and the run's own last line say the same. Once they are back, or once that run has gone, nothing says it."""
+        import io
+
+        def census(*args):
+            got = io.StringIO()
+            tg.ARGS[:], tg.PROCS_NOW[:], tg.PANES_NOW[:] = list(args), [], []
+            with contextlib.redirect_stdout(got):
+                tg.census()
+            return got.getvalue()
+        now = time.time()
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})], logon=now - 5)
+        fake.procs[640] = (4, "claude.exe", "other", "alive", now - 900, ["claude.exe"])
+        self.conversation(self.SID["2"], now - 130)
+        seen, real, at_work = {}, time.sleep, [True]
+        lasts = "Nothing to do until then."
+
+        def sleep(s):
+            if s < 100:
+                return real(s)
+            fake.ticks -= 3         # Windows set its clock right meanwhile (G1.38): it is still the same start of the machine
+            seen["at"] = time.strftime("%H:%M", time.localtime(time.time() + s))
+            seen["wait"], seen["json"] = census(), json.loads(census("--json"))
+            pr = jload(tg.progress_path())
+            for k, less in (("starting", {"done": False}), ("watching", {"done": False, "starts_done": True,
+                                                                        "watch_until": int(now + 900)})):
+                jdump(dict({x: y for x, y in pr.items() if x not in ("starts_done", "watch_until", "ended")}, back=0, **less),
+                      tg.progress_path())
+                seen[k] = census()
+            jdump(pr, tg.progress_path())
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                tg.record()
+            seen["record"], seen["after record"] = said.getvalue(), census()
+            at_work[0] = False
+            seen["gone"] = census()
+            at_work[0] = True
+            self.conversation(self.SID["2"], now - 700)
+        with mock.patch.object(tg.time, "sleep", sleep), mock.patch.object(tg, "alive", lambda pid: at_work[0]):
+            rc, out = self.revive(tg, "--boot")
+        self.assertEqual(rc, 0, out)
+        look = f"at {seen['at']}"
+        self.assertIn(f"1 not started: it may be in use; this run looks at it once more {look}, nothing to do until then", out)
+        self.assertNotIn("run revive again", out)
+        for k, when in (("wait", look), ("watching", f"at {time.strftime('%H:%M', time.localtime(now + 900))} at the latest"),
+                        ("starting", "once its other starts are done, not before "), ("after record", look)):
+            with self.subTest(k):
+                self.assertIn("Running: 1   held back: 1   down: 0", seen[k])
+                self.assertIn("HELD BACK: on the record, not running now, and not started yet because it may be in use", seen[k])
+                self.assertIn(f"The run at your sign-in looks at it once more by itself, {when}", seen[k])
+                self.assertIn(lasts, seen[k])
+                for no in ("Every start is done", "DOWN: on the record", "under DOWN", "record --force", "let-go",
+                           "run revive again"):
+                    self.assertNotIn(no, seen[k])
+        self.assertIn("All starts but 1 are done (HELD BACK below)", seen["watching"])
+        d = seen["json"]
+        self.assertEqual((d["running"], d["held_back"], d["down"], [r["name"] for r in d["sessions"]["held_back"]]),
+                         (1, 1, 0, ["two"]))
+        self.assertIn(f"record: two: the run at your sign-in holds it back, because it may be in use, and looks at it once more "
+                      f"by itself, {look}", seen["record"])
+        self.assertNotIn("record --force", seen["record"])
+        self.assertIn("Running: 1   down: 1", seen["gone"])         # that run was ended: it is down, and its step stands
+        self.assertNotIn("HELD BACK", seen["gone"])
+        text = census()
+        self.assertIn("Running: 2   down: 0", text)
+        self.assertNotIn("HELD BACK", text)
+        # one that stands at a question is watched for a while: the line that says so counts the held-back one too
+        os.remove(self.wt)
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})], logon=now - 5)
+        fake.procs[640] = (4, "claude.exe", "other", "alive", now - 900, ["claude.exe"])
+        self.conversation(self.SID["2"], now - 130)
+        for f in glob.glob(os.path.join(self.state, "revived-*")):       # a sign-in of its own
+            os.remove(f)
+        shutil.rmtree(os.path.join(self.home, ".claude", "sessions"))
+        self.loads, tg.CFG["watch_min"] = False, 0.01
+        with mock.patch.object(tg.time, "sleep", lambda s: real(s) if s < 100 else None):
+            rc, out = self.revive(tg, "--boot")
+        first = out.split("one more look at")[0]
+        self.assertIn("all starts but 1 (held back) are done; the sessions that came up are watched until loaded, until ", first)
+        self.assertNotIn("every start is done", first)
 
     def test_G2_90_on_windows_with_no_windows_terminal_or_a_tab_that_never_answers_a_console_opens_and_one_copy_runs(self):
         """Windows Terminal missing: a console window with the same words. A tab that never runs launch: a console after

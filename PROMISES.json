@@ -4761,6 +4761,22 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T325",
+   "seen": "2026-12-22, on a real Windows 11 laptop, a standard account: the run at the sign-in had started one of three sessions and held two back, because their conversations had been written to minutes before; it looked at them again by itself 11 minutes later and brought both back. In between the census said \"Every start is done\", listed the two under DOWN, and gave as the step the command that takes every session that is not running off the record. Kind FALSE: two starts were still to come, and a person who took that step would have let go two sessions that were about to come back. Not in 0.1.11.1, which has no such wait, and on Linux and a Mac no run holds a session back this way.",
+   "promise": "On Windows, while the run at the sign-in holds sessions back because they may be in use and is to look at them once more: the census counts and lists them as HELD BACK, never as down, with the time of that look and \"Nothing to do until then\"; \"every start is done\" is said only when no start is left; no step that lets them go is given for them; the record's line and that run's own last line say the same. Once they run they are running; once that run has gone without bringing them back they are down, with the steps as before. `census --json`: `held_back`.",
+   "codon": "G3.72",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G3_72_on_windows_a_session_the_sign_in_run_holds_back_is_held_back_in_the_census_with_the_time_of_its_look",
+   "proven": "",
+   "windows_test": "",
+   "proof_owed": "on a real Windows, at a sign-in: the census read while the run at the sign-in holds a session back.",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

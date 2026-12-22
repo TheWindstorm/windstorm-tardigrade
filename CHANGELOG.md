@@ -34,6 +34,13 @@ Not yet released, for 0.1.12:
   a stock Ubuntu machine with Claude Code 2.1.355: 0.1.11.1 recorded the session as "default" and started it again
   without its added folder. Its screen still came back in plan mode, because Claude Code keeps the mode of a
   conversation it resumes; a session with no conversation yet, which is started new, has only the start line.
+- **On Windows, a session the run at your sign-in holds back is no longer listed as DOWN while that run is to look at it
+  again (T325).** The census said "Every start is done" with starts still to come, and gave the step that takes such a
+  session off the record. Now it is HELD BACK, with the time of the next look and "Nothing to do until then". The record's
+  line and the run's own last line say the same. Seen on a real Windows 11.
+- **On Windows, a revive keeps the start of this boot before it writes anything by it (T237).** Only the record did, and
+  after a restart the run at your sign-in is at work first. Where Windows set its clock right meanwhile, that run's lock
+  read as one left from before the restart, and a revive typed then could have started a second copy.
 - **The census no longer calls the installed copy "not there" when something is there (T158).** Where the file at its
   place was emptied, or is a file or folder of yours, the census said "is not there (run setup)", and setup refused that
   step. Now it says what is there is not a copy it knows, and gives the step that works: move it out of the way, then run

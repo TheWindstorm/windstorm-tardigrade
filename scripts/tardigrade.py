@@ -1831,8 +1831,9 @@ def win_boot_read():
 WIN_BOOT_SLACK_S = 120
 
 
-def win_boot_keep():
-    """G1.38 (T237): the record, under its lock, keeps this boot's first reading in BOOT_WIN_FILE where it is not there
+def win_boot_keep(who="record"):
+    """G1.38 (T237): the record, under its lock, and a revive before it writes anything by it (after a restart the
+    sign-in run is at work before the first record) keep this boot's first reading in BOOT_WIN_FILE where it is not there
     yet (a new boot, or none kept). A failed write is said; the next record reads and writes again."""
     b = boot_id()
     if b is None:
@@ -1849,7 +1850,7 @@ def win_boot_keep():
         planted_refusal("write boot-windows", BOOT_WIN_FILE)      # tests only
         write_private(BOOT_WIN_FILE, b + "\n")
     except OSError as e:
-        log(f"record: this boot's start could not be kept in {BOOT_WIN_FILE} ({e.strerror or e}); the next record reads "
+        log(f"{who}: this boot's start could not be kept in {BOOT_WIN_FILE} ({e.strerror or e}); the next record reads "
             "it and tries again")
 
 
@@ -4430,14 +4431,17 @@ def _record():
         log("record: the last revive's progress file could not be read, so which sessions it was starting is not "
             "known. These are not running and stay on the list a revive reads: "
             + ", ".join(display(r) for r in asked if r["session_id"] in failed))
-    not_started = []
+    not_started, (held, look) = [], held_back_now()
     for r in list(gone):
         sid = r["session_id"]
         if force or exits[sid] or print_run(r) or not (r.get("not_started_since") or sid in failed):
             continue
         gone.remove(r)
         if sid in failed:
-            if not unread_progress:
+            if sid in held:         # G3.72 (T325)
+                log(f"record: {display(r)}: the run at your sign-in holds it back, because it may be in use, and looks at it "
+                    f"once more by itself, {look}. It stays on the list a revive reads")
+            elif not unread_progress:
                 log(f"record: {display(r)}: a revive was to start it and it has not been seen running since. It stays "
                     "on the list a revive reads: `tardigrade revive` tries it again; `tardigrade record --force` "
                     "moves every session that is not running to the down list while another session runs, as one does "
@@ -6609,6 +6613,8 @@ def revive():
     stop = start_stop(who="revive")
     if stop:
         return stop
+    if WIN and not DRY:
+        win_boot_keep("revive")
     boot = "--boot" in ARGS
     if boot and not DRY:
         if manager_start()[0] == "unread":
@@ -7764,7 +7770,7 @@ def win_unopened(r, P):
     return holder, unknown
 
 
-def win_guard(r, P):
+def win_guard(r, P, again=False):
     """-> ("" or why this session is not started now, when that is over or None). G1.38's guard: a claude.exe of this
     account that Windows does not let this account open reads as another's, so a conversation written a moment ago may
     be in use out of sight. One written before this sign-in began is let through only where every claude.exe that
@@ -7803,7 +7809,8 @@ def win_guard(r, P):
             + (f" (process {which} is a Claude Code of this home that Windows does not let this run read, and which "
                "session it holds is not known: close it, or sign in where it runs)" if unknown else
                "" if seen_all else " (another Claude Code on this computer could not be read)")
-            + f". If nobody uses it, run revive again in {left} minute{'' if left == 1 else 's'}; it then starts",
+            + (f". This run looks at it once more by itself, not before {left} minute{'' if left == 1 else 's'} from now" if again else
+               f". If nobody uses it, run revive again in {left} minute{'' if left == 1 else 's'}; it then starts"),
             min(at, now) + WIN_GUARD_S)
 
 
@@ -8078,6 +8085,7 @@ def look_not_made(first, why):
         "back. Run revive to look again")
     out = dict(first, second_look=why, exit_code=1)
     out.pop("guarded_until", None)
+    out.pop("look_again", None)
     write_report(out)
     return 1
 
@@ -8087,6 +8095,7 @@ def both_looks(first, report):
     was = set(first["guarded"])
     out = dict(first)
     out.pop("guarded_until", None)
+    out.pop("look_again", None)
     for k, v in report.items():
         if isinstance(v, list) and k != "guarded":
             out[k] = list(first.get(k, [])) + v
@@ -8184,7 +8193,7 @@ def win_revive(boot, first=None, ids=()):
         if far:
             keep(r, far, "folder")
             continue
-        near, over = ("", None) if as_if_down else win_guard(r, P)
+        near, over = ("", None) if as_if_down else win_guard(r, P, boot and not first)
         if near:
             keep(r, near, "guarded")
             report["guarded_until"] = max(report.get("guarded_until") or 0, int(over or 0))
@@ -8214,6 +8223,8 @@ def win_revive(boot, first=None, ids=()):
             "sessions": {r["session_id"]: {"name": display(r), "state": "waiting", "place": ""} for r in todo}}
     for r in kept:
         prog["sessions"][r["session_id"]] = {"name": display(r), "state": "not_started", "place": ""}
+    if boot and not first and waits:        # G3.72 (T325): this run looks at them once more: the census says so meanwhile
+        prog.update(held=list(waits), held_until=int(report["guarded_until"]))
     write_progress(prog)
     quiet = float(CFG["settle_s"]) if TESTING else max(WIN_QUIET_S, float(CFG["settle_s"]))
     late = 10 * quiet if TESTING else WIN_START_S
@@ -8312,7 +8323,8 @@ def win_revive(boot, first=None, ids=()):
     if boot or (not want and not boot_run_can_come() and record_file_whole()):
         write_marker(("" if boot else "by hand ") + time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
     if any(f[3] == "up" for f in flight.values()):
-        log(f"every start is done; the sessions that came up are watched until loaded, until "
+        log((f"all starts but {len(waits)} (held back) are done" if prog.get("held") else "every start is done")
+            + "; the sessions that came up are watched until loaded, until "
             f"{time.strftime('%H:%M:%S', time.localtime(until))} at the latest")
     while any(f[3] == "up" for f in flight.values()) and time.time() < until:
         time.sleep(nap)
@@ -8362,6 +8374,8 @@ def win_revive(boot, first=None, ids=()):
     report.update(at=int(time.time()), boot=boot_id(), on_record=len(rows), began=int(began),
                   uptime_at_start=int(up_began), boot_run=boot, user_up_s=None, boot_wait_s=prog["boot_wait_s"],
                   whole_run=not want)
+    if prog.get("held"):
+        report["look_again"] = int(max(prog["held_until"], time.time()) + 1)
     log(f"revive: {len(came)} started, {len(report['skipped'])} already running, {len(report['failed'])} failed"
         + not_started_count(report)
         + (f", {len(report['left_out'])} never started (print-mode runs, folders left alone)" if report["left_out"] else ""))
@@ -8493,7 +8507,12 @@ NOT_STARTED = {"in_way": "a tmux session of that name is in the way", "unread": 
 
 
 def guarded_words(rep, n):
-    """the ten-minute guard's words in the count: what to do, and from when on (T238)"""
+    """the ten-minute guard's words in the count: what to do, and from when on (T238); while the sign-in run is to look
+    at them once more by itself, that and when (G3.72, T325)"""
+    at = float(rep.get("look_again") or 0)
+    if at + HELD_LATE_S > time.time():
+        return (("it" if n == 1 else "they") + f" may be in use; this run looks at {'it' if n == 1 else 'them'} once more at "
+                f"{time.strftime('%H:%M', time.localtime(at))}, nothing to do until then")
     left = -(-((rep.get("guarded_until") or 0) - time.time()) // 60)
     return (("it" if n == 1 else "they") + " may be in use; run revive again"
             + (f" in {int(left)} minute{'' if left == 1 else 's'}" if left > 0 else ""))
@@ -8803,6 +8822,9 @@ def census_data():
     # first question it has written no session file: nothing names it but this tool's own start mark. Up, never down
     not_loaded = [r for r in down if WIN and not r.get("ended") and win_still_up(r, PROCS_NOW[0])]
     down = [r for r in down if r not in not_loaded]
+    held_ids, held_look = held_back_now()       # G3.72 (T325): not running, and not for the person to start or let go now
+    held_back = [r for r in down if r["session_id"] in held_ids and not r.get("ended")]
+    down = [r for r in down if r not in held_back]
     # G2.75 (T171): read now. A down session whose folder is not there, or could not be reached, says so
     down = [dict(r, folder_why=folder_state(r)) if not r.get("ended") else r for r in down]
     # A name is not an identity (G3.7): a name that more than one session carries, running or on the record,
@@ -8849,6 +8871,7 @@ def census_data():
         "at": int(time.time()), "uptime_s": int(uptime_s()), "running": len(mine), "with_window": len(shown),
         "running_recorded": len(sessions_running(mine)),
         "hidden": len(hidden), "down": len(down), "up_not_loaded": len(not_loaded), "helpers": helpers,
+        "held_back": len(held_back), "held_back_look": held_look if held_back else "",
         # G3.51 (T216): where other accounts' processes are hidden from this one, their count is not read (null), never 0
         "other_users": None if hid else others, "other_users_why": hid,
         "left_alone": LEFT_ALONE[0],
@@ -8894,7 +8917,8 @@ def census_data():
                     for r in mine if r.get("by_hand")],
         "could_not_tell": len(untold),
         "sessions": {"hidden": hidden, "with_window": shown, "down": down, "coming_back": coming,
-                     "waiting_stopped": stopped, "could_not_tell": untold, "up_not_loaded": not_loaded},
+                     "waiting_stopped": stopped, "could_not_tell": untold, "up_not_loaded": not_loaded,
+                     "held_back": held_back},
     }
 
 
@@ -8908,6 +8932,26 @@ def down_during_restore(live_ids):
 
 def clock(t):
     return time.strftime("%H:%M", time.localtime(t))
+
+
+HELD_LATE_S = 60        # so long after its time a second look that has not begun is still taken to come
+
+
+def held_back_now():
+    """G3.72 (T325): the sessions the sign-in run on Windows holds back and looks at once more by itself, from its own
+    progress file, while that run is at work: (their ids, when it looks at them, in words), or (empty, "")"""
+    pr = progress_read()[1] if WIN else {}
+    ids, until = pr.get("held"), float(pr.get("held_until") or 0)
+    if not isinstance(ids, list) or not until or pr.get("boot") != boot_id() or not alive(int(pr.get("pid") or 0)):
+        return set(), ""
+    hm = lambda t: time.strftime("%H:%M", time.localtime(t))        # noqa: E731
+    if pr.get("done"):
+        at = max(until, float(pr.get("ended") or 0)) + 1
+        return (set(ids), f"at {hm(at)}") if time.time() < at + HELD_LATE_S else (set(), "")
+    last = float(pr.get("watch_until") or 0)
+    if not pr.get("starts_done"):
+        return set(ids), f"once its other starts are done, not before {hm(until)}"
+    return set(ids), f"at {hm(last)} at the latest" if last > until else f"at {hm(until + 1)}"
 
 
 def restore_now():
@@ -9044,7 +9088,8 @@ def census_lines():
     print(f"Windstorm Tardigrade census, {time.strftime('%Y-%m-%d %H:%M %Z')} (machine up {ago(d['uptime_s'])})")
     print(f"Running: {d['running']}   " + ("" if WIN else f"with a window: {d['with_window']}   "       # G3.60 (T241)
           f"hidden (no window open): {d['hidden']}   ") + (f"up, not loaded: {d['up_not_loaded']}   "
-                                                           if d["up_not_loaded"] else "") + f"down: {d['down']}")
+                                                           if d["up_not_loaded"] else "")
+          + (f"held back: {d['held_back']}   " if d["held_back"] else "") + f"down: {d['down']}")
     if d["waiting"]:
         print(f"Waiting for you: {d['waiting']} (a question or a dialog is open in the session)")
     rec = f"{ago(now - d['recorded_at'])} ago, {d['on_record']} session(s)" if d["recorded_at"] else "never"
@@ -9087,14 +9132,16 @@ def census_lines():
     pr = d["restore"]
     if pr:
         until = f" until {clock(pr['watch_until'])}" if pr.get("watch_until") else ""     # G2.86 (T218): the end it keeps
+        starts = f"All starts but {d['held_back']} are done (HELD BACK below)" if d["held_back"] else "Every start is done"
         print(f"A RESTORE IS RUNNING: {pr['back']} of {pr['total']} sessions back, since "
               f"{time.strftime('%H:%M', time.localtime(pr['began']))} ({ago(now - pr['began'])}). "
               + ("The others are on their way: do not start them by hand." if pr["back"] < pr["total"] and not pr.get("starts_done") else
-                 f"All are back; it is still watching them load (questions, notes, tabs){until}. Every start is done."
+                 f"All {'it started ' if d['held_back'] else ''}are back; it is still watching them load (questions, notes, "
+                 f"tabs){until}. {starts}."
                  if pr["back"] >= pr["total"] else
-                 (f"Every start is done; {d['up_not_loaded']} of the others run{'s and has' if d['up_not_loaded'] == 1 else ' and have'}"
+                 (f"{starts}; {d['up_not_loaded']} of the others run{'s and has' if d['up_not_loaded'] == 1 else ' and have'}"
                   " not loaded (UP, NOT LOADED below)"
-                  if d["up_not_loaded"] else "Every start is done; the others did not come back")
+                  if d["up_not_loaded"] else f"{starts}; the others did not come back")
                  + ("" if WIN else " (see `tardigrade report`)")
                  + ". It is still watching "
                  f"the ones that did load (questions, notes, tabs){until}."))
@@ -9196,6 +9243,13 @@ def census_lines():
         print("\nUP, NOT LOADED: a revive started Claude Code for each of these and it runs. It has not loaded: it stands "
               "at a question of its own, or is still loading. Look at its window; do not start it a second time.")
         for r in sorted(d["sessions"]["up_not_loaded"], key=lambda x: display(x).lower()):
+            print(f"  {display(r):<34} {r.get('cwd', '')}")
+    if d["held_back"]:      # G3.72 (T325)
+        it = "it" if d["held_back"] == 1 else "they"
+        print(f"\nHELD BACK: on the record, not running now, and not started yet because {it} may be in use ({it} "
+              f"{'was' if it == 'it' else 'were'} written in a short while ago). The run at your sign-in looks at "
+              f"{'it' if it == 'it' else 'them'} once more by itself, {d['held_back_look']}. Nothing to do until then.")
+        for r in sorted(d["sessions"]["held_back"], key=lambda x: display(x).lower()):
             print(f"  {display(r):<34} {r.get('cwd', '')}")
     table("DOWN: on the record, not running now", d["sessions"]["down"], down=True)
     told = d["sessions"].get("could_not_tell") or []

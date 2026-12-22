@@ -943,7 +943,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 530 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 532 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -998,7 +998,9 @@ system, as on Linux: a session inside WSL is counted there.
   session on. It starts a `claude.exe` (the one of Claude Code's own installer, or the one inside an npm install), never
   a script.
 - Where another account of the same computer runs Claude Code too, a session whose conversation was written in the last
-  10 minutes is left for a later run, because it may still be in use. Tardigrade says so and names it.
+  10 minutes is left for a later run, because it may still be in use. Tardigrade says so and names it. The run at your
+  sign-in looks at such a session once more by itself: until then the census lists it under HELD BACK, with the time of
+  that look, and there is nothing for you to do.
 - A session whose Claude Code ends right after its start, or whose window closes first, is not tried again by itself
   on Windows: the last lines name it, with GAVE UP or DOWN, and `revive` tries it again. `retry_min` and `retry_gap_s`
   count there only for reading the process list again.
