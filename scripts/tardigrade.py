@@ -904,11 +904,12 @@ def copy_line():
         return f"The copy installed on this computer, {os.path.join(INSTALL_DIR, 'tardigrade.py')}, could not be read: {what}."
     if said != "older":
         return ""
+    runs = "sign-in task" if WIN else "boot service"
     if CFG_READ["raw"] is not None:     # G5.45 (T167): the file reads, so what an older copy does with it was not seen whole
-        return (f"The copy installed on this computer is version {what}: if its boot service is on, a restart runs that copy, "
+        return (f"The copy installed on this computer is version {what}: if its {runs} is on, a restart runs that copy, "
                 "not this version, and whether that brings your sessions back is not known.")
     does, seen = ("starts", "") if what == "0.1.10.4" else ("may start", " (seen with version 0.1.10.4)")
-    return (f"The copy installed on this computer is version {what}: if its boot service is on, a restart runs that copy, "
+    return (f"The copy installed on this computer is version {what}: if its {runs} is on, a restart runs that copy, "
             f"not this version, and it {does} your sessions with the command line it ships with, whatever your settings "
             f"file holds{seen}.")
 
@@ -10447,12 +10448,16 @@ BOOT_DONE = ("its work for this boot is done (systemd says: active, exited); uni
              "tmux server it started lives in its group")
 
 
-def own_line(verb):
+def own_line(verb, script=""):
     """this tool's own command line for one verb, whole: a step a person can take while this file is there. It names
     the python that is running this file, never the bare word python3: where a person ran another python because
-    their python3 is older than the floor, a step with python3 in it would stop at the floor check."""
+    their python3 is older than the floor, a step with python3 in it would stop at the floor check. script: another
+    of this tool's own copies than the one that runs."""
     if WIN:         # for PowerShell (family rule 57): each path in single quotes, a quote in it doubled
-        py, me = (x.replace("'", "''") for x in (sys.executable, os.path.abspath(__file__)))
+        py = sys.executable
+        if os.path.basename(py).lower() == "pythonw.exe":       # the tasks run it: typed, it would show nothing at all
+            py = os.path.join(os.path.dirname(py), "python.exe")
+        py, me = (x.replace("'", "''") for x in (py, script or os.path.abspath(__file__)))
         return f"& '{py}' -I '{me}' {verb}"
     return f"{shlex.quote(sys.executable or 'python3')} -I {shlex.quote(os.path.abspath(__file__))} {verb}"
 
@@ -11468,7 +11473,8 @@ def plugin_facts():
     if not is_ours(script, "copy"):
         return dict(out, answer="no copy")
     out["installed"] = version_of(script)
-    m = re.fullmatch(r"(.+)/plugins/cache(?:/.+)?", setup_from())      # G5.25: both what 0.1.11 keeps and older
+    m = re.fullmatch(r"(.+)[\\/]plugins[\\/]cache(?:[\\/].+)?" if WIN else r"(.+)/plugins/cache(?:/.+)?",
+                     setup_from())      # G5.25: both what 0.1.11 keeps and older
     base = m.group(1) if m else os.path.join(HOME, ".claude")
     ans, x = plugin_registry(base)
     if ans == "unread":
@@ -11481,7 +11487,8 @@ def plugin_facts():
         if not m:
             return out          # a copy set up from a clone never had a row: a missing row says nothing
         return dict(out, answer="removed", line="Claude Code removed the Tardigrade plugin. What setup installed is "
-                    "still here: sessions are still brought back after a restart. To take it off: " + UNINSTALL_LINE)
+                    "still here: sessions are still brought back after a restart. To take it off: "
+                    + (own_line("uninstall", script) if WIN else UNINSTALL_LINE))
     out["rows"], out["base"] = x, base
     if len(x) > 1:
         return plugin_rows_facts(out, x)

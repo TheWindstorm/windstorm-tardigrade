@@ -20166,6 +20166,40 @@ class WindowsReviveReal(unittest.TestCase):
         self.assertRegex(out, r"(?m)^Down during the restore: two \(at \d\d:\d\d\): it started, then went down; it may have failed "
                               r"to load\.\r?$")
 
+    def test_G1_20_on_a_real_windows_a_session_whose_start_failed_stays_and_what_was_left_behind_is_said_as_read(self):
+        """A session whose start failed, on a real Windows: the record keeps it on the list the next revive reads, though its
+        process was made after this sign-in and is gone (G1.20), and that revive brings it back. A lock whose revive did not
+        finish is taken over with no cause guessed (G2.71). A prompt history that is not there is said so, and one that
+        cannot be read is said as that, with its cause (G2.54)."""
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        lock = os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "lock")
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp))
+        t = jload(lanes)
+        for r in t["lanes"]:
+            r["proc_created"], r["last_seen"] = time.time(), int(time.time())
+        jdump(t, lanes)
+        os.rename(self.claude, self.claude + ".away")
+        rc, out = self.revive()
+        self.assertEqual(rc, 10, out)
+        self.assertIn("(no history.jsonl in that folder)", out)
+        rc, out = self.revive(cmd="record")
+        self.assertEqual(rc, 0, out)
+        t = jload(lanes)
+        self.assertEqual((sorted(r["name"] for r in t["lanes"]), t["down"]), (["one", "two"], []), out)
+        os.rename(self.claude + ".away", self.claude)
+        os.makedirs(lock)
+        ended = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+        ended.wait()
+        boot = fread(os.path.join(os.path.dirname(lock), "boot-windows.txt")).strip()
+        with open(os.path.join(lock, "owner"), "w", newline="\n") as f:
+            f.write(f"{boot} {ended.pid}\n")
+        os.makedirs(os.path.join(self.home, ".claude", "history.jsonl"))
+        rc, out = self.revive()
+        self.assertIn("revive: a lock was left by a revive that did not finish; taking over", out)
+        self.assertRegex(out, r"the prompt history in .* could not be read \(PermissionError: ")
+        self.assertIn("count: started=2 LOADED=2", out)
+        self.assertEqual(rc, 0, out)
+
     def test_G2_68_on_a_real_windows_a_file_it_cannot_use_is_said_first_and_costs_no_session(self):
         """What is wrong beside the sessions, on a real Windows: a word a command does not read stops it (G2.72); a bad row
         of the record is named and left (G2.68); a newer version's row fields stay (G5.46); a lock folder with a
@@ -20251,10 +20285,10 @@ class WindowsSetupReal(unittest.TestCase):
         self.assertEqual(rc, 0, out[-300:])
         return sorted({m for m in re.findall(r'"\\([^"]*)"', out) if m.endswith(self.tag)})
 
-    def setup_run(self, *args, cmd="setup"):
+    def setup_run(self, *args, cmd="setup", script=SCRIPT):
         env = dict({k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_")}, USERPROFILE=self.home,
                    HOME=self.home, TARDIGRADE_TESTING="1", TARDIGRADE_FAKE_TASK_TAG=self.tag)
-        r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, cmd, *args], env=env, cwd=self.tmp, timeout=170,
+        r = subprocess.run([sys.executable, "-I", "-B", script, cmd, *args], env=env, cwd=self.tmp, timeout=170,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return r.returncode, r.stdout.decode("utf-8", "replace")
 
@@ -20399,6 +20433,122 @@ class WindowsSetupReal(unittest.TestCase):
             self.assertIn("Tardigrade's two scheduled tasks are deleted, and its installed copy was not here.", out)
             self.assertEqual(fread(os.path.join(launch, "my-notes.txt")), "mine\n")
             self.assertFalse(os.path.exists(os.path.join(self.home, ".local", "share")), out)
+        finally:
+            for n in self.mine():
+                self.ask("/Delete", "/TN", n, "/F")
+
+    def test_G5_10_on_a_real_windows_what_setup_census_and_uninstall_say_of_the_copy_the_plugin_and_a_start_unread(self):
+        """What setup, the census and uninstall say of the installed copy, on a real Windows. A session whose process was
+        made before this sign-in stays on the record through setup (G5.9, G5.40). Setup from a script older than the copy
+        stops and changes nothing, but for --downgrade (G5.10); of an older copy only what is known is said (G5.45). The
+        plugin taken away in Claude Code is said, with the step (G3.19). A task that is not there is a no, whatever the
+        settings say (G3.33, G3.56). Where this start cannot be read nothing is recorded, no session is called down and
+        setup does not say it is set up (G5.61, G5.62). A python that is none is a stop (G5.26). Uninstall twice is safe
+        (G5.12), and the testing setting alone changes nothing (G5.15)."""
+        ver = re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1)
+        base = os.path.join(self.home, ".claude")
+        plug = os.path.join(base, "plugins", "cache", "some-marketplace", "windstorm-tardigrade", ver, "scripts", "tardigrade.py")
+        os.makedirs(os.path.dirname(plug))
+        shutil.copyfile(SCRIPT, plug)
+        key, registry = "windstorm-tardigrade@some-marketplace", os.path.join(base, "plugins", "installed_plugins.json")
+        jdump({"version": 2, "plugins": {key: [{"scope": "user", "version": ver}]}}, registry)
+        cfg = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        lanes = os.path.join(os.path.dirname(cfg), "lanes.json")
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        boot = os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "boot-windows.txt")
+        os.makedirs(os.path.dirname(cfg))
+        row = {"name": "before", "session_id": "b" * 8 + "-aaaa-4aaa-8aaa-" + "b" * 12, "cwd": self.tmp, "model": "",
+               "effort": "", "mode": "default", "add_dirs": [], "flags": [], "dropped": [], "host": "terminal",
+               "tmux_socket": "", "tmux_session": "", "config_dir": "", "token_keys": [], "token_print": "", "account": "",
+               "carry_env": {}, "last_seen": 1000, "proc_created": 1000.0}
+        jdump({"version": 1, "recorded_at": 1000, "boot": "1", "lanes": [row], "down": []}, lanes)
+        jdump({"python": os.path.join(self.home, "none", "python.exe")}, cfg)
+        was = self.tree()
+        rc, out = self.setup_run()
+        self.assertEqual((rc, self.tree(), self.mine()), (1, was, []), out)
+        self.assertIn("NOT set up: the tasks would run with ", out)
+        os.remove(cfg)
+
+        def census(**kw):
+            rc, out = self.setup_run(cmd="census", **kw)
+            self.assertNotIn("Traceback", out)
+            return out
+
+        def installed_says(v):
+            with open(copy, "w", encoding="utf-8", newline="\n") as f:
+                f.write(edited(fread(SCRIPT), (VERSION_LINE, f'VERSION = "{v}"'), ("starts_nothing", "x7313")))
+        try:
+            rc, out = self.setup_run(script=plug)
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"Installed copy: version {ver} now; before this setup: none.", out)
+            self.assertEqual([r["name"] for r in jload(lanes)["lanes"]], ["before"], out)
+            self.assertIn("1 session(s) on the record are not running. Setup leaves them as they are: run tardigrade revive.", out)
+            self.assertIn("Comes back after a reboot: not known yet: no record has run here.", census())
+            rc, out = self.setup_run(cmd="record")
+            self.assertEqual((rc, [r["name"] for r in jload(lanes)["lanes"]]), (0, ["before"]), out)
+            out = census()
+            self.assertIn("Comes back after a reboot: yes, after you sign in to Windows", out)
+            self.assertNotIn("removed the Tardigrade plugin", out)
+            jdump({"version": 2, "plugins": {}}, registry)
+            out = census()
+            gone = [x for x in out.splitlines() if "Claude Code removed the Tardigrade plugin." in x]
+            self.assertTrue(len(gone) == 1 and gone[0].rstrip().endswith("uninstall") and f"-I '{copy}'" in gone[0], out)
+            self.assertIn("Comes back after a reboot: yes, after you sign in to Windows", out)
+
+            installed_says("99.0.1")
+            was, laid = self.tree(), fread(copy)
+            for words in ((), ("--dry-run",)):
+                rc, out = self.setup_run(*words)
+                self.assertEqual((rc, self.tree(), fread(copy)), (1, was, laid), out)
+                self.assertIn(f"NOT set up: the installed copy is version 99.0.1, and this script is the older version {ver}.", out)
+            rc, out = self.setup_run("--downgrade")
+            self.assertEqual((rc, fread(copy)), (0, fread(SCRIPT)), out)
+            self.assertIn(f"Installed copy: version {ver} now; before this setup: version 99.0.1.", out)
+
+            good = jload(cfg)
+            installed_says("0.1.9")
+            jdump(dict(good, claude_command=7313), cfg)
+            out = census()
+            self.assertIn("The copy installed on this computer is version 0.1.9: if its sign-in task is on, a restart runs that "
+                          "copy, not this version, and whether that brings your sessions back is not known.", out)
+            jdump({k: v for k, v in good.items() if k != "auto_revive"}, cfg)      # setup's own marker is not what is read
+            shutil.copyfile(SCRIPT, copy)
+            self.assertIn("Comes back after a reboot: yes, after you sign in to Windows", census())
+            name = [n for n in self.mine() if "revive" in n][0]
+            xml = self.ask("/Query", "/TN", name, "/XML")[1]
+            self.assertIn(os.path.join(os.path.dirname(sys.executable), "python").lower(), xml.lower())    # G5.26
+            self.assertEqual(self.ask("/Delete", "/TN", name, "/F")[0], 0)
+            self.assertIn("Comes back after a reboot: NO: ", census())
+            rc, out = self.setup_run()
+            self.assertEqual(rc, 0, out)
+
+            laid = fread(lanes)
+            with open(boot, "w") as f:
+                f.write("no number\n")
+            rc, out = self.setup_run(cmd="record")
+            self.assertEqual((rc, fread(lanes)), (3, laid), out)
+            out = census()
+            self.assertNotRegex(out, r"(?m)^(Running: \d|DOWN: )")
+            self.assertIn("holds no boot time", out)
+            rc, out = self.setup_run()
+            self.assertEqual(rc, 1, out)
+            self.assertNotIn("Windstorm Tardigrade is set up.", out)
+            self.assertTrue(re.search("(?m)^NOT set up: ", out), out)
+            os.remove(boot)
+            rc, out = self.setup_run()
+            self.assertEqual(rc, 0, out)
+
+            os.remove(os.path.join(self.home, "tardigrade-test-home"))
+            r = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "census"], capture_output=True, encoding="utf-8",
+                               env=dict(os.environ, USERPROFILE=self.home, HOME=self.home, TARDIGRADE_TESTING="1"), timeout=60)
+            self.assertIn("found TARDIGRADE_TESTING and ignored it: there is no test marker", r.stderr)
+            with open(os.path.join(self.home, "tardigrade-test-home"), "w", encoding="utf-8") as f:
+                f.write(MARK_TEXT + "\n")
+            for said in ("Tardigrade is off this computer: ", "Tardigrade is already off this computer: "):
+                rc, out = self.setup_run(cmd="uninstall")
+                self.assertEqual((rc, self.mine(), os.path.exists(copy)), (0, [], False), out)
+                self.assertIn(said, out)
+            self.assertTrue(os.path.exists(lanes), "the record is the person's")
         finally:
             for n in self.mine():
                 self.ask("/Delete", "/TN", n, "/F")
@@ -20790,6 +20940,50 @@ class WindowsRecordReal(unittest.TestCase):
         self.assertEqual(fread(lanes), kept)
         self.assertNotRegex(said["census"], r"(?m)^Running: \d")
         self.assertIn("so it starts nothing now", said["revive"])
+
+    def test_G2_61_on_a_real_windows_a_name_is_read_whole_a_closed_folder_ends_nothing_and_a_standstill_is_said(self):
+        """Three reads of the record and the census, on a real Windows. A name that holds U+2028 and U+0085 is one name on
+        one row (G2.61). A session whose folder this account may not read ends no command and stays on the record (G5.82).
+        Where the sign-in's start cannot be read (planted) and the boot window is past, the record stands still and the
+        census says since when and the step (G3.41); a whole revive by hand ends that, one for a single session does not
+        (G1.25)."""
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        self.cfg()
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        sids = [n * 8 + "-aaaa-4aaa-8aaa-" + n * 12 for n in "12"]
+        name, shut = "one" + chr(0x2028) + "two" + chr(0x85) + "three", os.path.join(self.tmp, "shut", "deeper")
+        os.makedirs(shut)
+        for sid, cwd, nm in ((sids[0], self.tmp, name), (sids[1], shut, "closed")):
+            self.plant(self.start_claude().pid, sid, cwd, time.time(), name=nm)
+        win_deny(self, shut, "RA")
+        win_deny(self, os.path.dirname(shut), "RD")
+        for cmd in ("record", "census"):
+            rc, out = self.run_tool(cmd)
+            self.assertEqual(rc, 0, out)
+            self.assertNotIn("Traceback", out)
+        self.assertEqual(sorted((r["session_id"], r["name"], r["cwd"]) for r in jload(lanes)["lanes"]),
+                         [(sids[0], name, self.tmp), (sids[1], "closed", shut)])
+        self.assertRegex(out, r"(?m)^Running: 2   down: 0\r?$")
+
+        cfg = os.path.join(os.path.dirname(lanes), "config.json")
+        jdump(dict(jload(cfg), auto_revive=True), cfg)
+        tg = self.tool()
+        said = []
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_WIN_SESSION="1"), \
+                mock.patch.object(tg.WinApi, "logon_time", lambda api: (None, "planted")):
+            for cmd, args in ((tg.census, []), (tg.revive, ["--only", sids[0]]), (tg.census, []), (tg.revive, []),
+                              (tg.census, [])):
+                tg.load_cfg()
+                tg.ARGS[:], tg.DRY = args, False
+                text = io.StringIO()
+                with redirect_stdout(text):
+                    cmd()
+                said.append(text.getvalue())
+        for n, still in ((0, True), (2, True), (4, False)):
+            self.assertEqual("The record has stood still since " in said[n], still, (n, said))
+        self.assertIn("A whole revive ends it:", said[0])
 
     def test_G2_117_on_a_real_windows_a_flag_with_an_equals_sign_and_every_add_dir_come_back(self):
         """T322 on a real Windows: the words are read from the running claude.exe's own command line, and the dry run shows
@@ -22891,6 +23085,34 @@ def filed_problems(rows):
     return out
 
 
+def windows_problems(rows, version, tests, readme):
+    """why a row's 'windows_test' is not a word the gate takes. From 0.1.12, the first version for Windows, every row due in
+    `version` or before it (a filed one is due in none) says what stands for it there: WINDOWS: with a test the runner
+    collects, or seen, with where; NOT ON WINDOWS: with the README's own words; ONLY LINUX OR MAC: or ONLY MENTIONS: with
+    the reason. Whether a test named here really ran on Windows is read from the Windows run's own log, not here."""
+    import re
+    text, out = " ".join(readme.split()), []
+    for r in rows:
+        word = r.get("windows_test") or ""
+        if not word:
+            if (0, 1, 12) <= version and Promises.v(r["ship_in"]) <= version and not filed(r):
+                out.append(f"{r['id']}: due in {r['ship_in']} and nothing says how it stands on Windows")
+            continue
+        for part in word.split("; and "):
+            m = re.fullmatch(r"(WINDOWS|NOT ON WINDOWS|ONLY LINUX OR MAC|ONLY MENTIONS): (.+)", part)
+            kind, said = m.groups() if m else ("", "")
+            if kind == "WINDOWS" and not said.startswith("seen, "):
+                bad = [x for x in said.split(", ") if x not in tests]
+                if bad:
+                    out.append(f"{r['id']}: no such test: {', '.join(bad)}")
+            elif kind == "NOT ON WINDOWS":
+                if not re.fullmatch('"[^"]{15,}"', said) or said[1:-1] not in text:
+                    out.append(f"{r['id']}: the README does not say {said}")
+            elif not kind or len(said) < 15:
+                out.append(f"{r['id']}: 'windows_test' is no word the gate takes: {part[:60]}")
+    return out
+
+
 class Promises(unittest.TestCase):
     """PROMISES.json holds what real machines, and the people using them, showed must change, and the version
     each change is due in. A lesson is a gate, not a note: these tests refuse a version while a promise due in it
@@ -22914,6 +23136,22 @@ class Promises(unittest.TestCase):
                 self.assertTrue(r.get(k), f"{r.get('id')}: '{k}' is empty")
             self.assertIn(r["owner"], ("person", "maintainer"), r["id"])
             self.assertIn(f"| {r['codon']} |", self.plan, f"{r['id']}: codon {r['codon']} is not in the plan")
+
+    def test_PROMISES_from_0_1_12_every_due_row_says_how_it_stands_on_windows(self):
+        readme = fread(os.path.join(ROOT, "README.md"))
+        self.assertEqual(windows_problems(self.rows, self.version, self.tests, readme), [])
+        row = next(dict(r) for r in self.rows if r["ship_in"] == "0.1.12" and not filed(r))
+        for version, word, right in (
+                ((0, 1, 12), "", False), ((0, 1, 11, 1), "", True), ((0, 1, 12), "WINDOWS: test_that_is_not_there", False),
+                ((0, 1, 12), "WINDOWS: " + sorted(self.tests)[0], True), ((0, 1, 12), "WINDOWS", False),
+                ((0, 1, 12), "WINDOWS: seen, a Windows 11 laptop, its log's sum", True), ((0, 1, 11, 1), "maybe", False),
+                ((0, 1, 12), 'NOT ON WINDOWS: "words that this README does not hold"', False),
+                ((0, 1, 12), 'NOT ON WINDOWS: "Not yet on Windows: nothing is typed into a session."', True),
+                ((0, 1, 12), "ONLY LINUX OR MAC: it is about tmux", True), ((0, 1, 12), "ONLY MENTIONS: ", False)):
+            with self.subTest(word=word, version=version):
+                self.assertEqual(not windows_problems([dict(row, windows_test=word)], version, self.tests, readme), right)
+        self.assertEqual(windows_problems([dict(row, windows_test="", filed="By the maintainer's word, 2026-12-22: x")],
+                                          (0, 1, 12), self.tests, readme), [])
 
     def test_PROMISES_a_lesson_not_taken_is_written_down_with_its_reason(self):
         for d in jload(os.path.join(ROOT, "PROMISES.json")).get("declined", []):

@@ -943,7 +943,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 522 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 526 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -1007,6 +1007,8 @@ system, as on Linux: a session inside WSL is counted there.
   login, with no line that says so. A session under a `CLAUDE_CONFIG_DIR` of its own is not written down. `env_file` is
   added to each session, as on Linux.
 - The settings about tmux, Herdr, the wake-up note and the trust question change nothing on Windows.
+- No desktop note says that a restore begins or ends: the census says so while it runs, and `on_done` runs a command of
+  yours at its end. How the task at your sign-in last ended is not read either: the census goes by the last record.
 - Who else can write Tardigrade's folders is not read on Windows yet; on Linux and macOS setup and the census say so.
 - **If `claude` is not found** after Claude Code's own installer: it asks you to add its folder to your PATH by hand
   (seen on Claude Code 2.1.346). Open System Properties, Environment Variables, Edit User PATH, New, add
