@@ -4468,6 +4468,21 @@
    "issue": 353,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T317",
+   "seen": "2026-12-22, on one Linux machine with many sessions (Claude Code 2.1.355): 26 of its 111 live sessions carried a name ending \"(Branch)\" or \"(Branch N)\", a name nobody gave. Each was a copy of an earlier conversation, by the mark Claude Code writes on a copy's first lines (\"forkedFrom\"), and the name the session had before stood in the earlier conversation. Tardigrade's record held the new name in 26 of 26 rows, so a revive would have brought all of them back under it, and the README says a session comes back with the name you gave it. Kind FALSE. 61 such copies were made on 8 days (2026-12-10 to 2026-12-22). 5 were made on 2026-12-22: 3 of them 6 to 48 s after their process started, where a program of the machine's keeper answers Claude Code's question \"This session belongs to another account\" with its choice to copy the conversation and go on (matched by the time and by that program's own text; the screen was not seen); 2 in processes that had run since the day before, cause not known. For the older 56 the cause is a guess. The keeper gave 25 of the 26 their names back by /rename, and the record held those 25 at its next pass (read 2026-12-22T14:38:11Z).",
+   "promise": "Where the conversation of a session is a copy of one on the record, and its name ends \"(Branch)\" or \"(Branch N)\", the record keeps the name it had before beside the new one, through a copy of a copy too. The census says so in one line with the step (/rename and that name, in that session). A revive starts the session with the name from before. Nothing is kept or passed where the original runs beside the copy (a branch a person made), where the conversation carries no mark of a copy, or once the session has another name. Three answers: a copy, not a copy, could not be read (said once, with why). Tests, red first: one copy, a copy of a copy, a branch beside its original, a name with those words that is no copy, and one that cannot be read.",
+   "codon": "G2.116",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_116_a_copied_conversation_keeps_the_name_the_session_had_before",
+   "proven": "",
+   "proof_owed": "on a stock Linux virtual machine with the real Claude Code: a copy that holds its own \"(Branch)\" title, started with --name and --resume, shows the name from before.",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

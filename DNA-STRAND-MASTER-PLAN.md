@@ -317,6 +317,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G2.113 | Due in 0.1.13 (T309). On Windows a revived session gets the wake-up note once, loaded and idle, by a road read on a seat first; proven only with a signed-in seat. | Not built yet. |
 | G2.114 | Due in 0.1.13 (T310). On Windows `trust on` answers the trust question for a session Tardigrade brought back, in its own folder, once a seat read says when it shows. | Not built yet. |
 | G2.115 | Due in 0.1.13 (T314). On Windows `wait` says launch plays its part there; the README line says the same. | Not built yet. |
+| G2.116 | Due in 0.1.12 (T317; kind FALSE). Where Claude Code copied a session's conversation and named the copy "... (Branch)", the record keeps the name the session had before beside it, the census says it with the /rename step, and a revive starts the session with it. Not where the original runs beside it, nor where the conversation is no copy; where that could not be read it is said once. | `test_G2_116_a_copied_conversation_keeps_the_name_the_session_had_before`, `test_G2_116_a_name_the_person_gave_since_ends_the_name_from_before` |
 
 ### G3 Census: say what is running and what is not
 

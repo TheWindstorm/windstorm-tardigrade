@@ -505,6 +505,11 @@ may not open, a line cut by a power cut), it passes no name and says so in the l
 message became its name, type `/rename` and the name in that session. A session with no name on the record gets none,
 and its first message may then name it.
 
+**A session whose conversation Claude Code copied:** at some of its questions Claude Code can copy the conversation
+and go on in the copy, which it names "... (Branch)". From 0.1.12 the record keeps the name the session had before,
+the census says so with the step (type `/rename` and that name in the session), and a revive starts the session with
+it. A branch you made yourself is left as it is while its original still runs beside it.
+
 **After a crash:** if more than half of your sessions vanish at the same moment (a tmux server that died, a
 terminal program closed with everything in it), Tardigrade does not take that for you ending them. They stay on
 the record for 12 hours, the census says so, and `tardigrade revive` brings them back.
@@ -911,7 +916,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 497 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 499 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

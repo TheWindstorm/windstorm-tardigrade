@@ -28,6 +28,12 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **A session whose conversation Claude Code copied keeps the name it had (T317).** Claude Code can copy a session's
+  conversation and go on in the copy, for example at its question about a session that belongs to another account; the
+  copy is then named "... (Branch)". Seen on one machine: 26 of 111 live sessions had lost their names that way, and
+  the record held the lost name. Now the record keeps the name from before beside it, the census says so with the step
+  (`/rename` and that name), and a revive starts the session with it. A branch you made yourself, whose original still
+  runs, is left as it is. Where the conversation cannot be read, the record says so once and keeps no other name.
 - **A revived session keeps the name it showed: the wake-up note no longer becomes its name (T289, #341).** Seen on a
   Linux machine with many sessions: of 23 sessions revived with the note, the 4 whose conversation held no title each
   took a new name after the restart, 3 of them the note's opening words. A conversation with no title takes its first

@@ -6615,6 +6615,78 @@ class Revive(Base):
                       "is not passed to it, and its first message may become its name. If that happens, type /rename and "
                       "the name in that session.", said[0])
 
+    def test_G2_116_a_copied_conversation_keeps_the_name_the_session_had_before(self):
+        """T317: Claude Code can copy a session's conversation and go on in the copy, which it names "... (Branch)". Seen
+        2026-12-22: 26 of the 111 live sessions of one machine had lost their names so, and the record held the lost
+        name in 26 of 26 rows. The record keeps the name from before beside it, the census says it with the step, and a
+        revive starts the session with it. Not for a branch whose original still runs, nor for a name with those words
+        whose conversation is no copy; where that could not be read it is said."""
+        def fork(sid, of, *more):
+            head = {"type": "system", "forkedFrom": {"sessionId": of, "messageUuid": "m"}} if of else {"type": "system"}
+            self.titled(sid, json.dumps(head) + "\n", *more)
+        title = json.dumps({"type": "custom-title", "customTitle": "One Lane (Branch)"}) + "\n"
+        self.cfg({"stagger_s": 0, "settle_s": 1})
+        first = [self.start_lane(f"a{n}", x) for n, x in enumerate(("One Lane", "Two Lane", "Shut Lane"))]
+        beside = self.start_lane("b0", "Side Lane")
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        for row in self.launches():
+            if row["sid"] in first:
+                self.kill(row["pid"])
+        one = self.start_lane("c0", "One Lane (Branch)")
+        fork(one, first[0], title)
+        mid = str(uuid.uuid4())         # a copy of a copy, the first copy gone before any record saw it
+        fork(mid, first[1])
+        two = self.start_lane("c1", "Two Lane (Branch 2)")
+        fork(two, mid)
+        shut = self.start_lane("c2", "Shut Lane (Branch)")
+        fork(shut, first[2])
+        mine = self.start_lane("c3", "Plan (Branch)")
+        fork(mine, "")
+        side = self.start_lane("c4", "Side Lane (Branch)")
+        fork(side, beside)
+        with open(os.path.join(self.home, ".claude", "projects", "-work", shut + ".jsonl"), "w") as f:
+            f.write('{"forkedFrom": {"sess\n')
+        out = self.tg("record", "--force")[1]           # the three ended ones are let go: no crash
+        kept = {r["session_id"]: r.get("name_before") for r in self.table()["lanes"]}
+        self.assertEqual(kept, {beside: None, one: "One Lane", two: "Two Lane", shut: None, mine: None, side: None}, out)
+        self.assertIn("One Lane (Branch): Claude Code copied its conversation and gave the copy this name; the name it had "
+                      "before, One Lane, is kept beside it", out)
+        self.assertIn("Shut Lane (Branch): whether its conversation is a copy could not be read (a line of it is cut), so no "
+                      "name it had before is kept", out)
+        out = self.tg("record")[1]                  # said once, kept for good
+        self.assertNotIn("copied its conversation", out)
+        self.assertNotIn("is a copy could not be read", out)
+        self.assertEqual({r["session_id"]: r.get("name_before") for r in self.table()["lanes"]}, kept)
+        self.assertEqual(self.tg("record", "--force")[0], 0)
+        line = ("Name changed by a copy: {0} (Branch{1}): Claude Code copied this session's conversation and named the copy so. "
+                "Before that its name was {0}. To give it back now, type /rename {0} in that session; a revive gives it back "
+                "by itself.")
+        said = [x for x in self.tg("census")[1].split("\n") if x.startswith("Name changed by a copy")]
+        self.assertEqual(sorted(said), [line.format("One Lane", ""), line.format("Two Lane", " 2")])
+        self.assertEqual(sorted(json.loads(self.tg("census", "--json")[1])["names_changed_by_a_copy"]), sorted(said))
+        self.reboot()
+        n = len(self.launches())
+        out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)[1]
+        new = {x["sid"]: x["argv"] for x in self.wait_launches(n + 6)[n:]}
+        for sid, name in ((one, "One Lane"), (two, "Two Lane")):
+            self.assertEqual(new[sid][-4:], ["--name", name, "--resume", sid], out)
+
+    def test_G2_116_a_name_the_person_gave_since_ends_the_name_from_before(self):
+        """T317: once the session has another name, the one kept beside it is gone; and a --name flag among the session's
+        own flags takes the name from before, never the copy's"""
+        tg = self.load_tool()
+        row = {"session_id": "c" * 8, "name": "One Lane (Branch)", "flags": [], "config_dir": ""}
+        had = dict(row, name_before="One Lane")
+        self.assertEqual(tg.name_before(row, had, {}, set()), ("One Lane", ""))
+        self.assertEqual(tg.name_before(dict(row, name="New Lane"), had, {}, set()), ("", ""))
+        for name in ("One Lane(Branch)", "One (Branch) Lane", "One Lane (Branch x)", "", None):
+            self.assertEqual(tg.name_before(dict(row, name=name), had, {}, set()), ("", ""), name)
+        for flags, want in ((["--name", "x"], ["--name", "One Lane"]), (["-n", "x"], ["-n", "One Lane"]),
+                            (["--name=x"], ["--name=One Lane"])):
+            r = dict(had, flags=flags, mode="default")
+            self.assertEqual(tg.flags_of(r), want)
+            self.assertEqual(tg.name_words(r), [])
+
     def test_G2_101_a_title_is_found_wherever_it_stands_and_an_unread_conversation_is_never_one_without(self):
         """T289: the read's three answers. A title at the start of a long conversation, across the places where the read
         begins a new piece, and behind one line longer than a piece is found; the words of a title record inside a

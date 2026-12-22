@@ -1184,7 +1184,7 @@ ROW_KEYS = ("name", "session_id", "cwd", "model", "effort", "mode", "add_dirs", 
             "tmux_session", "herdr_tab", "herdr_workspace", "config_dir", "token_keys", "token_print", "account",
             "carry_env", "last_seen", "mount", "mount_unread", "flags_unread", "proc_created", "env_read", "login_seen",
             "login_changed", "env_unread_since", "unread_at", "not_started_since", "not_started_why", "lost_since",
-            "untold_since", "down_since", "ended", "ended_at")
+            "untold_since", "down_since", "ended", "ended_at", "name_before", "name_before_unread")
 NEWEST_IS_MINE = [False]        # setup puts this version in the newest one's place: a word of the person's (setup --downgrade)
 
 
@@ -4224,6 +4224,8 @@ def _record():
         labels = herdr_labels()
     table_labels = tsv_labels() if CFG.get("tsv_path") else {}
     rows, used = [], set()
+    # G2.116 (T317): every row the record knows by its id, and the ids that run now
+    known, running = {x["session_id"]: x for x in old["down"] + old["lanes"]}, {x["session_id"] for x in mine}
     for r in mine:
         if r.get("unread"):
             # G1.17 (T54): its own session file could not be read. Its row stays as it was, marked with the time
@@ -4283,6 +4285,13 @@ def _record():
             if not o.get("flags_unread"):
                 log(f"record: {display(r)}: its command line could not be read ({r['flags_unread']}); its start flags "
                     "are marked unread on the record, never taken as none")
+        before, before_why = name_before(r, o, known, running)      # G2.116 (T317)
+        if before and before != o.get("name_before"):
+            log(f"record: {display(r)}: Claude Code copied its conversation and gave the copy this name; the name it had "
+                f"before, {before}, is kept beside it")
+        if before_why and before_why != o.get("name_before_unread"):
+            log(f"record: {display(r)}: whether its conversation is a copy could not be read ({before_why}), so no name it "
+                "had before is kept")
         rows.append({
             "name": r["name"], "session_id": r["session_id"], "cwd": r["cwd"], "model": r["model"],
             "effort": r["effort"], "mode": r["mode"], "add_dirs": r["add_dirs"], "flags": r["flags"],
@@ -4294,6 +4303,8 @@ def _record():
             # G2.75 (T171): the volume its folder was on when last seen, so a start tells "not mounted" from "gone"
             **({"mount": r["mount"]} if r.get("mount") else {}),
             **({"mount_unread": r["mount_unread"]} if r.get("mount_unread") else {}),     # G5.82 (T284)
+            **({"name_before": before} if before else {}),      # G2.116 (T317)
+            **({"name_before_unread": before_why} if before_why else {}),
             **({"flags_unread": r["flags_unread"]} if r.get("flags_unread") else {}),     # G1.38 (T237)
             **({"proc_created": r["proc_created"]} if r.get("proc_created") else {}),     # G1.38 (T237), W1
         })
@@ -4551,14 +4562,80 @@ def flags_of(r):
     extra = [str(x) for x in (r.get("flags") or [])]
     for k, x in enumerate(extra):      # the name it has now: a session renamed since it started keeps the new one
         if r.get("name") and x in ("-n", "--name") and k + 1 < len(extra):
-            extra[k + 1] = r["name"]
+            extra[k + 1] = r.get("name_before") or r["name"]        # G2.116 (T317): never the copy's "(Branch)" name
         elif r.get("name") and x.startswith("--name="):
-            extra[k] = "--name=" + r["name"]
+            extra[k] = "--name=" + (r.get("name_before") or r["name"])
     return flags + extra
 
 
 def has_name_flag(r):
     return any(x in ("-n", "--name") or str(x).startswith("--name=") for x in (r.get("flags") or []))
+
+
+COPY_NAME = re.compile(r"\s\(Branch(?: [0-9]+)?\)$")    # what Claude Code puts behind the name of a copied conversation
+
+
+def copied_from(r):
+    """G2.116 (T317): the session id this conversation was copied from. Claude Code writes it ("forkedFrom") on the first
+    lines of a copy (by the fourth line in 61 of 61 copies on one machine). -> (id or "", why it could not be read or "")"""
+    base = os.path.join(r.get("config_dir") or os.path.join(HOME, ".claude"), "projects")
+    why = ""
+    try:
+        for d in os.listdir(base):
+            try:
+                with open(os.path.join(base, d, r["session_id"] + ".jsonl"), "rb") as f:
+                    lines = f.read(1 << 18).split(b"\n")[:-1]        # whole lines only
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError as e:
+                why = unread_why(e)
+                continue
+            for line in lines[:50]:
+                if b'"forkedFrom"' not in line:
+                    continue
+                try:
+                    x = json.loads(line)
+                except (ValueError, RecursionError):
+                    why = "a line of it is cut"
+                    continue
+                x = x.get("forkedFrom") if isinstance(x, dict) else None
+                if isinstance(x, dict) and isinstance(x.get("sessionId"), str) and x["sessionId"]:
+                    return x["sessionId"], ""
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        why = unread_why(e)
+    return "", why
+
+
+def name_before(r, o, table, running):
+    """G2.116 (T317): Claude Code can copy a session's conversation and go on in the copy (its question about another
+    account does), and the copy is then named "... (Branch)": a name nobody gave. -> (the name the session had before, why
+    that could not be told). o: the session's own row on the record. Kept while it still has such a name; nothing where
+    the original runs beside it (a branch a person made), or where the original is not on the record."""
+    if not COPY_NAME.search(r.get("name") or ""):
+        return "", ""
+    if o.get("name_before"):
+        return o["name_before"], ""
+    at, steps = r, 0
+    while steps < 9:        # a copy of a copy: back to the first one the record knows by a name of its own
+        steps += 1
+        sid, why = copied_from(at)
+        if not sid or sid in running:
+            return "", why
+        row = table.get(sid) or {}
+        name = row.get("name_before") or row.get("name") or ""
+        if name and not COPY_NAME.search(name):
+            return name, ""
+        at = {"session_id": sid, "config_dir": row.get("config_dir") or at.get("config_dir")}
+    return "", ""
+
+
+def name_lost_line(r):
+    """G2.116 (T317): the census's line for a session whose name Claude Code changed when it copied the conversation"""
+    return (f"Name changed by a copy: {display(r)}: Claude Code copied this session's conversation and named the copy so. "
+            f"Before that its name was {r['name_before']}. To give it back now, type /rename {r['name_before']} in that "
+            "session; a revive gives it back by itself.")
 
 
 TITLES = ("custom-title", "ai-title")       # Claude Code's own title records (2.1.353): one it or the person gave
@@ -4620,14 +4697,16 @@ def name_words(r):
     """G2.101 (T289): the words that give a session its name at the start. A conversation that holds a title keeps it
     by itself. One that holds none takes its first message as its name, and after a restart that message is the wake
     note: so it is started with the name it showed. Where that could not be told, nothing is passed (name_untold)."""
-    if not r.get("name") or has_name_flag(r) or not (r.get("fresh") or title_read(r)[0] == "none"):
+    if not r.get("name") or has_name_flag(r):
         return []
-    return ["--name", r["name"]]
+    if r.get("name_before"):        # G2.116 (T317): the title a copy holds is the "(Branch)" one: the name before it goes
+        return ["--name", r["name_before"]]
+    return ["--name", r["name"]] if r.get("fresh") or title_read(r)[0] == "none" else []
 
 
 def name_untold(r):
     """the line for a session whose name is not passed because its conversation could not be read, or "" """
-    if not r.get("name") or has_name_flag(r) or r.get("fresh"):
+    if not r.get("name") or has_name_flag(r) or r.get("fresh") or r.get("name_before"):
         return ""
     st, why = title_read(r)
     return (f"{display(r)}: whether its conversation holds a title could not be read ({why}), so its name is not passed "
@@ -8833,6 +8912,7 @@ def census_lines():
     d["settings_said"] = settings_lines()
     d["record_rows_unusable"] = bad_rows_line("census")         # T140
     d["left_off_record"] = [left_off_line(u) for u in LEFT_OFF]
+    d["names_changed_by_a_copy"] = [name_lost_line(r) for r in read_table()["lanes"] if r.get("name_before")]    # G2.116
     folders = open_folder_lines()
     d["open_folders"] = folders[1:]
     places = setup_places()
@@ -8869,6 +8949,8 @@ def census_lines():
         print(d["record_rows_unusable"])
     for line in d["left_off_record"]:
         print("Not on the record: " + line)
+    for line in d["names_changed_by_a_copy"]:       # G2.116 (T317)
+        print(line)
     if d.get("service_manager_unread"):
         print("  W" + manager_unread_line(d["service_manager_unread"])[1:])
     if d["next_step_line"]:         # a step's command stands last on a line of its own
