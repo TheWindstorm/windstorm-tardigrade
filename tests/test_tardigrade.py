@@ -9712,7 +9712,7 @@ class Census(Base):
         src = fread(SCRIPT)
         i = src.index("A RESTORE IS RUNNING")
         self.assertIn('if pr["back"] < pr["total"] and not pr.get("starts_done") else', src[i:i + 400])
-        self.assertIn("All are back; it is still watching them load", src[i:i + 600])
+        self.assertIn("are back; it is still watching them load", src[i:i + 600])
         notes = fread(os.path.join(self.home, "notes.log")).splitlines()
         self.assertEqual(len(notes), 2, out)
         self.assertTrue(notes[0].startswith("Bringing back 2 session(s)"), notes)
@@ -17757,8 +17757,12 @@ class FakeWin:
         o = self.procs[pid][2] if pid in self.procs else "unread"
         return o, ("OpenProcessToken failed (Windows error 1008: a planted refusal)" if o == "unread" else "")
 
+    me = ("alive", 1700000000.125)      # this process, where a test has not planted it: its run's own number and time
+
     def state(self, pid):
         self.asked.append(("state", pid))
+        if pid == os.getpid() and pid not in self.procs:
+            return self.me
         if pid not in self.procs:
             return "gone", None
         st, made = self.procs[pid][3], self.procs[pid][4]
@@ -18615,9 +18619,8 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                         tg.__file__ = os.path.join(self.tmp, "gone", "tardigrade.py")
                     if world == "taken":
                         os.mkdir(lock)
-                        self.put(os.path.join(lock, "owner"), f"{tg.boot_id()} {os.getpid()} {tg.life()}\n")
-                with contextlib.ExitStack() as stack, mock.patch.object(tg.time, "sleep", sleep), \
-                        mock.patch.object(tg, "alive", lambda pid: True):
+                        self.put(os.path.join(lock, "owner"), f"{tg.boot_id()} {os.getpid()} {tg.life()} {fake.me[1]!r}\n")
+                with contextlib.ExitStack() as stack, mock.patch.object(tg.time, "sleep", sleep):
                     rc, out = self.revive(tg, *(["--boot"] if boot else []))
                 tabs = [w[-1] for w, _, _ in self.starts(fake, "tab")]
                 self.assertRegex(out, r"1 not started: it may be in use; this run looks at it once more at \d\d:\d\d, nothing to "
@@ -18685,7 +18688,7 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
 
                 def guard(*a):
                     fake.ticks -= 3                     # the clock is set 3 s forward while the run is at work
-                    with mock.patch.object(tg, "alive", lambda pid: True), contextlib.redirect_stdout(io.StringIO()) as said:
+                    with contextlib.redirect_stdout(io.StringIO()) as said:
                         lock = os.path.join(state, "lock")
                         seen.append((tg.take_lock(lock, os.path.join(lock, "owner")), said.getvalue()))
                     return real(*a)
@@ -18715,7 +18718,7 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})], logon=now - 5)
         fake.procs[640] = (4, "claude.exe", "other", "alive", now - 900, ["claude.exe"])
         self.conversation(self.SID["2"], now - 130)
-        seen, real, at_work = {}, time.sleep, [True]
+        seen, real = {}, time.sleep
         lasts = "Nothing to do until then."
 
         def sleep(s):
@@ -18735,11 +18738,11 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
             with contextlib.redirect_stdout(said):
                 tg.record()
             seen["record"], seen["after record"] = said.getvalue(), census()
-            at_work[0] = False
+            fake.me = ("gone", None)
             seen["gone"] = census()
-            at_work[0] = True
+            del fake.me
             self.conversation(self.SID["2"], now - 700)
-        with mock.patch.object(tg.time, "sleep", sleep), mock.patch.object(tg, "alive", lambda pid: at_work[0]):
+        with mock.patch.object(tg.time, "sleep", sleep):
             rc, out = self.revive(tg, "--boot")
         self.assertEqual(rc, 0, out)
         look = f"at {seen['at']}"
@@ -18781,6 +18784,116 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         first = out.split("one more look at")[0]
         self.assertIn("all starts but 1 (held back) are done; the sessions that came up are watched until loaded, until ", first)
         self.assertNotIn("every start is done", first)
+
+    RUN_WORLDS = {      # the process that has the number a run wrote down (900, made at T) -> what may be said of that run
+        "at work": (("System", None, "alive", 0), True), "another program has its number": (("notepad.exe", None, "alive", 300), False),
+        "another account's program has it": (("notepad.exe", "other", "unread", 0), False), "gone": (None, False),
+        "its process could not be read": (("pythonw.exe", "unread", "unread", 0), "a planted refusal"),
+        "no time was written": (("pythonw.exe", None, "alive", 0), "when that run's process was made was not written down")}
+
+    def left_by_a_run(self, fake, world, made):
+        """plants, in place of process 900, what this world has -> the time that run wrote down"""
+        got = self.RUN_WORLDS[world][0]
+        fake.procs.pop(900, None)
+        if got:
+            fake.procs[900] = (4, got[0], got[1], got[2], made + got[3], [])
+        return None if world == "no time was written" else made
+
+    def test_G3_72_on_windows_a_run_that_was_ended_or_is_late_holds_no_session_back_in_the_census(self):
+        """T325, found by reading its first cure: "at work" was the same boot and a number that is taken, and Windows gives
+        numbers out again. A sign-in run ended while it held a session back, its number then another program's: the census
+        went on saying "looks at it once more ... Nothing to do until then", with no end. The number counts only with the
+        time its process was made; one that could not be told is said as that; and a time that has gone by is never said
+        as still to come, whether that run is there or not."""
+        now = time.time()
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})], logon=now - 900)
+        os.makedirs(self.state, exist_ok=True)
+
+        def census():
+            tg.PROCS_NOW[:], tg.PANES_NOW[:] = [], []
+            got = io.StringIO()
+            with contextlib.redirect_stdout(got):
+                tg.census()
+            return got.getvalue()
+
+        def progress(world, **more):
+            made = self.left_by_a_run(fake, world, now - 800.25)
+            jdump(dict({"pid": 900, "made": made, "boot": tg.boot_id(), "began": int(now - 800), "uptime_at_start": 60,
+                        "total": 1, "back": 1, "done": False, "starts_done": True, "boot_run": True, "user_up_s": None,
+                        "boot_wait_s": 45, "watch_until": int(now + 200), "held": [self.SID["2"]],
+                        "held_until": int(now + 300), "sessions": {}}, **more), tg.progress_path())
+            return census()
+        for world, (_, told) in self.RUN_WORLDS.items():
+            for done in (False, True):
+                with self.subTest(world, done=done):
+                    out = progress(world, done=done, ended=int(now - 100) if done else None)
+                    self.assertEqual("Nothing to do until then" in out, told is True, out)
+                    self.assertIn("held back: 1   down: 1" if told is True else "down: 2", out)
+                    self.assertEqual("A RESTORE IS RUNNING" in out, told is True and not done, out)
+                    line = (f"was read, and whether process 900 is still the revive that wrote its number down could not be told "
+                            f"({told}): whether a restore is running now")
+                    self.assertEqual(line in out, isinstance(told, str), out)
+        for name, more in {"it watches": {"watch_until": int(now - 90)}, "it waits": {"done": True, "ended": int(now - 700)}}.items():
+            with self.subTest("the named time has gone by", name=name):
+                out = progress("at work", held_until=int(now - 90), **more)
+                self.assertNotIn("HELD BACK", out)
+                self.assertNotIn("Nothing to do until", out)
+                self.assertIn("down: 2", out)
+        out = progress("at work", starts_done=None, back=0, held_until=int(now - 90))
+        self.assertIn("looks at it once more by itself, once its other starts are done.", out)
+        self.assertNotIn("not before", out)
+
+    def test_G2_120_on_windows_a_lock_left_by_a_run_holds_nothing_back_once_its_number_is_another_programs(self):
+        """T326: the revive's lock names its run by the process number, and Windows gives numbers out again. A run ended
+        before it was done (its console closed, a sign-out) left its lock; once another program had its number, every
+        revive of that boot said "another revive is running (lock); nothing done", the next sign-in's too, the record was
+        skipped as if starts were under way, and uninstall waited. Now the lock holds the time that process was made: only
+        the run itself holds it, and one that could not be told is said as that, with nothing started."""
+        now = time.time()
+        tg, fake = self.ready([("1", "one", self.work, {})], logon=now - 900)
+        lock = os.path.join(self.state, "lock")
+        owner = os.path.join(lock, "owner")
+        os.makedirs(self.state, exist_ok=True)
+        made = now - 800.25
+        # the run writes its own number down with the time, in the lock and in the progress file, and reads itself back
+        with self.subTest("what it writes"), contextlib.redirect_stdout(io.StringIO()):
+            self.assertIs(tg.take_lock(lock, owner), True)
+            self.assertEqual(fread(owner), f"{tg.boot_id()} {os.getpid()} {tg.life()} {fake.me[1]!r}\n")
+        self.assertEqual(tg.lock_not_ours(lock), "")
+        tg.free_lock(lock)
+        for world, (_, told) in self.RUN_WORLDS.items():
+            with self.subTest(world):
+                wrote = self.left_by_a_run(fake, world, made)
+                os.makedirs(lock)
+                self.put(owner, f"{tg.boot_id()} 900 {tg.life()}" + (f" {wrote!r}" if wrote else "") + "\n")
+                jdump({"pid": 900, "made": wrote, "boot": tg.boot_id(), "began": int(made), "done": False, "total": 1,
+                       "back": 0, "sessions": {}}, tg.progress_path())
+                n = len(self.starts(fake, "tab"))
+                going, holding = tg.run_going(), tg.revive_holding()
+                said = self.run_record(tg)[1]
+                rc, out = self.revive(tg)
+                started = len(self.starts(fake, "tab")) - n
+                if told is False:
+                    self.assertEqual((going, holding, rc, started), (False, 0, 0, 1), out)
+                    self.assertIn("a lock was left by a revive that did not finish (it was ended before it finished); taking "
+                                  "over", out)
+                    self.assertNotIn("record: skipped", said)
+                    self.assertFalse(os.path.exists(lock))
+                    self.assertEqual(jload(tg.progress_path())["made"], fake.me[1])
+                elif told is True:
+                    self.assertEqual((going, holding, rc, started), (True, 900, 0, 0), out)
+                    self.assertIn("another revive is running (lock); nothing done", out)
+                    self.assertIn("record: skipped (a revive is starting sessions", said)
+                else:
+                    why = f"whether process 900 is still the revive that wrote its number down could not be told ({told})"
+                    self.assertEqual((going, holding, rc, started), (why, why, 3, 0), out)
+                    self.assertIn(f"revive: its lock {lock} is there, and {why}; no session is started. If no revive is "
+                                  f"running, move {lock} out of {self.state}, then run revive again.", out)
+                    self.assertIn("record: skipped (whether a revive is starting sessions could not be told", said)
+                shutil.rmtree(lock, ignore_errors=True)
+                for pid in [p for p in fake.procs if p > 100]:      # what this world's revive started is gone again
+                    del fake.procs[pid]
+                shutil.rmtree(os.path.join(self.home, ".claude", "sessions"), ignore_errors=True)
 
     def test_G2_90_on_windows_with_no_windows_terminal_or_a_tab_that_never_answers_a_console_opens_and_one_copy_runs(self):
         """Windows Terminal missing: a console window with the same words. A tab that never runs launch: a console after
@@ -18955,7 +19068,7 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         self.assertIn("UP, NOT LOADED: a revive started Claude Code for each of these and it runs.", text)
         self.assertNotIn("DOWN: on the record", text)
         # while the restore watches them: it does not say that they did not come back
-        pr = {"pid": 4, "boot": tg.boot_id(), "began": int(time.time()), "total": 2, "back": 0, "done": False,
+        pr = {"pid": 4, "made": fake.procs[4][4], "boot": tg.boot_id(), "began": int(time.time()), "total": 2, "back": 0, "done": False,
               "starts_done": True, "sessions": {}}
         jdump(pr, tg.progress_path())
         text = census()
@@ -20951,6 +21064,43 @@ class WindowsRecordReal(unittest.TestCase):
         self.assertTrue(0 < w.ticks_s() < 20 * 365 * 86400, w.ticks_s())
         at, why = w.logon_time()
         self.assertTrue(at is not None and at < time.time(), why)
+
+    def test_G2_120_on_a_real_windows_a_lock_is_held_by_the_run_that_took_it_and_not_by_its_number(self):
+        """T326, on a real Windows: a program that runs has the number a left lock names. With the time that program was
+        made the lock is held; with another time it is one left behind and is taken over; with none it could not be told.
+        Once the program has ended it is left behind. This run's own lock carries its own time."""
+        self.cfg()
+        tg = self.tool()
+        tg.load_cfg()
+        c = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)"])
+        self.addCleanup(c.wait)
+        self.addCleanup(c.kill)
+        time.sleep(0.5)
+        st, made = tg.winapi().state(c.pid)
+        self.assertEqual(st, "alive", made)
+        tg.win_boot_keep()
+        lock = os.path.join(tg.STATE, "lock")
+        owner = os.path.join(lock, "owner")
+
+        def take(more):
+            shutil.rmtree(lock, ignore_errors=True)
+            os.makedirs(lock)
+            with open(owner, "w", encoding="ascii") as f:
+                f.write(f"{tg.boot_id()} {c.pid} {tg.life()}{more}\n")
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                return tg.run_going(), tg.take_lock(lock, owner), said.getvalue()
+        going, took, said = take(f" {made!r}")
+        self.assertEqual((going, took), (True, 0), said)
+        self.assertIn("another revive is running (lock); nothing done", said)
+        going, took, said = take(f" {made - 60!r}")
+        self.assertEqual((going, took), (False, True), said)
+        self.assertEqual(fread(owner).split()[-1], repr(tg.winapi().state(os.getpid())[1]))
+        going, took, said = take("")
+        self.assertEqual((isinstance(going, str), took), (True, 3), said)
+        c.kill()
+        c.wait()
+        going, took, said = take(f" {made!r}")
+        self.assertEqual((going, took), (False, True), said)
 
     def test_G1_38_on_windows_the_one_lock_is_held_against_a_second_taker(self):
         tg = self.tool()

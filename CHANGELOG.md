@@ -37,7 +37,14 @@ Not yet released, for 0.1.12:
 - **On Windows, a session the run at your sign-in holds back is no longer listed as DOWN while that run is to look at it
   again (T325).** The census said "Every start is done" with starts still to come, and gave the step that takes such a
   session off the record. Now it is HELD BACK, with the time of the next look and "Nothing to do until then". The record's
-  line and the run's own last line say the same. Seen on a real Windows 11.
+  line and the run's own last line say the same. Once that run has gone, or the time it named has gone by, they are DOWN
+  with the steps as before. The fault was seen on a real Windows 11.
+- **On Windows, a lock that a revive left behind no longer counts as held because another program has its process number
+  (T326).** Windows soon gives a number out again. A revive that was ended before it was done (its window closed, a sign-out)
+  left its lock; once any other program had its number, each later revive before the next restart said "another revive is
+  running" and brought nothing back, the record was not written any more, and uninstall waited. Now the lock and the
+  progress file hold the time that process was made too. Where whether it still runs cannot be told, Tardigrade says so
+  and starts nothing. Found by reading.
 - **On Windows, a revive keeps the start of this boot before it writes anything by it (T237).** Only the record did, and
   after a restart the run at your sign-in is at work first. Where Windows set its clock right meanwhile, that run's lock
   read as one left from before the restart, and a revive typed then could have started a second copy.

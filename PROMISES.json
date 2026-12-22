@@ -4761,7 +4761,7 @@
   {
    "id": "T325",
    "seen": "2026-12-22, on a real Windows 11 laptop, a standard account: the run at the sign-in had started one of three sessions and held two back, because their conversations had been written to minutes before; it looked at them again by itself 11 minutes later and brought both back. In between the census said \"Every start is done\", listed the two under DOWN, and gave as the step the command that takes every session that is not running off the record. Kind FALSE: two starts were still to come, and a person who took that step would have let go two sessions that were about to come back. Not in 0.1.11.1, which has no such wait, and on Linux and a Mac no run holds a session back this way.",
-   "promise": "On Windows, while the run at the sign-in holds sessions back because they may be in use and is to look at them once more: the census counts and lists them as HELD BACK, never as down, with the time of that look and \"Nothing to do until then\"; \"every start is done\" is said only when no start is left; no step that lets them go is given for them; the record's line and that run's own last line say the same. Once they run they are running; once that run has gone without bringing them back they are down, with the steps as before. `census --json`: `held_back`.",
+   "promise": "On Windows, while the run at the sign-in holds sessions back because they may be in use and is to look at them once more: the census counts and lists them as HELD BACK, never as down, with the time of that look and \"Nothing to do until then\"; \"every start is done\" is said only when no start is left; no step that lets them go is given for them; the record's line and that run's own last line say the same. That run is taken to be at work only where the process with its number was made at the time the run wrote down; where that cannot be told the census says so, and a time that has gone by is never said as still to come. Once they run they are running; once that run has gone without bringing them back they are down, with the steps as before. `census --json`: `held_back`.",
    "codon": "G3.72",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
@@ -4770,6 +4770,22 @@
    "proven": "",
    "windows_test": "",
    "proof_owed": "on a real Windows, at a sign-in: the census read while the run at the sign-in holds a session back.",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T326",
+   "seen": "2026-12-22, found by the maintainer reading the cure of T325: on Windows a revive's lock and its progress file named the run by its process number alone, and Windows gives numbers out again soon. Shown with a stand-in for the Windows calls: a revive that was ended before it was done had left its lock, and another program had its number: a revive said \"another revive is running (lock); nothing done\" and started nothing. Read in the code: the run at the next sign-in before a restart does the same; the record is skipped as if starts were under way, so a session opened after that is not on it and does not come back; the census says that a restore is running; uninstall waits. Kinds LOSES and FALSE. Not in a release: 0.1.12 is the first for Windows.",
+   "promise": "On Windows a revive is taken to be running only where the process that has its number was made at the time that run wrote down, in its lock and in its progress file. Where another program, or a program of another account, has the number, that run has ended: its lock is one left behind and is taken over, the record goes on, the census names no restore, and uninstall and let-go do not wait for it. Where it cannot be told, that is said with why, nothing is started, let go or removed, and the record is kept as it was.",
+   "codon": "G2.120",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_120_on_windows_a_lock_left_by_a_run_holds_nothing_back_once_its_number_is_another_programs",
+   "proven": "",
+   "windows_test": "WINDOWS: test_G2_120_on_a_real_windows_a_lock_is_held_by_the_run_that_took_it_and_not_by_its_number",
+   "proof_owed": "on a real Windows, at a sign-in: the run at the sign-in ended by its task or by a sign-out while its lock stands, and what the census, the record and the next revive say then.",
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""

@@ -2192,6 +2192,28 @@ def alive(pid):
         return False
 
 
+def run_made():
+    """G2.120 (T326): on Windows, when this process was made, as run_alive reads it back for a run that wrote its number
+    down; None where it could not be read, and elsewhere"""
+    st, made = winapi().state(os.getpid()) if WIN else ("", None)
+    return made if st == "alive" else None
+
+
+def run_alive(pid, made):
+    """G2.120 (T326): DOES THE RUN THAT WROTE THIS NUMBER DOWN STILL RUN -> True, False, or why that could not be told.
+    Windows soon gives a process number out again, so there the number counts only with the time its process was made,
+    which the run wrote beside it. Of a process this account may not open, the number is another account's: the run has
+    ended."""
+    if not WIN:
+        return alive(pid)
+    st, got = winapi().state(pid)
+    if st == "gone" or (st == "unread" and winapi().owner(pid)[0] == "other"):
+        return False
+    if st == "unread":
+        return got
+    return got == made if isinstance(made, (int, float)) else "when that run's process was made was not written down"
+
+
 def kids_of(P):
     kids = {}
     for p, (pp, _, _) in P.items():
@@ -3782,8 +3804,8 @@ def starts_finished():
     """G3.6, T37: the running revive has done every start (none is waiting to be started, retried or seen up).
     What it still waits for after that (loading, notes, tabs) does not hold the record back."""
     pr = read_json(os.path.join(STATE, "progress.json"), {})
-    return (isinstance(pr, dict) and pr.get("boot") == boot_id() and alive(int(pr.get("pid") or 0))
-            and bool(pr.get("starts_done") or pr.get("done")))
+    return (isinstance(pr, dict) and pr.get("boot") == boot_id() and bool(pr.get("starts_done") or pr.get("done"))
+            and run_alive(int(pr.get("pid") or 0), pr.get("made")) is True)
 
 
 def run_going():
@@ -3791,6 +3813,9 @@ def run_going():
     could not be told (lock_holder)"""
     state, got = lock_holder()
     return True if state == "held" else got if state == "unread" else False
+
+
+RUN_UNTOLD = "whether process {pid} is still the revive that wrote its number down could not be told ({why})"
 
 
 def lock_holder():
@@ -3826,27 +3851,31 @@ def lock_holder():
     if not text.strip():
         return "free", 0
     try:
-        o_boot, o_pid, _ = owner_fields(text)
+        o_boot, o_pid, _, made = owner_fields(text)
     except ValueError:
         return "unread", "its owner file could not be read as Tardigrade writes it"
     pid, boot = int(o_pid), boot_id()
-    if pid == os.getpid() or not alive(pid):
+    runs = pid != os.getpid() and run_alive(pid, made)
+    if not runs:
         return "free", 0
     if not o_boot or boot is None:      # G5.61 (T202): a boot not read on either side tells no boot apart
         return "unread", ("its owner's boot could not be read when it was written" if not o_boot else
                           "this machine's boot could not be read")
-    return ("held", pid) if o_boot == boot else ("free", 0)
+    if o_boot != boot:
+        return "free", 0
+    return ("held", pid) if runs is True else ("unread", RUN_UNTOLD.format(pid=pid, why=runs))      # G2.120 (T326)
 
 
 def owner_fields(text):
     """G2.71 (T155): the lock's owner file, "<boot id> <pid> <life>" (0.1.11), or "<boot id> <pid>" (before it, where
-    the life is ""). G5.61 (T202): the boot id is "" where the run that wrote it could not read it (0.1.10.4 on a Mac
+    the life is ""); on Windows with when that process was made as a fourth field (G2.120, T326; None where there is
+    none). G5.61 (T202): the boot id is "" where the run that wrote it could not read it (0.1.10.4 on a Mac
     whose sysctl could not be run wrote " <pid>"). Fields are cut at single spaces, as take_lock writes them. Anything
     else raises ValueError."""
     f = text[:-1].split(" ") if text.endswith("\n") else text.split(" ")
-    if len(f) not in (2, 3) or not f[1].isdigit() or any(c.isspace() for x in f for c in x):
+    if len(f) not in (2, 3, 4) or not f[1].isdigit() or any(c.isspace() for x in f for c in x):
         raise ValueError(text[:40])
-    return f[0], f[1], (f[2] if len(f) == 3 else "")
+    return f[0], f[1], (f[2] if len(f) > 2 else ""), (float(f[3]) if len(f) > 3 else None)
 
 
 def display(r):
@@ -6744,8 +6773,9 @@ def take_lock(lock, owner, who="revive"):
         cause = ""
         try:
             with open(owner) as f:
-                o_boot, o_pid, o_life = owner_fields(f.read())
-            if not o_boot and alive(int(o_pid)):
+                o_boot, o_pid, o_life, made = owner_fields(f.read())
+            runs = run_alive(int(o_pid), made)
+            if not o_boot and runs:
                 # G5.61 (T202): written by a revive that could not read this machine's start, its process running:
                 # whether it is this boot's cannot be told, so whose the lock is cannot be either. Never "the person's".
                 done = "no session is started" if who == "revive" else "nothing was let go"
@@ -6753,7 +6783,12 @@ def take_lock(lock, owner, who="revive"):
                     f"process {o_pid} still runs, so whose the lock is could not be told; {done}. If no revive is "
                     f"running (the census names one that is), move {lock} out of {STATE}, then run {who} again.")
                 return 3
-            stale = o_boot != boot_id() or not alive(int(o_pid))
+            stale = o_boot != boot_id() or not runs
+            if not stale and runs is not True:      # G2.120 (T326): three answers, never "another revive is running"
+                log(f"{who}: its lock {lock} is there, and {RUN_UNTOLD.format(pid=o_pid, why=runs)}; "
+                    + ("no session is started" if who == "revive" else "nothing was let go") + ". If no revive is running, "
+                    f"move {lock} out of {STATE}, then run {who} again.")
+                return 3
             if not o_boot:          # its process is gone; which boot it ran in is not known, so no cause is said
                 pass
             elif o_boot != boot_id():
@@ -6780,7 +6815,8 @@ def take_lock(lock, owner, who="revive"):
     planted_refusal("lock_owner", owner)
     # G2.71 (T155): the life too. G3.40 (T147): written whole (a new file, flushed, renamed over), never in place, so
     # an owner file is ours whole or not there; a stray "owner.new" from a write cut off is ours too (lock_not_ours)
-    write_whole(owner, f"{boot_id()} {os.getpid()} {life()}\n", 0o600)
+    made = run_made()       # G2.120 (T326)
+    write_whole(owner, f"{boot_id()} {os.getpid()} {life()}" + ("" if made is None else f" {made!r}") + "\n", 0o600)
     return True
 
 
@@ -8217,7 +8253,7 @@ def win_revive(boot, first=None, ids=()):
             log(NOT_SHOWN)
         say_unlooked(unlooked)
         return 0
-    prog = {"pid": os.getpid(), "boot": boot_id(), "began": int(began), "uptime_at_start": int(up_began),
+    prog = {"pid": os.getpid(), "made": run_made(), "boot": boot_id(), "began": int(began), "uptime_at_start": int(up_began),
             "total": len(todo), "back": 0, "done": False, "boot_run": boot, "user_up_s": None,
             "boot_wait_s": int(float(CFG["boot_wait_s"])),
             "sessions": {r["session_id"]: {"name": display(r), "state": "waiting", "place": ""} for r in todo}}
@@ -8806,7 +8842,7 @@ def census_data():
     told = going is not None
     stopped = [] if going or not told else coming        # a waiting screen left by a restore that is no longer running
     coming = coming if going or not told else []
-    progress_unread = "" if told else progress_read()[2]
+    progress_unread = "" if told else progress_read()[2] or RUN_UNSURE[0]
     down += [r for r in listed if r not in standing]
     # G3.16: a session started new under a new id (Claude Code had no conversation for it) runs in its old tmux
     # session, under its old name. Its old id is not down: the lane is up, and the next record takes the new id.
@@ -8892,7 +8928,7 @@ def census_data():
         "down_list_print": len([r for r in down if r.get("down_since") and r.get("ended") == "print-run"]),
         "auto_revive": bool(CFG["auto_revive"]), "recorded_at": table.get("recorded_at", 0),
         "on_record": len(table["lanes"]), "last_revive": read_report(),
-        "not_kept": not_kept, "replaced": replaced, "coming_back": len(coming), "waiting_stopped": len(stopped), "restore": going, "restore_unread": progress_unread, "same_name": same_name,
+        "not_kept": not_kept, "replaced": replaced, "coming_back": len(coming), "waiting_stopped": len(stopped), "restore": going, "restore_unread": progress_unread, "restore_untold": "" if told else RUN_UNSURE[0], "same_name": same_name,
         "herdr_not_running": herdr_wait_now(),
         "unread": [{"name": display(r), "session_id": r["session_id"], "why": r["unread"],
                     "since": int(next((x.get("unread_at") or 0 for x in table["lanes"]
@@ -8942,25 +8978,40 @@ def held_back_now():
     progress file, while that run is at work: (their ids, when it looks at them, in words), or (empty, "")"""
     pr = progress_read()[1] if WIN else {}
     ids, until = pr.get("held"), float(pr.get("held_until") or 0)
-    if not isinstance(ids, list) or not until or pr.get("boot") != boot_id() or not alive(int(pr.get("pid") or 0)):
+    if not isinstance(ids, list) or not until or run_of(pr) is not True:
         return set(), ""
-    hm = lambda t: time.strftime("%H:%M", time.localtime(t))        # noqa: E731
-    if pr.get("done"):
-        at = max(until, float(pr.get("ended") or 0)) + 1
-        return (set(ids), f"at {hm(at)}") if time.time() < at + HELD_LATE_S else (set(), "")
+    hm, gone_by = (lambda t: time.strftime("%H:%M", time.localtime(t))), (lambda t: time.time() >= t + HELD_LATE_S)
+    if not pr.get("done") and not pr.get("starts_done"):
+        return set(ids), "once its other starts are done" + ("" if gone_by(until) else f", not before {hm(until)}")
     last = float(pr.get("watch_until") or 0)
-    if not pr.get("starts_done"):
-        return set(ids), f"once its other starts are done, not before {hm(until)}"
-    return set(ids), f"at {hm(last)} at the latest" if last > until else f"at {hm(until + 1)}"
+    at = max(until, float(pr.get("ended") or 0)) + 1 if pr.get("done") else max(until + 1, last)
+    if gone_by(at):         # never a time that has gone by as one to come, however that run stands
+        return set(), ""
+    return set(ids), f"at {hm(at)}" + ("" if pr.get("done") or last <= until + 1 else " at the latest")
+
+
+RUN_UNSURE = [""]       # G2.120 (T326): why restore_now could not tell whether that run still runs, or ""
+
+
+def run_of(pr):
+    """does the run that wrote this progress still run, in this boot -> True, False, or why it could not be told"""
+    return pr.get("boot") == boot_id() and run_alive(int(pr.get("pid") or 0), pr.get("made"))
 
 
 def restore_now():
     """the restore running now, from its own progress file, or {} when none is. G5.76 (T275): None where that file
-    could not be read: whether one runs cannot be told"""
+    could not be read: whether one runs cannot be told. G2.120 (T326): None too where it was read and whether its run
+    still runs could not be told, one that waits for its second look included (RUN_UNSURE says why)"""
+    RUN_UNSURE[0] = ""
     got, pr, _ = progress_read()
     if got == "unread":
         return None
-    if pr.get("done") or pr.get("boot") != boot_id() or not alive(int(pr.get("pid") or 0)):
+    waits = pr.get("held") and time.time() < max(float(pr.get(k) or 0) for k in ("held_until", "ended")) + HELD_LATE_S
+    runs = (not pr.get("done") or bool(waits)) and run_of(pr)
+    if isinstance(runs, str):
+        RUN_UNSURE[0] = RUN_UNTOLD.format(pid=pr.get("pid"), why=runs)
+        return None
+    if pr.get("done") or not runs:
         return {}
     return {k: pr.get(k) for k in ("began", "total", "back", "uptime_at_start", "boot_run", "user_up_s", "boot_wait_s",
                                    "starts_done", "watch_until")}
@@ -9148,8 +9199,9 @@ def census_lines():
         if began_text(pr):
             print(f"  This boot's restore {began_text(pr)}.")
     elif d.get("restore_unread"):       # G5.76 (T275): never "no restore is running" over a file that was not read
-        print(f"The restore's progress file {progress_path()} could not be read ({d['restore_unread']}): whether a restore "
-              "is running now, and which sessions it is bringing back, cannot be told.")
+        print(f"The restore's progress file {progress_path()} "
+              + (f"was read, and {d['restore_untold']}" if d.get("restore_untold") else f"could not be read ({d['restore_unread']})")
+              + ": whether a restore is running now, and which sessions it is bringing back, cannot be told.")
     for x in d["down_during_restore"]:
         print(f"Down during the restore: {x['name']} (at {clock(x['at'])}): it started, then went down; it may have "
               "failed to load." + ("" if WIN else " `tardigrade report` has the restore's account."))
