@@ -12245,6 +12245,11 @@ def uninstall():
         print("These are Tardigrade's, but they could not be removed:")
         for x in failed:
             print(f"  {x}")
+        # T59: the step is one that works. The copy that runs this may have gone with the rest: its line runs no more
+        print("Next step: cure what is said beside each, then " + (
+              f"run uninstall again: {own_line('uninstall')}" if os.path.isfile(os.path.abspath(__file__)) else
+              "delete each of them yourself. The installed copy that ran this is gone with the rest, so the same line "
+              "cannot run again."))
     if untold:      # G5.79 (T281): neither removed nor kept: not read
         print("Could not be read, so uninstall does not say these are removed:")
         for x in untold:

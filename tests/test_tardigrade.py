@@ -13538,6 +13538,28 @@ end(0)
             self.assertNotIn("Tardigrade is off this computer", out)
             self.assertNotIn("  " + os.path.join(ud, "windstorm-tardigrade-revive.service") + "\n",
                              out[out.index("Removed:"):out.index("Kept")] if "Removed:" in out else "")
+            # the step, taken as it is printed: this script is still there, so its own line runs again
+            step = "Next step: cure what is said beside each, then run uninstall again: "
+            self.assertIn(step, out)
+            line = out.split(step, 1)[1].splitlines()[0]
+            r = subprocess.run(["/bin/sh", "-c", line], capture_output=True, text=True, env=self.env, timeout=120)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("Tardigrade is off this computer", r.stdout)
+            # the installed copy ran it and went with the rest: its line cannot run again, so the step is by hand
+            rc, out = self.tg("setup")
+            self.assertEqual(rc, 0, out)
+            os.chmod(ud, 0o500)
+            r = subprocess.run([sys.executable, "-I", copy, "uninstall"], capture_output=True, text=True, env=self.env,
+                               timeout=120)
+            os.chmod(ud, 0o700)
+            self.assertEqual((r.returncode, os.path.exists(copy)), (1, False), r.stdout + r.stderr)
+            self.assertIn("Next step: cure what is said beside each, then delete each of them yourself. The installed "
+                          "copy that ran this is gone with the rest, so the same line cannot run again.", r.stdout)
+            self.assertNotIn("run uninstall again", r.stdout)
+            named = r.stdout.split("could not be removed:\n", 1)[1].split("Next step:", 1)[0].splitlines()
+            for x in named:
+                os.remove(x.strip().rsplit(": ", 1)[0])
+            self.assertEqual([f for _, _, fs in os.walk(ud) for f in fs if "tardigrade" in f], [], named)
             rc, out = self.tg("setup")
             self.assertEqual(rc, 0, out)
         # (c) systemd says the timer runs again after the steps (it was read stopped before them). The tool stops it
