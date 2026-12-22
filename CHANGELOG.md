@@ -28,6 +28,13 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **Known, not cured yet, due in 0.1.12.2 (T327).** On Linux and a Mac, a revive that was cut off (kill -9, a crash)
+  leaves its lock. If another program is later given that revive's process number, before the next restart, `revive` says
+  "another revive is running (lock); nothing done" and starts nothing, and the record is not written. Look first:
+  `ps -axww -o pid,etime,args | grep '[t]ardigrade.py revive'`. If it prints a line, a revive is at work: wait until it
+  has ended. If it prints nothing, move the lock away:
+  `mv ~/.local/state/windstorm-tardigrade/lock ~/tardigrade-lock-moved`, then run revive again. The cure comes in
+  0.1.12.2.
 - **A session started with `--permission-mode=plan` no longer comes back in the mode "default" (T322).** Written with an
   equals sign, the permission mode, `--model=`, `--effort=` and `--add-dir=` were lost, and nothing said so. Now both
   forms are read, the last one counts, as in Claude Code, and every `--add-dir` comes back, not only the first. Seen on

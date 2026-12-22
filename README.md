@@ -250,6 +250,12 @@ say so too, beside what it had started. A revive that finds the lock of one that
 only where it can tell one: the machine restarted, this account's background services stopped and started again, or
 the run was ended before it finished. Up to 0.1.10 that line said "a reboot or a power cut" whatever the cause.
 
+Known edge until 0.1.12.2 (T327): on Linux and a Mac, a revive that was cut off (kill -9, a crash) leaves its lock. If
+another program is later given that revive's process number, before the next restart, `revive` says "another revive is
+running (lock); nothing done" and starts nothing, and the record is not written. Look first:
+`ps -axww -o pid,etime,args | grep '[t]ardigrade.py revive'`. If it prints a line, a revive is at work: wait until it has
+ended. If it prints nothing, move the lock away: `mv ~/.local/state/windstorm-tardigrade/lock ~/tardigrade-lock-moved`,
+then run revive again. The cure comes in 0.1.12.2.
 Known edge until 0.1.13 (T299): the boot run acts only inside the boot window (`boot_window_min`, 40 minutes). Where
 it starts later than that, it says "nothing done" in the log, and no later run of that boot brings the sessions back.
 The step is `tardigrade revive`.
