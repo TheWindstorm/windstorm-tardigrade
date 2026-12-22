@@ -2,6 +2,9 @@
 
 **Your Claude Code sessions come back after a reboot, as themselves. And one command tells you what is running.**
 
+**On Windows:** it does not work there yet. It needs Linux or macOS. On Windows every command except `--version` and
+`help` says that it is not supported and stops, with nothing made or changed.
+
 **Built for a person's own Claude Code.** It has not been tried inside a chat-gateway agent (OpenClaw, Hermes, or any
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
