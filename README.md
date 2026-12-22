@@ -550,7 +550,9 @@ silently. A first message is never written down.
 
 Up to 0.1.11.1 the permission mode, the model, the effort and an added folder came back only when written with a space
 (`--permission-mode plan`). Written with an equals sign (`--permission-mode=plan`) they were lost and nothing said so:
-such a session came back in the mode "default". From 0.1.12 both forms come back, and every `--add-dir` does.
+such a session was recorded and started as "default" (seen once, with plan mode: Claude Code itself kept the mode of
+the conversation it resumed, and the added folder was gone). From 0.1.12 both forms come back, and every `--add-dir`
+does.
 
 `--remote-control` is carried. A session started with it comes back with Remote Control on, which 0.1.7 did not
 do, and the log says so the first time a record sees it.

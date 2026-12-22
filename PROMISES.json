@@ -4546,15 +4546,15 @@
   },
   {
    "id": "T322",
-   "seen": "2026-12-22, read in the code of 0.1.11.1 while each sentence of the README was held against it, then shown with a stand-in for claude; not seen on a real session. A session started with `--permission-mode=plan` was recorded with the mode \"default\", and the revive started it with no mode at all: it came back able to do more than its owner had allowed. `--model=`, `--effort=` and `--add-dir=` were lost the same way, and of two `--add-dir` only the first came back. The record and the log named none of it, while the README says that no flag is dropped silently. Kinds RUNS (a session in plan mode comes back able to do what nobody allowed) and LOSES.",
+   "seen": "2026-12-22, read in the code of 0.1.11.1 while each sentence of the README was held against it, then shown with a stand-in for claude, then seen on a real session (see proven). A session started with `--permission-mode=plan` was recorded with the mode \"default\", and the revive started it with no mode at all. `--model=`, `--effort=` and `--add-dir=` were lost the same way, and of two `--add-dir` only the first came back. The record and the log named none of it, while the README says that no flag is dropped silently. Kind LOSES (the added folder, the true mode on the record). Kind RUNS (a session in plan mode comes back able to do what nobody allowed) was read in the code and not seen: Claude Code 2.1.355 keeps the mode of a conversation it resumes. It stands for a session with no conversation yet, which is started new from the start line alone.",
    "promise": "The permission mode, the model, the effort and every added folder come back in either form Claude Code takes, `--flag value` and `--flag=value`. The last one counts, as in Claude Code. What stands after `--` is a first message and never a flag.",
    "codon": "G2.117",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
    "ship_in": "0.1.12",
    "test": "test_G2_117_a_flag_given_with_an_equals_sign_and_every_add_dir_come_back",
-   "proven": "",
-   "proof_owed": "with a real Claude Code on a test machine: a session started with --permission-mode=plan is recorded as plan, and after a revive its screen shows plan mode; and one started with --permission-mode=plan --add-dir=X comes back with both.",
+   "proven": "Seen once, 2026-12-22, on a stock Ubuntu 24.04 VM (tmux 3.4, Python 3.12.3), Claude Code 2.1.355, updater off and folder trusted beforehand (steered), a made-up token, no answer from a model: a session started with --permission-mode=plan --add-dir=X. The 0.1.12 work (sha256 8e7b8d6cd9fa0f53) recorded mode plan and the folder, started it again with --permission-mode plan and --add-dir X, and its screen showed plan mode. The control, 0.1.11.1, recorded \"default\" and no folder and started it with neither; its screen showed plan mode all the same, so the screen alone does not tell the two apart: the record and the start line do. Both revives ended with \"needs you\", because a token without an account label cannot be given back.",
+   "proof_owed": "a session with no conversation yet, started with --permission-mode=plan: started new, its screen shows plan mode; under 0.1.11.1 it does not.",
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""

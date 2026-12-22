@@ -29,10 +29,11 @@ Not yet released, for 0.1.13:
 Not yet released, for 0.1.12:
 
 - **A session started with `--permission-mode=plan` no longer comes back in the mode "default" (T322).** Written with an
-  equals sign, the permission mode, `--model=`, `--effort=` and `--add-dir=` were lost, and nothing said so. For a
-  session in plan mode that means it came back able to do more than before. Now both forms are read, the last one
-  counts, as in Claude Code, and every `--add-dir` comes back, not only the first. Found by reading the code, and shown
-  with a stand-in for `claude`; not seen on a real session.
+  equals sign, the permission mode, `--model=`, `--effort=` and `--add-dir=` were lost, and nothing said so. Now both
+  forms are read, the last one counts, as in Claude Code, and every `--add-dir` comes back, not only the first. Seen on
+  a stock Ubuntu machine with Claude Code 2.1.355: 0.1.11.1 recorded the session as "default" and started it again
+  without its added folder. Its screen still came back in plan mode, because Claude Code keeps the mode of a
+  conversation it resumes; a session with no conversation yet, which is started new, has only the start line.
 - **You are told that Claude Code does not update this plugin by itself (T320).** Claude Code leaves auto-update off for
   a catalog you add. The README's install steps now say so, with the one step that switches it on, and the census says
   which it is: on, off, or could not be read (`census --json`: `plugin.updates`). It names a setting that switches
