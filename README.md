@@ -58,7 +58,8 @@ Then start Claude Code and say: **set up tardigrade**.
 Claude Code does not update this plugin by itself until you switch that on. The one step: in Claude Code type
 `/plugin`, open the Marketplaces tab, choose `windstorm-tardigrade`, and choose "Turn on auto-update" (the words as
 read on Claude Code 2.1.355 on Linux; not read on a Mac or on Windows). The census says which it is: on, off, or
-could not be read.
+could not be read. Where a variable such as `DISABLE_AUTOUPDATER` switches updates off for every catalog, that menu has
+no such line, and the census names the variable instead.
 
 Installed as a plugin before? Run `claude plugin marketplace update windstorm-tardigrade`, then `claude plugin update
 windstorm-tardigrade@windstorm-tardigrade` (seen to bring the new script once the plugin's version label had
@@ -545,6 +546,10 @@ A session comes back with the flags it was started with, word for word: `--plugi
 Each flag that is not carried is named in the log the first time a record sees it, with the reason, never dropped
 silently. A first message is never written down.
 
+Up to 0.1.11.1 the permission mode, the model, the effort and an added folder came back only when written with a space
+(`--permission-mode plan`). Written with an equals sign (`--permission-mode=plan`) they were lost and nothing said so:
+such a session came back in the mode "default". From 0.1.12 both forms come back, and every `--add-dir` does.
+
 `--remote-control` is carried. A session started with it comes back with Remote Control on, which 0.1.7 did not
 do, and the log says so the first time a record sees it.
 
@@ -921,7 +926,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 502 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 503 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 

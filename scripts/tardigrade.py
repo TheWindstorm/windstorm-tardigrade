@@ -3301,8 +3301,17 @@ def launch_facts(pid, sj, config_dir):
         return {"model": since or last or "", "effort": "", "mode": "", "add_dirs": [], "flags": [], "dropped": [],
                 "flags_unread": ARGV_UNREAD[pid]}
 
+    a = a[:a.index("--")] if "--" in a else a       # what stands after -- is a first message, never a flag
+
     def opt(name):
-        return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else ""
+        """the value of a flag given as `--flag value` or `--flag=value`; the last one counts, as for Claude Code (T322)"""
+        got = ""
+        for i, x in enumerate(a):
+            if x == name:
+                got = a[i + 1] if i + 1 < len(a) else ""
+            elif x.startswith(name + "="):
+                got = x[len(name) + 1:]
+        return got
 
     model = opt("--model")
     since, last = last_model(sj.get("sessionId", ""), sj.get("startedAt") or 0, config_dir)
@@ -3311,11 +3320,13 @@ def launch_facts(pid, sj, config_dir):
     elif not model and last:
         model = last       # started without --model: keep what its conversation last ran on
     mode = "bypass" if "--dangerously-skip-permissions" in a else (opt("--permission-mode") or "default")
-    add_dirs = []
-    if "--add-dir" in a:
-        for x in a[a.index("--add-dir") + 1:]:
-            if x.startswith("-"):
-                break
+    add_dirs, more = [], False
+    for x in a:         # T322: every --add-dir counts, and --add-dir=X names one folder
+        if x.startswith("--add-dir="):
+            add_dirs.append(x[len("--add-dir="):])
+        if x.startswith("-"):
+            more = x == "--add-dir"
+        elif more:
             add_dirs.append(x)
     extra, dropped = start_flags(a)
     return {"model": model, "effort": opt("--effort"), "mode": mode, "add_dirs": add_dirs,
@@ -11439,16 +11450,29 @@ def plugin_updates(rows, base):
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": os.environ.get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"),
             "FORCE_AUTOUPDATE_PLUGINS": os.environ.get("FORCE_AUTOUPDATE_PLUGINS")}
     is_set = {k: where for k, v in here.items() for where, x in (("Claude Code's settings.json", inner.get(k)),
-              ("this shell", v)) if str(x if x is not None else "").strip().lower() not in ("", "0", "false", "no", "off")}
-    if "FORCE_AUTOUPDATE_PLUGINS" in is_set:        # as Claude Code documents it: beside DISABLE_AUTOUPDATER only
-        is_set.pop("DISABLE_AUTOUPDATER", None)
-        is_set.pop("FORCE_AUTOUPDATE_PLUGINS")
+              ("this shell", v)) if str(x if x is not None else "").strip().lower() not in (
+                  # as Claude Code documents it: this one counts with any value that is not empty, also "0" and "false"
+                  ("",) if k == "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" else ("", "0", "false", "no", "off"))}
+    if "FORCE_AUTOUPDATE_PLUGINS" in is_set:        # as Claude Code documents it: it keeps them on beside any of the three
+        is_set = {}
+    hosted = read_json_whole(os.path.join(base, "plugins", "known_marketplaces_claudeai.json"))[1]
     for c in cats:
+        # as Claude Code documents it: the first that has the switch decides, the settings entry before its own record
         said = [e["autoUpdate"] for _, got in files for e in [got.get(c)] if isinstance(e, dict) and "autoUpdate" in e]
-        if any(not isinstance(v, bool) for v in said) or len(set(said)) > 1:
-            return unread(f"for catalog {c} " + ("its two files do not agree" if len(set(map(str, said))) > 1 else
-                                                 "the switch is neither true nor false"))
-        out["catalogs"][c] = "on" if said and said[0] else "off"
+        if said and not isinstance(said[0], bool):
+            return unread(f"for catalog {c} the switch is neither true nor false")
+        entry = files[1][1].get(c)
+        src = entry.get("source") if isinstance(entry, dict) else None
+        src = src if isinstance(src, dict) else {}
+        if said:
+            out["catalogs"][c] = "on" if said[0] else "off"
+        elif isinstance(hosted, dict) and c in hosted:      # no switch set: the default of a catalog added from claude.ai
+            out["catalogs"][c] = "on"
+        elif src.get("source") in ("github", "git", "url", "file", "directory") \
+                and not str(src.get("repo") or "").lower().startswith("anthropics/"):
+            out["catalogs"][c] = "off"
+        elif not is_set:        # Anthropic's own catalogs differ, and a source not named here is not guessed
+            return unread(f"no switch is set for catalog {c}, and the default for where it was added from is not known here")
     if is_set:
         return dict(out, answer="off", line="Claude Code does not update the plugin by itself: updates are off for every "
                     "catalog, by " + " and ".join(f"{k} (set in {w})" for k, w in sorted(is_set.items())) + ".")

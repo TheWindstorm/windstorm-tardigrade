@@ -7000,6 +7000,37 @@ class Revive(Base):
         for word in ("--plugin-dir", "--worktree", "--resume", "first message"):
             self.assertIn(word, readme[readme.index("### Start flags"):])
 
+    def test_G2_117_a_flag_given_with_an_equals_sign_and_every_add_dir_come_back(self):
+        """T322: `--permission-mode=plan` was read as no mode at all and nothing said so: the session came back in
+        "default", which lets it do more. The same for --model=, --effort= and --add-dir=, and a second --add-dir"""
+        sid = self.start_lane("alpha", "Alpha", flags="--permission-mode=plan --model=opus --effort=high "
+                              "--add-dir=/opt/one --verbose --add-dir /opt/two /opt/three")
+        rc, out = self.tg("record", "--force")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("not carried", out)
+        self.reboot()
+        n = len(self.launches())
+        self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
+        self.assertEqual(self.wait_launches(n + 1)[-1]["argv"],
+                         ["--permission-mode", "plan", "--model", "opus", "--effort", "high", "--add-dir", "/opt/one",
+                          "--add-dir", "/opt/two", "--add-dir", "/opt/three", "--verbose", "--resume", sid])
+        tg = self.load_tool()
+
+        def facts(*argv):
+            with mock.patch.object(tg, "argv_of", lambda pid: ["claude", *argv]), \
+                    mock.patch.object(tg, "last_model", lambda *a: ("", "")):
+                f = tg.launch_facts(1, {}, "/none")
+            return f["mode"], f["model"], f["effort"], f["add_dirs"], f["flags"], f["dropped"]
+        for argv, want in (
+                (("--permission-mode=plan",), ("plan", "", "", [], [], [])),
+                (("--permission-mode=default", "--permission-mode", "plan"), ("plan", "", "", [], [], [])),       # the last counts
+                (("--permission-mode", "acceptEdits", "--permission-mode=plan"), ("plan", "", "", [], [], [])),
+                (("--dangerously-skip-permissions", "--model=opus"), ("bypass", "opus", "", [], [], [])),
+                (("--add-dir", "/a", "--add-dir", "/b", "--ide", "a first message"), ("default", "", "", ["/a", "/b"], ["--ide"], [])),
+                (("--ide", "--", "--permission-mode=plan", "--dangerously-skip-permissions"), ("default", "", "", [], ["--ide"], [])),
+                (("--permission-modex=plan",), ("default", "", "", [], ["--permission-modex=plan"], []))):
+            self.assertEqual(facts(*argv), want, argv)
+
     def test_G2_42_the_record_the_table_and_the_log_are_this_users_only(self):
         tsv = os.path.join(self.home, "tables", "lanes.tsv")
         self.cfg({"tsv_path": tsv})
@@ -14257,7 +14288,9 @@ end(0)
         base = os.path.join(self.home, ".claude")
         sets, known = os.path.join(base, "settings.json"), os.path.join(base, "plugins", "known_marketplaces.json")
 
-        def census(user=None, record=None, version=ver, **env):
+        github = {"source": "github", "repo": "TheWindstorm/windstorm-tardigrade"}
+
+        def census(user=None, record="-", version=ver, source=github, **env):
             """the two files' switch for our catalog ("-": an entry with no switch; None: no file), text: the file as it is"""
             self.registry({f"{own}@{own}": [{"scope": "user", "version": version}]})
             for f, v, wrap in ((sets, user, lambda e: {"extraKnownMarketplaces": {own: e}}), (known, record, lambda e: {own: e})):
@@ -14267,7 +14300,8 @@ end(0)
                     with open(f, "w") as g:
                         g.write(v)
                 elif v is not None:
-                    jdump(wrap({} if v == "-" else {"autoUpdate": v}), f)
+                    e = {} if v == "-" else {"autoUpdate": v}
+                    jdump(wrap(e if f == sets else dict(e, source=source)), f)
             before = {f: fread(f) for f in (sets, known) if os.path.exists(f)}
             out = self.tg("census", **env)[1]
             j = json.loads(self.tg("census", "--json", **env)[1])["plugin"]["updates"]
@@ -14279,30 +14313,50 @@ end(0)
         off = ("Claude Code does not update the plugin by itself: auto-update is off for its catalog windstorm-tardigrade. To "
                "switch it on: in Claude Code type /plugin, open the Marketplaces tab, choose windstorm-tardigrade, and choose "
                '"Turn on auto-update".')
-        for user, record in ((None, None), ("-", "-"), (False, False), (None, "-"), (False, None)):
+        for user, record in ((None, "-"), ("-", "-"), (False, False), (None, False), (False, None), (False, True)):
             self.assertEqual(census(user, record), ("off", off), (user, record))
-        for user, record in ((True, True), (True, "-"), (None, True)):
+        for user, record in ((True, True), (True, "-"), (None, True), (True, None), (True, False)):     # the settings entry wins
             ans, line = census(user, record)
             self.assertEqual((ans, line.startswith("Claude Code updates the plugin by itself: auto-update is on")), ("on", True),
                              (user, record, line))
-        for user, record, why in (("{ not", None, sets), (None, "[1]", known), (True, False, "do not agree"),
+        for user, record, why in (("{ not", None, sets), (None, "[1]", known), (None, None, "no switch is set"),
                                   ("yes", None, sets), ('{"extraKnownMarketplaces": {"%s": {"autoUpdate": "yes"}}}' % own, None,
                                                         "neither true nor false")):
             ans, line = census(user, record)
             self.assertEqual((ans, why in line), ("unread", True), (user, record, line))
         # one line says both: the copy is behind, and no update will come by itself
-        ans, line = census(None, None, version="99.0.1")
+        ans, line = census(None, "-", version="99.0.1")
         self.assertEqual((ans, "is version 99.0.1; the copy that runs at boot is version" in line), ("off", True), line)
         # what switches updates off for every catalog is named, and where it is set
         for name in ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"):
             ans, line = census(True, True, **{name: "1"})
             self.assertEqual((ans, f"off for every catalog, by {name} (set in this shell)." in line), ("off", True), line)
-            self.assertEqual(census(True, True, **{name: "0"})[0], "on", name)
+            # Claude Code's own page: the traffic variable "set to 0 or false still disables this traffic"
+            traffic = name == "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
+            for v in ("0", "false"):
+                self.assertEqual(census(True, True, **{name: v})[0], "off" if traffic else "on", (name, v))
+            self.assertEqual(census(True, True, **{name: ""})[0], "on", name)
         inner = json.dumps({"extraKnownMarketplaces": {own: {"autoUpdate": True}}, "env": {"DISABLE_AUTOUPDATER": "1"}})
         ans, line = census(inner, None)
         self.assertEqual((ans, "by DISABLE_AUTOUPDATER (set in Claude Code's settings.json)" in line), ("off", True), line)
         self.assertEqual(census(inner, None, FORCE_AUTOUPDATE_PLUGINS="1")[0], "on")
-        self.assertEqual(census(True, True, DISABLE_UPDATES="1", FORCE_AUTOUPDATE_PLUGINS="1")[0], "off")
+        for name in ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"):
+            self.assertEqual(census(True, True, **{name: "1", "FORCE_AUTOUPDATE_PLUGINS": "1"})[0], "on", name)
+            self.assertEqual(census(None, "-", **{name: "1", "FORCE_AUTOUPDATE_PLUGINS": "1"}), ("off", off), name)
+            # the menu has no switch then: the variable is named, never the menu's step
+            ans, line = census(None, "-", **{name: "1"})
+            self.assertEqual((ans, name in line, "/plugin" in line), ("off", True, False), line)
+        # no switch set: the default goes by where the catalog was added from, and one not known here is not guessed
+        for source in ({"source": "git", "url": "x"}, {"source": "directory", "path": "/x"}):
+            self.assertEqual(census(None, "-", source=source), ("off", off), source)
+        for source in ({"source": "github", "repo": "anthropics/some-catalog"}, {"source": "new-kind"}, {}, "text"):
+            ans, line = census(None, "-", source=source)
+            self.assertEqual((ans, "the default for where it was added from is not known here" in line), ("unread", True), line)
+        hosted = os.path.join(base, "plugins", "known_marketplaces_claudeai.json")
+        jdump({own: {}}, hosted)
+        self.assertEqual(census(None, None)[0], "on")
+        self.assertEqual(census(False, None)[0], "off")
+        os.remove(hosted)
 
     def test_G5_24_the_plugin_line_reads_every_row_claude_code_keeps_for_the_plugin(self):
         """T99: Claude Code keeps one key per catalog the plugin was installed from, and one row per scope under a

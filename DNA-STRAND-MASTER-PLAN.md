@@ -319,6 +319,7 @@ version it is due in, and the tests refuse that version while the row is not bui
 | G2.114 | Due in 0.1.13 (T310). On Windows `trust on` answers the trust question for a session Tardigrade brought back, in its own folder, once a seat read says when it shows. | Not built yet. |
 | G2.115 | Due in 0.1.13 (T314). On Windows `wait` says launch plays its part there; the README line says the same. | Not built yet. |
 | G2.116 | Due in 0.1.12 (T317; kind FALSE). Where Claude Code copied a session's conversation and named the copy "... (Branch)", the record keeps the name the session had before beside it, the census says it with the /rename step, and a revive starts the session with it. Not where the original runs beside it, nor where the conversation is no copy; where that could not be read it is said once. | `test_G2_116_a_copied_conversation_keeps_the_name_the_session_had_before`, `test_G2_116_a_name_the_person_gave_since_ends_the_name_from_before` |
+| G2.117 | Due in 0.1.12 (T322; kinds RUNS and LOSES). The permission mode, the model, the effort and every added folder come back in either form Claude Code takes, `--flag value` and `--flag=value`; the last one counts; what stands after `--` is a first message and never a flag. | `test_G2_117_a_flag_given_with_an_equals_sign_and_every_add_dir_come_back` |
 
 ### G3 Census: say what is running and what is not
 

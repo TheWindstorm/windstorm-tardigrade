@@ -29,7 +29,7 @@
   {
    "name": "FORCE_AUTOUPDATE_PLUGINS",
    "read_about": "README, the step that switches auto-update on",
-   "said": "census: nothing of its own: with it set, DISABLE_AUTOUPDATER alone is not said to switch the plugin's updates off"
+   "said": "census: nothing of its own: with it set, none of the three settings that switch updates off is said to do so"
   }
  ],
  "host": [
