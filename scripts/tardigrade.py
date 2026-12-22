@@ -8357,6 +8357,9 @@ def win_revive(boot, first=None, ids=()):
         + (f", {len(report['left_out'])} never started (print-mode runs, folders left alone)" if report["left_out"] else ""))
     if came:
         report.update(res, counted_at=int(time.time()))
+        # G3.17 (T46): the census names each until it runs again, as on Linux
+        report["down_during"] = [{"name": display(r), "session_id": r["session_id"], "at": int(time.time())} for r in came
+                                 if display(r) in res["down_again"]]
         if not P.ok:
             report["cannot_tell"] = P.why
             log(f"  count: cannot tell which of the {len(came)} started sessions are up ({P.why}); none is counted")

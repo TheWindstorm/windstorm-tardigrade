@@ -12751,6 +12751,13 @@ end(0)
                      "a session started in the last 5 minutes before the machine stops, by a shutdown or without one "
                      "(a power cut, a crash, a forced reset), is not on the record and does not come back"):
             self.assertIn(each, paras[0])
+        # what the record holds of the model and the effort is as old as that (T322's reading of the code, 2026-12-22)
+        model = [" ".join(x.split()) for x in part.split("\n\n") if x.startswith("**The model and the effort.**")]
+        self.assertEqual(len(model), 1)
+        for each in ("A session comes back on the model that last answered in it.", "in the last five minutes before the "
+                     "machine stops, or one after which nothing has answered yet, can be lost: `/model` sets it again",
+                     "The effort comes back as the session's start line gave it (`--effort`)"):
+            self.assertIn(each, model[0])
         src = fread(SCRIPT)
         self.assertIn("OnBootSec=5min\nOnUnitActiveSec=5min", src, "the Linux timer is the 5 minutes the README says")
         self.assertIn("<key>StartInterval</key><integer>300</integer>", src, "and so is the Mac job")
@@ -20120,6 +20127,101 @@ class WindowsReviveReal(unittest.TestCase):
             self.assertEqual(f.read(), whole[:200])
         self.assertEqual((self.lines("wt.jsonl"), self.lines("claude.jsonl")), ([], []))
 
+    def test_G2_63_on_a_real_windows_a_run_counts_what_came_back_ends_with_10_and_tells_on_done(self):
+        """The end of a run, on a real Windows: of three sessions one loads, one runs and does not load, one ends at once.
+        The count and the exit code say so (G2.63), the watch ends when its line said (G2.86) and that line stands once
+        (G2.92), the command in on_done gets the counts (G2.38), the census says what went down during the restore, with
+        when (G3.17), and each session has its own label, or none (G2.41)."""
+        done = os.path.join(self.tmp, "done.py")
+        with open(done, "w", encoding="utf-8") as f:
+            f.write("import json, os, sys\nwith open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'done.json'), "
+                    "'w') as f:\n    json.dump([sys.argv[1:], os.environ.get('TARDIGRADE_DOWN')], f)\n")
+        jdump({"settle_s": 3, "stagger_s": 0.2, "watch_min": 0.2, "retry_gap_s": 1, "retry_min": 0.2,
+               "account_env": "MY_LABEL",
+               "on_done": f'"{sys.executable}" -I "{done}" {{started}} {{loaded}} {{not_loaded}} {{down}} {{failed}}'},
+              os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json"))
+        self.exe(self.claude, self.CLAUDE.replace("'title': title.value,", "'title': title.value, 'label': os.environ.get("
+                 "'MY_LABEL'),").replace("with open(os.path.join(d, '%d.json' % pid), 'w', encoding='utf-8') as f:",
+                 f"if sid == '{self.SID['2']}':\n    sys.exit(0)\n"
+                 f"with open(os.devnull if sid == '{self.SID['3']}' else os.path.join(d, '%d.json' % pid), 'w') as f:"))
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp), ("3", "three", self.tmp))
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        t = jload(lanes)
+        t["lanes"][0]["account"] = "blue"
+        jdump(t, lanes)
+        rc, out = self.revive(MY_LABEL="of the one who asked")
+        ended = time.time()
+        self.assertIn("count: started=3 LOADED=1 UP-NOT-LOADED=1 DOWN=1", out)
+        self.assertEqual(rc, 10, out)
+        self.assertIn("exit code 10: two is not running", out)
+        self.assertEqual([x["label"] for x in self.lines("claude.jsonl")], ["blue", None, None], out)
+        until = re.findall(r"are watched until loaded, until (\d\d):(\d\d):(\d\d) at the latest", out)
+        self.assertEqual(len(until), 1, out)
+        now = time.localtime(ended)
+        late = (now.tm_hour * 3600 + now.tm_min * 60 + now.tm_sec - sum(int(x) * y for x, y in zip(until[0], (3600, 60, 1))))
+        self.assertTrue(-1 <= late % 86400 <= 15 or late % 86400 >= 86399, (until, now, out))
+        self.assertEqual(jload(os.path.join(self.tmp, "done.json")), [["3", "1", "1", "1", "0"], "1"], out)
+        self.assertIn("on_done ran (exit 0): 3 started, 1 loaded, 1 not loaded, 1 down, 0 failed", out)
+        rc, out = self.revive(cmd="census")
+        self.assertRegex(out, r"(?m)^Down during the restore: two \(at \d\d:\d\d\): it started, then went down; it may have failed "
+                              r"to load\.\r?$")
+
+    def test_G2_68_on_a_real_windows_a_file_it_cannot_use_is_said_first_and_costs_no_session(self):
+        """What is wrong beside the sessions, on a real Windows: a word a command does not read stops it (G2.72); a bad row
+        of the record is named and left (G2.68); a newer version's row fields stay (G5.46); a lock folder with a
+        file of another hand is not taken (G3.40) and a lock the system refuses is said (G2.73); settings that cannot
+        be read are said first, with the settings last read in use (G5.36). Then the sessions come back."""
+        d = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        lanes, config = os.path.join(d, "lanes.json"), os.path.join(d, "config.json")
+        state = os.path.join(self.home, ".local", "state", "windstorm-tardigrade")
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp))
+        kept = fread(lanes)
+        for words, why in ((("--only",), "--only needs its value as the next word"),
+                           (("--dryrun",), "'--dryrun' is not a word revive reads")):
+            rc, out = self.revive(*words)
+            self.assertEqual((rc, fread(lanes), os.path.exists(state)), (2, kept, False), out)
+            self.assertIn(f"revive: {why}, so nothing was done.", out)
+        t = jload(lanes)
+        odd = ["a row that is a string", dict(t["lanes"][0], session_id=None, name="No Id")]
+        t.update(lanes=t["lanes"] + odd, tardigrade="99.1", newest="99.1", **{"from 99": {"a": 1}})
+        for r in t["lanes"][:2]:
+            r["a newer field"] = r["name"] + "!"
+        jdump(t, lanes)
+
+        def whole(out):
+            u = jload(lanes)
+            self.assertNotIn("Traceback", out)
+            self.assertEqual(([r for r in u["lanes"] if r in odd], u["from 99"], u["newest"]), (odd, {"a": 1}, "99.1"), out)
+            self.assertEqual([r["a newer field"] for r in u["lanes"] if r not in odd], ["one!", "two!"], out)
+        for cmd, words in (("census", ()), ("revive", ("--dry-run",)), ("record", ())):
+            rc, out = self.revive(*words, cmd=cmd)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("and version 99.1 wrote the record. It goes on, and keeps what the newer one wrote.",
+                          out.splitlines()[0])
+            self.assertIn(f"{cmd}: 2 row(s) of the record {lanes} cannot be used, and are left as they are: its list of "
+                          "sessions, row 3: it is not a row of named values; its list of sessions, row 4 (No Id, ", out)
+            whole(out)
+        lock = os.path.join(state, "lock")
+        os.makedirs(lock)
+        with open(os.path.join(lock, "notes.txt"), "w") as f:
+            f.write("a person's")
+        rc, out = self.revive()
+        self.assertEqual((rc, fread(os.path.join(lock, "notes.txt"))), (1, "a person's"), out)
+        self.assertIn("notes.txt", out)
+        shutil.rmtree(lock)
+        rc, out = self.revive(TARDIGRADE_FAKE_REFUSE="lock:ENOSPC")
+        self.assertEqual((rc, os.path.lexists(lock)), (1, False), out)
+        self.assertIn(f"revive: could not make its lock in {state}: no space left there, so no session was started.", out)
+        self.assertEqual(self.lines("claude.jsonl"), [], out)
+        with open(config, "a") as f:            # valid JSON and one letter more
+            f.write("x")
+        broken = fread(config)
+        rc, out = self.revive()
+        self.assertIn(f"Your settings file {config} could not be read: ", out)
+        self.assertIn("The settings last read on 2", out)
+        self.assertEqual((rc, fread(config), len(self.lines("claude.jsonl"))), (0, broken, 2), out)
+        whole(out)
+
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows: it asks Task Scheduler")
 class WindowsSetupReal(unittest.TestCase):
@@ -20638,6 +20740,56 @@ class WindowsRecordReal(unittest.TestCase):
             return bool(control.value & 0x1000), got        # SE_DACL_PROTECTED
         finally:
             k.LocalFree(sd)
+
+    def test_G1_18_on_a_real_windows_what_the_record_and_the_census_name_and_a_failed_read_changes_nothing(self):
+        """What the record and the census say of what they find, on a real Windows: a flag that is not carried is named
+        (G2.39), the record names its version (G3.25), two sessions of one name (G3.7), one started after the last record
+        (G3.12), a print-mode run counted by what was read of it (G3.45). A record whose flush the system refuses leaves
+        the old one whole (G1.24). Where the process list cannot be read (planted: Windows gives no snapshot), the
+        record stays as it was (G1.18), the census gives no count (G3.18) and a revive starts nothing (G2.50)."""
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        self.cfg()
+        ver = re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1)
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        sids = [n * 8 + "-aaaa-4aaa-8aaa-" + n * 12 for n in "12"]
+        a = self.start_claude("--permission-mode", "plan", "--frobnicate", "zebra", "--api-key-helper=sk-ant-zebra")
+        self.plant(self.start_claude("-p", "zebra").pid, "3" * 8 + "-aaaa-4aaa-8aaa-" + "3" * 12, self.tmp, time.time())
+        self.plant(a.pid, sids[0], self.tmp, time.time(), name="twin")
+        rc, out = self.run_tool("record")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("--frobnicate (not known to this version", out)
+        self.assertNotIn("zebra", out + fread(lanes))
+        self.assertEqual(jload(lanes)["tardigrade"], ver)
+        time.sleep(1.1)
+        b = self.start_claude()
+        self.plant(b.pid, sids[1], self.tmp, time.time(), name="twin")
+        rc, out = self.run_tool("census")
+        self.assertIn("RUNNING, BUT WILL NOT COME BACK after a reboot (1):", out)
+        self.assertIn("started after the last record: the next record takes it", out)
+        self.assertRegex(out, "(?m)^  twin +2 sessions: " + ", ".join(sids))
+        self.assertIn("Claude runs not counted as sessions: 1 (in print mode, by an SDK, ", out)
+        kept = fread(lanes)
+        rc, out = self.run_tool("record", TARDIGRADE_FAKE_REFUSE="fsync lanes.json:EIO")       # its words are T225's
+        self.assertEqual((rc != 0, fread(lanes), os.path.lexists(lanes + ".new")), (True, kept, False), out)
+        tg = self.tool()
+        said = {}
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_WIN_SESSION="1"), \
+                mock.patch.object(tg.WinApi, "snapshot", lambda api: (None, "planted")):
+            for cmd in (tg.record, tg.census, tg.revive):
+                tg.load_cfg()
+                tg.CFG.update(retry_min=0.02, retry_gap_s=0.2)
+                tg.ARGS[:], tg.DRY = [], False
+                text = io.StringIO()
+                with redirect_stdout(text):
+                    cmd()
+                said[cmd.__name__] = text.getvalue()
+        for k in said:
+            self.assertIn("the process list could not be read (planted)", said[k], k)
+        self.assertEqual(fread(lanes), kept)
+        self.assertNotRegex(said["census"], r"(?m)^Running: \d")
+        self.assertIn("so it starts nothing now", said["revive"])
 
     def test_G2_117_on_a_real_windows_a_flag_with_an_equals_sign_and_every_add_dir_come_back(self):
         """T322 on a real Windows: the words are read from the running claude.exe's own command line, and the dry run shows

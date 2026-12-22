@@ -305,6 +305,11 @@ session checks its notes and starts again what is still needed. The message is t
 Code reports it loaded and idle, and never into one that shows a question. It costs one turn per session. To bring
 sessions back silent instead, put `"wake": "idle"` in `~/.config/windstorm-tardigrade/config.json`.
 
+**The model and the effort.** A session comes back on the model that last answered in it. A model changed in the last
+five minutes before the machine stops, or one after which nothing has answered yet, can be lost: `/model` sets it again.
+The effort comes back as the session's start line gave it (`--effort`); one set inside the session is not read, and
+`/effort` sets it again.
+
 **A session started since the last record does not come back.** The record is written every 5 minutes, by its
 timer, or when you type `tardigrade record`, and at no other time: not at a shutdown. So a session started in the
 last 5 minutes before the machine stops, by a shutdown or without one (a power cut, a crash, a forced reset), is
@@ -938,7 +943,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 519 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 522 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
