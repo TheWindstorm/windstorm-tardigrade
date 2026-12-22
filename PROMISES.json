@@ -4,7 +4,7 @@
   "A new lesson gets a row the day it is learned: what was seen, the promise, a codon in DNA-STRAND-MASTER-PLAN.md, the version it is due in, and a tracking issue.",
   "When it is built: put the name of its test in 'test'. The test must exist and be named in the plan next to the codon.",
   "When it has been seen to work on a real machine: say which machine, which version and when in 'proven'.",
-  "From 0.1.12, the first version for Windows, every row due in a version says in 'windows_test' how it stands there: 'WINDOWS: ' with the tests that show it on a real Windows, or 'WINDOWS: seen, ' with the kind of machine and what was seen; 'NOT ON WINDOWS: ' with the README's own words in quotes; 'ONLY LINUX OR MAC: ' or 'ONLY MENTIONS: ' with the reason. Two of them are joined by '; and '. An empty one holds the release.",
+  "From 0.1.12, the first version for Windows, every row due in a version says in 'windows_test' how it stands there: 'WINDOWS: ' with the tests that show it on a real Windows (a note in round brackets may end them), or 'WINDOWS: seen, ' with the kind of machine and what was seen; 'NOT ON WINDOWS: ' with the README's own words in quotes; 'ONLY LINUX OR MAC: ' or 'ONLY MENTIONS: ' with the reason. Two of them are joined by '; and '. An empty one holds the release.",
   "A row's issue is closed when the row is built, proven, and in a tagged version; until then it is open, and nothing else is written on it.",
   "While part of it is still to be seen on a real machine: say what in 'proof_owed', a field right after 'proven'. A row that holds anything there is not proven for the version after it (T111, read by the gate from 0.1.11 on); when the part is seen, 'proven' gains it and 'proof_owed' is emptied.",
   "'filed' holds text only by the maintainer's word or the owner's, beginning \"By the maintainer's word, \" or \"By the owner's word, \" with the date: the row waits for a real report. A filed row is kept and is due in no version, whatever 'ship_in' says; if it names a test, the test must still pass, and 'proven' is not asked of it. When a real report or a real sighting comes, 'filed' is emptied in the commit that gives the row its version or its 'proven' line.",
@@ -2092,7 +2092,7 @@
    "ship_in": "0.1.10.4",
    "test": "test_G1_25_a_whole_revive_by_hand_ends_the_standstill_and_the_record_goes_on",
    "proven": "2026-11-26, a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3, tmux 3.4), lingering off, stand-in sessions, boot_window_min set to 2 for the trial (steered), script sha256 8ec943b224f92c3b, one account, seen once: after a first login 151 s after the machine's start the boot run said the machine had been up too long and wrote no marker; the record job's run was skipped; a third session started by hand was listed with the step; revive typed with nothing else started both sessions and wrote this start's marker; the record job's next run by its timer wrote all three. Not seen: the same with nothing steered.",
-   "windows_test": "WINDOWS: test_G2_61_on_a_real_windows_a_name_is_read_whole_a_closed_folder_ends_nothing_and_a_standstill_is_said",
+   "windows_test": "WINDOWS: test_G2_61_on_a_real_windows_a_name_is_read_whole_a_closed_folder_ends_nothing_and_a_standstill_is_said (the read that fails is planted, one for both this row and T150)",
    "issue": 151,
    "moved_why": "",
    "moved_by_person": ""
@@ -2278,7 +2278,7 @@
    "ship_in": "0.1.11",
    "test": "test_G3_41_the_census_header_says_the_record_stands_still_why_and_the_step",
    "proven": "2026-12-09, on a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3, tmux 3.4), set up with this version's script (sha256 a1a5114a6ea50a59), lingering off, stand-in sessions, through one real restart (boot id 1ea0116a before, eef0becc after). Sitting log sha256 573a987d7563828d (its driver bfa449be0234ac46, its account script 4678335dee3f8e1b), this world's file 97bc70635748d90c. In this world the boot run had stopped on a full state folder (PLANTED: a small file system filled by root, row T160's world), so this start's revive had not run and the boot run does nothing more. The record job's run by its own timer said in the journal \"record: skipped (this start's boot run failed; the record is kept as it was until tardigrade revive has been run)\". The census's header then said \"The record has stood still since 2026-12-09 07:48 (5 min ago): the record job is skipped until a revive has been run, because this start's boot run failed. A whole revive ends it:\", with the command on a line of its own: \"/usr/bin/python3 -I /home/<account>/.local/share/windstorm-tardigrade/tardigrade.py revive\". That step, taken as printed through /bin/sh once root had given the room back, brought both sessions back. The census after it had no such header and said yes, and the record job's next run by its timer wrote \"record: 2 session(s), 0 down\". The case where a session is running that is not on the record was not walked; the row's test holds it.",
-   "windows_test": "WINDOWS: test_G2_61_on_a_real_windows_a_name_is_read_whole_a_closed_folder_ends_nothing_and_a_standstill_is_said",
+   "windows_test": "WINDOWS: test_G2_61_on_a_real_windows_a_name_is_read_whole_a_closed_folder_ends_nothing_and_a_standstill_is_said (the read that fails is planted, one for both this row and T138)",
    "issue": 148,
    "moved_why": "",
    "moved_by_person": ""
@@ -2750,7 +2750,7 @@
    "ship_in": "0.1.11",
    "test": "test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing",
    "proven": "Seen 2026-12-20 on Windows 11 Pro on a real laptop, a standard account over ssh, on commit df5cd52 of the 0.1.12 work (script sha256 1c1e27c209ccfd33), with Python 3.9.13 and again with 3.14.11: this row's own test ran there, not skipped, and passed both times. It reads each command that is not there yet: the stop at the first act, the words, and that nothing was made. Log sha256 edf0d6fa34d704cd.",
-   "windows_test": "WINDOWS: test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing",
+   "windows_test": "WINDOWS: test_G5_51_on_windows_every_command_stops_at_its_first_act_with_true_words_and_makes_nothing (this row's promise is the old one: from 0.1.12 the commands work on Windows, and its test reads the ones that still stop)",
    "issue": 207,
    "moved_why": "",
    "moved_by_person": ""

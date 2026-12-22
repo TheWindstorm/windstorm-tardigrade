@@ -23173,8 +23173,8 @@ def filed_problems(rows):
 def windows_problems(rows, version, tests, readme):
     """why a row's 'windows_test' is not a word the gate takes. From 0.1.12, the first version for Windows, every row due in
     `version` or before it (a filed one is due in none) says what stands for it there: WINDOWS: with a test the runner
-    collects, or seen, with where; NOT ON WINDOWS: with the README's own words; ONLY LINUX OR MAC: or ONLY MENTIONS: with
-    the reason. Whether a test named here really ran on Windows is read from the Windows run's own log, not here."""
+    collects (a note in round brackets may end it), or seen, with where; NOT ON WINDOWS: with the README's own words; ONLY
+    LINUX OR MAC: or ONLY MENTIONS: with the reason. Whether a test named here really ran on Windows is read from the Windows run's own log, not here."""
     import re
     text, out = " ".join(readme.split()), []
     for r in rows:
@@ -23187,7 +23187,7 @@ def windows_problems(rows, version, tests, readme):
             m = re.fullmatch(r"(WINDOWS|NOT ON WINDOWS|ONLY LINUX OR MAC|ONLY MENTIONS): (.+)", part)
             kind, said = m.groups() if m else ("", "")
             if kind == "WINDOWS" and not said.startswith("seen, "):
-                bad = [x for x in said.split(", ") if x not in tests]
+                bad = [x for x in re.sub(r" \([^()]+\)$", "", said).split(", ") if x not in tests]
                 if bad:
                     out.append(f"{r['id']}: no such test: {', '.join(bad)}")
             elif kind == "NOT ON WINDOWS":
