@@ -4168,7 +4168,7 @@ def _record():
         # G1.26 (T152), part C: by this life's boot run where it was read; else the rule before 0.1.11
         w = life_wait() if inst else None
         if w == "come":
-            # G5.90 (T319): its marker is written at its end, so a run at work is told from one still to come by its lock
+            # G5.90 (T319): its marker comes once every start is done; until then its lock tells one at work from one to come
             log("record: skipped (the " + ("run at your sign-in" if WIN else "boot run for this start of your background "
                 "services") + (" is at work and has not finished" if run_going() is True else " has not run yet")
                 + "; the record is kept as it was)")
