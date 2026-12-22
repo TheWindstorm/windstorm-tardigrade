@@ -6728,6 +6728,10 @@ class Revive(Base):
         self.assertEqual([(r["session_id"], r.get("copied_to")) for r in self.table()["down"] if r["session_id"] == stays],
                          [(stays, None)])
         self.assertNotIn("goes on in a copy", self.tg("record")[1])
+        down = self.tg("census")[1].split("DOWN: on the record, not running now")[1]       # in the ordinary words
+        line = [x for x in down.splitlines() if x.startswith("  Stays ")]
+        self.assertEqual(len(line), 1, down)
+        self.assertNotIn("copy", line[0])
 
     def test_G2_118_a_copy_that_ended_holds_no_original_back_and_no_original_goes_unsaid(self):
         """T323, the other two worlds. (1) Three sessions were copied and the copies ended before any record: nothing runs
