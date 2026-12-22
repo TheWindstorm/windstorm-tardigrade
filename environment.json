@@ -10,6 +10,26 @@
    "name": "TMUX_TMPDIR",
    "read_about": "README, the tmux_tmpdir setting",
    "said": "census says \"tmux sockets are looked for in <folder> (from TMUX_TMPDIR ...)\" when it chose the folder"
+  },
+  {
+   "name": "DISABLE_AUTOUPDATER",
+   "read_about": "README, the step that switches auto-update on",
+   "said": "census: off for every catalog, by DISABLE_AUTOUPDATER (set in this shell)"
+  },
+  {
+   "name": "DISABLE_UPDATES",
+   "read_about": "README, the step that switches auto-update on",
+   "said": "census: the same, with its name"
+  },
+  {
+   "name": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+   "read_about": "README, the step that switches auto-update on",
+   "said": "census: the same, with its name"
+  },
+  {
+   "name": "FORCE_AUTOUPDATE_PLUGINS",
+   "read_about": "README, the step that switches auto-update on",
+   "said": "census: nothing of its own: with it set, DISABLE_AUTOUPDATER alone is not said to switch the plugin's updates off"
   }
  ],
  "host": [

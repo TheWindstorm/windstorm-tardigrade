@@ -55,6 +55,11 @@ claude plugin install windstorm-tardigrade@windstorm-tardigrade
 
 Then start Claude Code and say: **set up tardigrade**.
 
+Claude Code does not update this plugin by itself until you switch that on. The one step: in Claude Code type
+`/plugin`, open the Marketplaces tab, choose `windstorm-tardigrade`, and choose "Turn on auto-update" (the words as
+read on Claude Code 2.1.355 on Linux; not read on a Mac or on Windows). The census says which it is: on, off, or
+could not be read.
+
 Installed as a plugin before? Run `claude plugin marketplace update windstorm-tardigrade`, then `claude plugin update
 windstorm-tardigrade@windstorm-tardigrade` (seen to bring the new script once the plugin's version label had
 changed, as it has in 0.1.9), then set up again (on a Mac, while your sessions are running, never between a
@@ -916,7 +921,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 500 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 502 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -985,7 +990,9 @@ system, as on Linux: a session inside WSL is counted there.
   `python`. Only for a Python you put on PATH yourself
   (the installer's "Add python.exe to PATH" box) does the same line with `python -I` in place of `py -3 -I` work too.
   If a line prints "Python was not found" and exits 9009, it reached Windows' own stand-in for Python, not Python: run
-  the `py -3 -I` line above. If `py` is not found either, install Python 3.9 or newer from python.org and open a new
+  the `py -3 -I` line above. If `py` is not recognized, a Python can still be there without it: type
+  `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V`. If that prints Python 3.9 or newer, use the same lines with
+  `python` in place of `py -3`. Only where neither runs, install Python 3.9 or newer from python.org and open a new
   terminal. If a Python is on your PATH and `python` still says that, switch off the python entries under Settings,
   Apps, Advanced app settings, App execution aliases.
 

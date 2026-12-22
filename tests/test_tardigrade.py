@@ -12432,6 +12432,25 @@ end(0)
         self.assertIn(win, need)
         self.assertLess(readme.index(win), readme.index("claude plugin marketplace add TheWindstorm"))
 
+    def test_G5_92_on_windows_where_py_is_missing_python_is_tried_before_a_python_is_installed(self):
+        """T321, seen 2026-12-22: three Windows computers had no py at all and a real python 3.13 on PATH, and a session
+        there was told to install a Python it had. The README and the skill name the try with python first, the install
+        manager's setting before it, then the same lines with python, and an install only where neither runs."""
+        win = on_windows_section(fread(os.path.join(ROOT, "README.md")))
+        skill = " ".join(fread(os.path.join(ROOT, "skills", "tardigrade", "SKILL.md")).split())
+        for text, words in ((win, ("If `py` is not recognized, a Python can still be there without it: type "
+                                   "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V`.",
+                                   "If that prints Python 3.9 or newer, use the same lines with `python` in place of `py -3`.",
+                                   "Only where neither runs, install Python 3.9 or newer from python.org")),
+                            (skill, ("Where `py` is not recognized or not found, do not install a Python yet: run `python -I -V` "
+                                     "with the same setting first.",
+                                     "If it prints Python 3.9 or newer, use every line here with `python` in place of `py -3`.",
+                                     "Only where neither runs does the person install one, from python.org."))):
+            at = [text.find(w) for w in words]
+            self.assertNotIn(-1, at, [w for w, i in zip(words, at) if i < 0])
+            self.assertEqual(at, sorted(at))
+            self.assertNotIn("If `py` is not found either, install", text)
+
     def test_G5_74_on_windows_the_readme_and_the_skill_lead_with_py_3_and_set_the_install_manager_off_first(self):
         """T250, seen 2026-12-12 at a Windows 11 Pro desktop logon: python.org 3.14.11's Install Now with its defaults left
         python.exe off PATH and put py on the user PATH; the README's own line, python -I, ended in the Store's stand-in
@@ -12450,7 +12469,7 @@ end(0)
                     "Only for a Python you put on PATH yourself (the installer's \"Add python.exe to PATH\" box) does the "
                     "same line with `python -I` in place of `py -3 -I` work too.",
                     "exits 9009", "run the `py -3 -I` line above.",
-                    "If `py` is not found either, install Python 3.9 or newer from python.org and open a new terminal.",
+                    "install Python 3.9 or newer from python.org and open a new terminal.",
                     "If a Python is on your PATH and `python` still says that, switch off the python entries",
                     "App execution aliases")
         at = [win.find(s) for s in in_order]
@@ -14176,7 +14195,7 @@ end(0)
         self.registry({key: [{"scope": "user", "version": ver}]})
         out, j = census()
         self.assertEqual((j["answer"], j["installed"], j["plugin"]), ("same", ver, ver))
-        self.assertNotIn("plugin", out)
+        self.assertNotIn("The Claude Code plugin is version", out)      # whether it updates by itself is said (T320)
         self.registry({key: [{"scope": "user", "version": "0.0.9"}]})
         out, j = census()
         self.assertEqual((j["answer"], j["installed"], j["plugin"]), ("differs", ver, "0.0.9"))
@@ -14219,6 +14238,72 @@ end(0)
         said = [x for x in self.tg("census")[1].splitlines() if "99.0.1" in x]
         self.assertTrue(len(said) == 1 and ver in said[0] and "setup" in said[0], said)
 
+    def test_G5_91_the_census_says_whether_claude_code_updates_the_plugin_by_itself(self):
+        """T320 (family rule 83): Claude Code leaves auto-update off for a catalog a person adds. The README's install steps
+        and the census say so, with the one step; the census has three answers, on, off and could not be read, in one line
+        with the copy that is behind; and it names what switches updates off for every catalog. Nothing is written."""
+        import re
+        own = "windstorm-tardigrade"
+        step = ("in Claude Code type `/plugin`, open the Marketplaces tab, choose `windstorm-tardigrade`, and choose \"Turn on "
+                "auto-update\"")
+        readme = " ".join(fread(os.path.join(ROOT, "README.md")).split())
+        install = readme[readme.index("## Install"):readme.index("Installed as a plugin before?")]
+        self.assertIn("Claude Code does not update this plugin by itself until you switch that on", install)
+        self.assertIn(step, install)
+        self.stand_in_services()
+        ver = re.search(r'^VERSION = "([0-9.]+)"', fread(SCRIPT), re.M).group(1)
+        rc, out = self.tg("setup")
+        self.assertEqual(rc, 0, out)
+        base = os.path.join(self.home, ".claude")
+        sets, known = os.path.join(base, "settings.json"), os.path.join(base, "plugins", "known_marketplaces.json")
+
+        def census(user=None, record=None, version=ver, **env):
+            """the two files' switch for our catalog ("-": an entry with no switch; None: no file), text: the file as it is"""
+            self.registry({f"{own}@{own}": [{"scope": "user", "version": version}]})
+            for f, v, wrap in ((sets, user, lambda e: {"extraKnownMarketplaces": {own: e}}), (known, record, lambda e: {own: e})):
+                if os.path.exists(f):
+                    os.remove(f)
+                if isinstance(v, str) and v != "-":
+                    with open(f, "w") as g:
+                        g.write(v)
+                elif v is not None:
+                    jdump(wrap({} if v == "-" else {"autoUpdate": v}), f)
+            before = {f: fread(f) for f in (sets, known) if os.path.exists(f)}
+            out = self.tg("census", **env)[1]
+            j = json.loads(self.tg("census", "--json", **env)[1])["plugin"]["updates"]
+            self.assertEqual({f: fread(f) for f in (sets, known) if os.path.exists(f)}, before)
+            lines = [x for x in out.splitlines() if "the plugin by itself" in x]
+            self.assertEqual(len(lines), 1, out)
+            self.assertTrue(lines[0].endswith(j["line"]), out)
+            return j["answer"], lines[0]
+        off = ("Claude Code does not update the plugin by itself: auto-update is off for its catalog windstorm-tardigrade. To "
+               "switch it on: in Claude Code type /plugin, open the Marketplaces tab, choose windstorm-tardigrade, and choose "
+               '"Turn on auto-update".')
+        for user, record in ((None, None), ("-", "-"), (False, False), (None, "-"), (False, None)):
+            self.assertEqual(census(user, record), ("off", off), (user, record))
+        for user, record in ((True, True), (True, "-"), (None, True)):
+            ans, line = census(user, record)
+            self.assertEqual((ans, line.startswith("Claude Code updates the plugin by itself: auto-update is on")), ("on", True),
+                             (user, record, line))
+        for user, record, why in (("{ not", None, sets), (None, "[1]", known), (True, False, "do not agree"),
+                                  ("yes", None, sets), ('{"extraKnownMarketplaces": {"%s": {"autoUpdate": "yes"}}}' % own, None,
+                                                        "neither true nor false")):
+            ans, line = census(user, record)
+            self.assertEqual((ans, why in line), ("unread", True), (user, record, line))
+        # one line says both: the copy is behind, and no update will come by itself
+        ans, line = census(None, None, version="99.0.1")
+        self.assertEqual((ans, "is version 99.0.1; the copy that runs at boot is version" in line), ("off", True), line)
+        # what switches updates off for every catalog is named, and where it is set
+        for name in ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"):
+            ans, line = census(True, True, **{name: "1"})
+            self.assertEqual((ans, f"off for every catalog, by {name} (set in this shell)." in line), ("off", True), line)
+            self.assertEqual(census(True, True, **{name: "0"})[0], "on", name)
+        inner = json.dumps({"extraKnownMarketplaces": {own: {"autoUpdate": True}}, "env": {"DISABLE_AUTOUPDATER": "1"}})
+        ans, line = census(inner, None)
+        self.assertEqual((ans, "by DISABLE_AUTOUPDATER (set in Claude Code's settings.json)" in line), ("off", True), line)
+        self.assertEqual(census(inner, None, FORCE_AUTOUPDATE_PLUGINS="1")[0], "on")
+        self.assertEqual(census(True, True, DISABLE_UPDATES="1", FORCE_AUTOUPDATE_PLUGINS="1")[0], "off")
+
     def test_G5_24_the_plugin_line_reads_every_row_claude_code_keeps_for_the_plugin(self):
         """T99: Claude Code keeps one key per catalog the plugin was installed from, and one row per scope under a
         key. Every row is read: an older, enabled plugin in a second row is named, in whichever order the file
@@ -14238,7 +14323,8 @@ end(0)
             j = json.loads(self.tg("census", "--json")[1])["plugin"]
             lines = [l for l in out.splitlines() if "plugin" in l]
             self.assertLessEqual(len(lines), 1, out)
-            return (lines[0] if lines else ""), j
+            up = j["updates"]["line"]       # T320: the same line says it after these words; held by a test of its own
+            return (lines[0][:-len(up)].rstrip() if up and lines and lines[0].endswith(up) else "".join(lines)), j
 
         step = (f"Next step: keep one. In a terminal, `claude plugin uninstall {shared}` or `claude plugin uninstall "
                 f"{own}` takes that one off; which one is yours to say.")

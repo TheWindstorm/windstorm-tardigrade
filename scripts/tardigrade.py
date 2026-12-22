@@ -8925,6 +8925,7 @@ def census_lines():
     d["setup_places"] = {"links": places[0], "folders_made": places[1], "unread": unread_places(places[0] + places[1])}
     plug = plugin_facts()
     d["plugin"] = {k: plug[k] for k in ("answer", "installed", "plugin", "rows")}
+    d["plugin"]["updates"] = plugin_updates(plug["rows"], plug.get("base") or "")      # G5.91 (T320)
     if d.get("cannot_tell"):
         if "--json" in ARGS:
             print(json.dumps(d, indent=1, sort_keys=True))
@@ -8980,8 +8981,8 @@ def census_lines():
                  ". Uninstall takes the links away, and each folder when it is empty."))
     for line in after_uninstall_lines():    # G3.32 (T92)
         print(line)
-    if plug["line"]:                        # G3.19 (T60), G5.10 (T51)
-        print(plug["line"])
+    if plug["line"] or d["plugin"]["updates"]["line"]:      # G3.19 (T60), G5.10 (T51); G5.91 (T320): one line says both
+        print(" ".join(x for x in (plug["line"], d["plugin"]["updates"]["line"]) if x))
     if os.environ.get("TMUX_TMPDIR") and not WIN and not CFG.get("tmux_tmpdir"):     # G5.15: a person's setting that chose
         print(f"tmux sockets are looked for in {tmux_dir()} (from TMUX_TMPDIR; the boot service does not have it: "
               "set tmux_tmpdir in config.json to the same folder).")
@@ -11393,7 +11394,7 @@ def plugin_facts():
             return out          # a copy set up from a clone never had a row: a missing row says nothing
         return dict(out, answer="removed", line="Claude Code removed the Tardigrade plugin. What setup installed is "
                     "still here: sessions are still brought back after a restart. To take it off: " + UNINSTALL_LINE)
-    out["rows"] = x
+    out["rows"], out["base"] = x, base
     if len(x) > 1:
         return plugin_rows_facts(out, x)
     x = x[0]["version"]
@@ -11408,6 +11409,56 @@ def plugin_facts():
                 f"version {out['installed']}. " + ("Run setup again from the plugin to bring the copy up to it." if newer
                                                  else "Setup run from that plugin stops, so that it does not move this "
                                                  "computer back: update the plugin in Claude Code."))
+
+
+def plugin_updates(rows, base):
+    """G5.91 (T320, family rule 83): does Claude Code update the plugin by itself? By the catalogs the plugin's rows name:
+    the switch as Claude Code writes it, on the catalog's entry in its settings.json and in its own record
+    known_marketplaces.json, and the settings that switch updates off for every catalog, set here or in the env part of
+    that settings.json. -> {"answer": "on", "off", "unread" or "" (no catalog named), "line", "catalogs"}. Read only: the
+    switch is the person's."""
+    cats = sorted({r["id"].split("@", 1)[1] for r in rows if "@" in r["id"]})
+    out = {"answer": "", "line": "", "catalogs": {}}
+    if not cats:
+        return out
+
+    def unread(why):
+        return dict(out, answer="unread", line="Whether Claude Code updates the plugin by itself could not be read "
+                    f"({why}). To look: in Claude Code type /plugin and open the Marketplaces tab.")
+    files = []
+    for f, part in (("settings.json", "extraKnownMarketplaces"), (os.path.join("plugins", "known_marketplaces.json"), "")):
+        state, d, why = read_json_whole(os.path.join(base, f))
+        d = {} if state == "not there" else d
+        got = d.get(part, {}) if part and isinstance(d, dict) else d
+        if state == "unread" or not isinstance(d, dict) or not isinstance(got, dict):
+            return unread(f"{os.path.join(base, f)}: {why or 'it does not look as expected'}")
+        files.append((d, got))
+    inner = files[0][0].get("env")
+    inner = inner if isinstance(inner, dict) else {}
+    here = {"DISABLE_AUTOUPDATER": os.environ.get("DISABLE_AUTOUPDATER"), "DISABLE_UPDATES": os.environ.get("DISABLE_UPDATES"),
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": os.environ.get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"),
+            "FORCE_AUTOUPDATE_PLUGINS": os.environ.get("FORCE_AUTOUPDATE_PLUGINS")}
+    is_set = {k: where for k, v in here.items() for where, x in (("Claude Code's settings.json", inner.get(k)),
+              ("this shell", v)) if str(x if x is not None else "").strip().lower() not in ("", "0", "false", "no", "off")}
+    if "FORCE_AUTOUPDATE_PLUGINS" in is_set:        # as Claude Code documents it: beside DISABLE_AUTOUPDATER only
+        is_set.pop("DISABLE_AUTOUPDATER", None)
+        is_set.pop("FORCE_AUTOUPDATE_PLUGINS")
+    for c in cats:
+        said = [e["autoUpdate"] for _, got in files for e in [got.get(c)] if isinstance(e, dict) and "autoUpdate" in e]
+        if any(not isinstance(v, bool) for v in said) or len(set(said)) > 1:
+            return unread(f"for catalog {c} " + ("its two files do not agree" if len(set(map(str, said))) > 1 else
+                                                 "the switch is neither true nor false"))
+        out["catalogs"][c] = "on" if said and said[0] else "off"
+    if is_set:
+        return dict(out, answer="off", line="Claude Code does not update the plugin by itself: updates are off for every "
+                    "catalog, by " + " and ".join(f"{k} (set in {w})" for k, w in sorted(is_set.items())) + ".")
+    off = [c for c in cats if out["catalogs"][c] == "off"]
+    if off:
+        return dict(out, answer="off", line="Claude Code does not update the plugin by itself: auto-update is off for its "
+                    f"catalog {' and '.join(off)}. To switch it on: in Claude Code type /plugin, open the Marketplaces tab, "
+                    f"choose {off[0]}, and choose \"Turn on auto-update\".")
+    return dict(out, answer="on", line="Claude Code updates the plugin by itself: auto-update is on for its catalog "
+                f"{' and '.join(cats)}. After an update run setup: it is what brings the copy that runs at boot up to it.")
 
 
 def plugin_rows_facts(out, rows):

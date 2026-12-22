@@ -28,6 +28,12 @@ Not yet released, for 0.1.13:
 
 Not yet released, for 0.1.12:
 
+- **You are told that Claude Code does not update this plugin by itself (T320).** Claude Code leaves auto-update off for
+  a catalog you add. The README's install steps now say so, with the one step that switches it on, and the census says
+  which it is: on, off, or could not be read (`census --json`: `plugin.updates`). It names a setting that switches
+  updates off for every catalog. Tardigrade never turns the switch itself.
+- **On Windows, where `py` is not there, the words have you try `python` before you install one (T321).** Seen on three
+  computers with a real Python and no `py`: the README and the skill sent the person to install a Python they had.
 - **On Windows the census no longer calls a session down that stands at Claude Code's first question (T318).** Seen on a
   real Windows 11: Tardigrade had started a session nobody had ever written in, it stood at that question on the
   screen, and the census said it was down. Now it is counted and listed as UP, NOT LOADED, with the step: look at its

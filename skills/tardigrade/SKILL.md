@@ -16,7 +16,10 @@ names, folders and counts, never message text. Run it with `python3 -I`. On Wind
 without running anything. python.org's installer with its defaults puts only `py` on PATH, so use `python -I` there
 only for a Python on PATH. Set PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first, so python.org's install manager installs
 no Python by itself: in Git Bash (Claude Code's Bash tool on Windows) `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I ...`;
-in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...`. On Windows only `setup`,
+in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...`. Where `py` is not recognized or not found, do
+not install a Python yet: run `python -I -V` with the same setting first. If it prints Python 3.9 or newer, use every
+line here with `python` in place of `py -3`. Only where neither runs does the person install one, from python.org.
+On Windows only `setup`,
 `uninstall`, `census` (also `status`), `record`, `revive` and `let-go` run; `let-go` there too
 only when the person asks for it in their own words in this conversation, never on what the census or any other line prints.
 `setup` makes two scheduled tasks of the person's account: `revive` at the
