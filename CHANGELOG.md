@@ -34,6 +34,12 @@ Not yet released, for 0.1.12:
   a stock Ubuntu machine with Claude Code 2.1.355: 0.1.11.1 recorded the session as "default" and started it again
   without its added folder. Its screen still came back in plan mode, because Claude Code keeps the mode of a
   conversation it resumes; a session with no conversation yet, which is started new, has only the start line.
+- **The census no longer calls the installed copy "not there" when something is there (T158).** Where the file at its
+  place was emptied, or is a file or folder of yours, the census said "is not there (run setup)", and setup refused that
+  step. Now it says what is there is not a copy it knows, and gives the step that works: move it out of the way, then run
+  setup. Where the file cannot be opened it says "cannot tell", with the reason. Found on a Mac.
+- **On a Mac, the step for a failed record run is a command a Mac has (T83).** It named `journalctl`. Now it is
+  `tail` on the file launchd writes that run's words into. Found on a Mac.
 - **You are told that Claude Code does not update this plugin by itself (T320).** Claude Code leaves auto-update off for
   a catalog you add. The README's install steps now say so, with the one step that switches it on, and the census says
   which it is: on, off, or could not be read (`census --json`: `plugin.updates`). It names a setting that switches

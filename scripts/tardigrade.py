@@ -10631,9 +10631,11 @@ def last_runs_answer(copy_differs=False):
         code = rec.get("code", "")
         why = f"exit code {code}" if code and code != "0" else f"systemd's result: {rec.get('result') or 'not given'}"
         said.append(f"the record has not been kept since the record service's last run failed{at} ({why}), and a "
-                    "session started since then is on no record; read that run's lines in the journal (the command is "
-                    "on a line of its own below)")
-        steps.append(JOURNAL_RECORD)
+                    "session started since then is on no record; read " + ("what that run wrote" if MAC else
+                                                                           "that run's lines in the journal") +
+                    " (the command is on a line of its own below)")
+        # a Mac has no journal: launchd writes the job's words into the file plist() names (T83 (c), seen 2026-12-22)
+        steps.append(f"tail -n 20 {shlex.quote(os.path.join(STATE, BOOT_JOBS[1] + '.out'))}" if MAC else JOURNAL_RECORD)
     if said:
         return "NOT WHOLE: " + "; ".join(said) + "".join(f"; {u} could not be read" for u in unread), steps
     if unread:
@@ -10964,6 +10966,7 @@ def files_as_written(py, script):
 
 COPY_UNREAD = "whether the installed copy "
 COPY_DIFFERS = "the installed copy "        # its line names the copy, then says it is not the one setup wrote
+COPY_STRANGE = "what is at "                # something at the copy's place without our mark: setup does not write over it
 COPY_DIFFERS_END = " is not the one setup wrote (its size or its sum is not what setup kept)"
 
 
@@ -11008,8 +11011,16 @@ def boot_read():
     if state == "unread":
         UNREAD_PATHS.append(f"the installed copy {script} could not be read ({why})")
         unread.append(UNREAD_PATHS[-1])
-    elif not is_ours(script, "copy"):
+    elif state == "none":
         missing.append(f"the installed copy {script} is not there")
+    elif not is_ours(script, "copy"):       # G3.42 (T158): something is there, so it is never said to be missing
+        try:
+            if state == "file":
+                open(script, "rb").close()
+            missing.append(f"{COPY_STRANGE}{script} is not a copy that Tardigrade knows as its own ({NOT_OWN_KIND})")
+        except OSError as e:
+            UNREAD_PATHS.append(f"the installed copy {script} could not be read ({unread_why(e)})")
+            unread.append(UNREAD_PATHS[-1])
     else:
         said, why = copy_as_written(script)
         if said == "differs":
@@ -11215,7 +11226,8 @@ def comes_back():
             if said.startswith("NOT WHOLE: "):
                 STEP_LINE[0] = "\n".join(steps)
                 return word + "; ".join(missing) + "; " + said[len("NOT WHOLE: "):]
-        return word + "; ".join(missing) + " (run setup)"
+        return word + "; ".join(missing) + (" (move it out of the way, then run setup)" if any(
+            m.startswith(COPY_STRANGE) for m in missing) else " (run setup)")
     if UNREAD_PATHS:        # G5.76 (T275): a path of the tool's own that could not be read: no step is known to cure it
         return "cannot tell: " + "; ".join(unread)
     if unread:

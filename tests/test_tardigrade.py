@@ -11080,6 +11080,19 @@ class Setup(Base):
             answer["now"] = (0, block.replace("last exit code = 0", said))
             self.assertEqual(tg.last_run(tg.BOOT_UNITS[0])["state"], want, said)
         self.assertEqual(tg.last_run(tg.BOOT_UNITS[0])["code"], "10")
+        # T83 (c), seen on a Mac on 2026-12-22: the step for a failed record run was journalctl, which no Mac has. There it
+        # is the file launchd writes that run's words into, as the job file names it; the printed line taken by /bin/sh
+        got, steps = tg.last_runs_answer()
+        self.assertIn("read what that run wrote (the command is on a line of its own below)", got)
+        self.assertNotRegex(got + "".join(steps), "journal|systemd|systemctl")
+        out = os.path.join(tg.STATE, tg.BOOT_JOBS[1] + ".out")
+        self.assertIn(f"<string>{out}</string>", tg.plist(tg.BOOT_JOBS[1], "/usr/bin/python3", "/x/tardigrade.py", ""))
+        os.makedirs(tg.STATE, exist_ok=True)
+        with open(out, "w") as f:
+            f.write("a line of an older run\n" * 40 + "can't open file: Permission denied\n")
+        r = subprocess.run(["/bin/sh", "-c", steps[-1]], capture_output=True, text=True, env=self.env)
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1], len(r.stdout.splitlines())),
+                         (0, "can't open file: Permission denied", 20))
         answer["now"] = (5, "")
         self.assertEqual(tg.last_run(tg.BOOT_UNITS[0])["state"], "unread")
         r = {"state": "failed", "mono": 0}          # no stamp on a Mac: a whole revive typed by hand that ended with 0
@@ -11138,6 +11151,28 @@ class Setup(Base):
             self.assertEqual(rc, 0, (name, out))
             self.assertEqual(raw(copy), whole, name)
             self.assertEqual(census(), yes, name)
+        # something is at its place that does not carry Tardigrade's mark. Seen on a Mac on 2026-12-22: "is not there (run
+        # setup)" was said of a file that was there, and setup refused that step. Named as what it is, with the step
+        # that works, taken here
+        strange = (f"Comes back after a reboot: NO: what is at {copy} is not a copy that Tardigrade knows as its own (a file "
+                   "of yours, or one of Tardigrade's that was damaged) (move it out of the way, then run setup)")
+        aside = os.path.join(self.tmp, "moved-out-of-the-way")
+        for name, data in (("emptied", b""), ("another file", b"import sys\nsys.exit(1)\n"), ("a folder", None)):
+            os.remove(copy)
+            put(data) if data is not None else os.mkdir(copy)
+            self.assertEqual(census(), strange, name)
+            rc, out = self.tg("setup")
+            self.assertEqual(rc, 1, (name, out))
+            self.assertIn("Move them out of the way, then run setup again.", out)
+            os.rename(copy, aside + name)
+            self.assertEqual(self.tg("setup")[0], 0, name)
+            self.assertEqual(census(), yes, name)
+        if os.geteuid() != 0:                                # it cannot be opened: neither yes, nor NO, nor "not there"
+            os.chmod(copy, 0)
+            self.assertEqual(census(), f"Comes back after a reboot: cannot tell: the installed copy {copy} could not be read "
+                                       "(Permission denied)")
+            os.chmod(copy, 0o755)
+            self.assertEqual(census(), yes)
         put(whole)                                           # the same bytes written anew: still the copy setup wrote
         self.assertEqual(census(), yes)
         # the kept figures cannot be read: could not be read, never yes and never NO
