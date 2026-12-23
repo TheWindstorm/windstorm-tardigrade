@@ -27,7 +27,7 @@ sign-in and `record` every 5 minutes; `uninstall` deletes both and takes the ins
 `%USERPROFILE%\.config\windstorm-tardigrade`. `revive` opens each session that is down in its own Windows Terminal tab;
 it needs the person's own desktop, so over ssh it starts nothing and says so. `launch` is the step it runs in each tab:
 never run it yourself. `census` there says which sessions run and which are down; none is hidden, each has a window.
-`open`, `trust`, `wait`, `report` and `adopt` are not yet on Windows: each says so and makes nothing; and no wake-up
+`open`, `trust`, `wait`, `held`, `report` and `adopt` are not yet on Windows: each says so and makes nothing; and no wake-up
 note is typed there. Never work around one of them by hand.
 It runs on Python 3.9 or newer; on an older one every command stops at once, says the version it found, and makes
 nothing: show that line as it is.

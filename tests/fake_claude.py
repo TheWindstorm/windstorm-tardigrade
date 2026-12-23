@@ -66,7 +66,7 @@ with open(os.path.join(home, "launches.jsonl"), "a") as f:
                         # holds what the tool handed on, so a shifted run compares the same "seen" as an unshifted one
                         "shift": os.environ.get("SHIFT_SECONDS"),
                         "seen": {k: os.environ[k] for k in ("DISPLAY", "MY_SETTING", "MY_SECRET_TOKEN", "ACCT_NAME", "PWD", "INVOCATION_ID", "JOURNAL_STREAM",
-                                                           "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "TG_NOT_HANDED")
+                                                           "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "TG_NOT_HANDED", "TMUX_TMPDIR")
                                  if k in os.environ}}) + "\n")
 if listed("psfailon", sid) and os.environ.get("MY_SETTING") != "byhand":
     open(os.path.join(home, "psfail"), "w").close()

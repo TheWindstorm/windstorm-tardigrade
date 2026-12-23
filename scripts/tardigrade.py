@@ -87,11 +87,12 @@ if too_old(sys.version_info):
             sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="backslashreplace")
     sys.exit(2)
 
-VERSION = "0.1.11"
+VERSION = "0.1.11.1"
 # G5.71 (T242): what does not run on Windows yet, each with what a person does there meanwhile
 WINDOWS_NOT_YET = {
     "open": "Each session Tardigrade brings back there has a window of its own, so none is hidden.",
     "wait": "On Linux and macOS it is a step of a start, not a command for you.",
+    "held": "On Linux and macOS it is a step of a start, not a command for you.",
     "trust": "Where Claude Code asks whether you trust a folder, answer it in that session's window.",
     "report": "census says which sessions run and which are down.",
     "adopt": "To keep a session that a loose_skip pattern leaves out, take that pattern out of the setting.",
@@ -969,6 +970,8 @@ def settings_first(cmd):
     """say it first, before anything else of the command: on the screen, and in the log where the command acts. With
     --json the words go to stderr, so the output stays whole."""
     COPY_LATER[0] = bool(starts_nothing()) and to_replace()
+    if cmd == "held":       # T261: its one printed line is read by the start file; the settings are the revive's to say
+        return
     for line in settings_lines():
         if cmd in ("record", "revive", "wait", "open") and not READS[0]:
             log(line)
@@ -1341,8 +1344,9 @@ def slug(s):
 # ---------- processes ----------
 class Procs(dict):
     """A process list. ok is False when the read failed (ps gave an error, or no answer within 30 s): then it is
-    empty, and empty there means "cannot tell", never "nothing runs" (T52, T53). why says what failed."""
-    ok, why = True, ""
+    empty, and empty there means "cannot tell", never "nothing runs" (T52, T53). why says what failed. at: when the
+    read began, on moment()'s clock (T261: a start file's look counts what began after its start's read)."""
+    ok, why, at = True, "", None
 
 
 class WinApi:
@@ -1859,8 +1863,10 @@ def procs():
     (a zombie) is left out: it holds no session. G1.38 (T237): on Windows win_procs()."""
     if WIN:
         return win_procs_now()
+    at = moment()
     rc, out = run(["ps", "-axo", "pid=,ppid=,uid=,stat=,comm="])
     res = Procs()
+    res.at = at
     if rc != 0 or not out.strip():       # ps always lists itself: an empty answer is a failed read too
         res.ok = False
         res.why = "the process list could not be read (ps " + (
@@ -1871,6 +1877,42 @@ def procs():
         if len(p) == 5 and p[0].isdigit() and not p[3].startswith("Z"):
             res[int(p[0])] = (int(p[1]), int(p[2]), os.path.basename(p[4].strip()))
     return res
+
+
+def moment():
+    """T261 (G2.95): now, on the clock the look compares begins with. Linux: seconds since the boot (CLOCK_BOOTTIME,
+    the clock a process's start in /proc counts on), which a clock set after the boot does not move. Mac: the wall
+    clock."""
+    if not MAC:
+        try:
+            return time.clock_gettime(time.CLOCK_BOOTTIME)
+        except (AttributeError, OSError):
+            pass
+    return time.time()
+
+
+def began_at(pid):
+    """T261 (G2.95): when a process began, on moment()'s clock, or None where that could not be read. Linux: its start
+    in /proc/PID/stat, counted from the boot, with nothing added. Mac: the wall clock less its age from ps, to the
+    second, so a clock set between the read and the look moves it."""
+    if TESTING and str(pid) in os.environ.get("TARDIGRADE_FAKE_BEGAN_UNREAD", "").split(","):
+        return None
+    if MAC:
+        rc, out = run(["ps", "-o", "etime=", "-p", str(pid)], timeout=6)
+        m = re.fullmatch(r"\s*(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*", out) if rc == 0 else None
+        if not m:
+            return None
+        d, h, mi, sec = (int(x or 0) for x in m.groups())
+        return time.time() - (((d * 24 + h) * 60 + mi) * 60 + sec)
+    if not hasattr(time, "CLOCK_BOOTTIME"):
+        return None                     # no clock from the boot to compare with: cannot be read
+    try:
+        with open(f"/proc/{int(pid)}/stat", "rb") as f:
+            st = f.read().decode(errors="replace")
+        ticks = int(st[st.rindex(")") + 2:].split()[19])      # field 22, starttime, in clock ticks since the boot
+        return ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def is_claude(comm):
@@ -2497,9 +2539,9 @@ def is_ours(path, kind):
         return False
     if kind == "start":
         return head.startswith(MARKS["start"])
-    if kind == "mark":          # G5.19: what a start file says about itself; nothing else is ever in it
+    if kind == "mark":          # G5.19: what a start file says about itself; nothing else is ever in it (T261: held, untold)
         return bool(re.fullmatch(r"(?:(?:(?:start|spawned|reached) \d{1,10}|refused [a-z]{1,12}|"
-                                 r"ended (?:\d{1,10}|unchecked|not-pane) \d{1,10})\n)*", head)
+                                 r"ended (?:\d{1,10}|unchecked|not-pane|held|untold) \d{1,10})\n)*", head)
                     or re.fullmatch(r"(reached|ended \d{1,3})?\n?", head))
     return MARKS[kind] in head
 
@@ -4993,6 +5035,7 @@ def launch_text(r):
                  "pane'\\''s own process could not be read (tmux gave no answer from inside the pane).'; "
                  f"exec {sh} -l ;; "
                  f"*) {{ echo \"ended not-pane $$\" >> {mark}; }} 2>/dev/null; exit 0 ;; esac")
+    lines += held_lines(r, mark, sh)
     lines.append(f'{claude_line(r)}; {{ echo "ended $? $$" >> {mark}; }} 2>/dev/null; echo; '
                  f'echo "[session ended; shell kept]"; exec {sh} -l')
     return "\n".join(lines) + "\n"
@@ -5012,6 +5055,91 @@ def start_path(sid):
     """the start file this copy writes for a session: its own name beside the one a newer copy wrote"""
     p = os.path.join(launch_dir(), sid + ".sh")
     return os.path.join(launch_dir(), f"{sid}.v{VERSION}.sh") if start_version(p) else p
+
+
+# T261 (G2.95): the start file's last look before Claude Code starts. A start can land long after it was asked for:
+# a tmux server that gave no answer takes the call in when it answers again, after the run has given up and a person
+# has started the session somewhere else (two copies of one session id were seen running at once that way). So the
+# shell in the pane asks, right then, whether a Claude Code of this user holds the session's id. Exit 0 is the one
+# answer that starts it. Held: nothing starts. Any other end (the look said it cannot tell, or it is missing, crashed,
+# or is a copy that does not know the word) starts nothing either. Its step never calls tmux.
+HELD_RC, UNTOLD_RC = 3, 4
+HELD_SAYS = "Windstorm Tardigrade: Claude Code was not started here: "
+# when the process read began on which revive decided to start each session (its id -> moment()). A
+# running Claude Code that could not be read and that the record cannot place was judged by revive at that read; the
+# look counts such a one only where it began after it (T261, reviewed 2026-12-13: one such Claude anywhere must not
+# keep every session down, as 0.1.11 brings them back)
+DECIDED_AT = {}
+BEGIN_SLACK_S = 2.0         # a Claude that began up to this long before the read counts too: the Mac reads to the second
+
+
+def held_lines(r, mark, sh):
+    py, script = sys.executable or "python3", os.path.abspath(__file__)
+    look = f"{shlex.quote(py)} -I {shlex.quote(script)} held {shlex.quote(str(r['session_id']))}"
+    if isinstance(DECIDED_AT.get(r["session_id"]), float):
+        look += f" --since {DECIDED_AT[r['session_id']]:.3f}"
+    if os.environ.get("TMUX_TMPDIR") and not CFG.get("tmux_tmpdir"):
+        # revive's own tmux folder came from the environment, which a tmux server does not hand its panes (G7.11):
+        # the look gets it, for itself alone, so that it asks the servers revive asked. Claude Code does not
+        look = f"TMUX_TMPDIR={shlex.quote(os.environ['TMUX_TMPDIR'])} {look}"
+    return [f"_tg_h=$({look} 2>/dev/null); _tg_rc=$?",
+            f'case $_tg_rc in 0) ;; {HELD_RC}) {{ echo "ended held $$" >> {mark}; }} 2>/dev/null; '
+            f"echo '{HELD_SAYS}this session already runs ('\"$_tg_h\"'). Nothing was started beside it. This window "
+            f"can be closed.'; exec {sh} -l ;; "
+            f'*) {{ echo "ended untold $$" >> {mark}; }} 2>/dev/null; '
+            f"echo '{HELD_SAYS}whether this session already runs somewhere else could not be read ('\"${{_tg_h:-the "
+            f"look ended with code $_tg_rc}}\"'). Nothing was started, so no second copy runs. Next step: run "
+            f"`tardigrade census` in a minute; it says whether the session runs.'; exec {sh} -l ;; esac"]
+
+
+def held_cmd():
+    """T261 (G2.95): `held SESSION`, run by a session's start file in its pane right before Claude Code starts. Does a
+    Claude Code of this user hold that session id now? Read on a fresh process list with the reads revive uses
+    (running_sids, unread_claudes). Exit 0: not held. HELD_RC: held, and where it runs is printed. UNTOLD_RC: cannot
+    tell (the process list could not be read, or a running Claude Code of this user could not be read, the record
+    cannot say which session it is, and it began after the moment --since gives, or that moment or its begin could not
+    be read, or the session was last seen outside tmux), and why is printed. A "cannot tell" is read again a few times
+    first."""
+    i = ARGS.index("--since") if "--since" in ARGS else -2
+    sid = next((w for k, w in enumerate(ARGS) if k not in (i, i + 1)), "")
+    try:
+        since = float(ARGS[i + 1]) if 0 <= i < len(ARGS) - 1 else None
+    except ValueError:
+        since = None
+    if since is not None and not (abs(since) < float("inf") and since <= moment() + BEGIN_SLACK_S):
+        since = None                # nan, inf, or a moment still to come: it cannot be read; every such Claude counts
+    t = read_json(TABLE, {})
+    row = next((x for x in (t.get("lanes") or []) if isinstance(x, dict) and x.get("session_id") == sid), None) \
+        if isinstance(t, dict) else None
+    outside = row is None or row.get("host") != "tmux"
+
+    def counts(u):
+        # judged by revive at its read: a Claude that was running then, in a world revive itself starts in (G1.17)
+        if since is None or (outside and not u["in_tmux"]):
+            return True
+        b = began_at(u["pid"])
+        return b is None or b > since - BEGIN_SLACK_S
+
+    why = ""
+    for k in range(HELD_READS):
+        if k:
+            time.sleep(HELD_GAP_S)
+        P = procs()
+        if not P.ok:
+            why = P.why
+            continue
+        if sid in running_sids(P):
+            print(holder_text(sid, P))
+            return HELD_RC
+        loose = [u for u in unread_claudes(P) if u["row"] is None and not u["new"] and counts(u)]
+        if not loose:
+            return 0
+        why = (f"a running Claude Code of yours (process {loose[0]['pid']}) could not be read: {loose[0]['why']}")
+    print(why)
+    return UNTOLD_RC
+
+
+HELD_READS, HELD_GAP_S = 4, (0.2 if TESTING else 1.0)
 
 
 def write_launch_file(r):
@@ -6065,6 +6193,16 @@ def not_back_text(r):
                 "could not be read from inside the pane (tmux gave no answer there), and a start beside another copy "
                 "of the session is never risked. Next step: " + ("run `tardigrade revive`." if gone else
                                                                     f"{look} and read it, {again}."))
+    if code == "held":
+        # T261: the start file found the session's id held by a running Claude Code and started nothing beside it
+        return ("its start file found this session already running somewhere else and started nothing beside it (a "
+                "second copy is never started); that window can be closed. Next step: `tardigrade census` says where "
+                "it runs.")
+    if code == "untold":
+        # T261: the start file could not read whether the session runs elsewhere: no start
+        return ("its start file could not read whether this session already runs somewhere else, and started "
+                "nothing (a start beside another copy of the session is never risked). Next step: run `tardigrade "
+                "census` in a minute; if it lists the session as down, run `tardigrade revive`.")
     if gone or pane_program(sock, name) is None:
         if not mark and not spawned_said(r):
             # T199: no line of the pane's own process: whether any shell ran in it cannot be told
@@ -7510,6 +7648,8 @@ def _revive(boot):
                 if (r["tmux_socket"], r["tmux_session"]) in created and not has_session(
                         r["tmux_socket"], r["tmux_session"]):
                     w.reattach(sid)    # its waiting screen was closed: a new session, and its tab attached again
+                DECIDED_AT[sid] = P.at      # T261: its start file's look counts what began after this read
+                planted_pause("decided")    # tests only: a window between the decision and the start
                 if start_lane(r, created):
                     planted_stop("claude_started")
                     inflight[sid] = (r, time.time())
@@ -12782,6 +12922,7 @@ WORDS = {
     "wait": ("wait SESSION", set(), (), None),        # None: one word of any kind (the session's id)
     "launch": ("launch SESSION", set(), (), None),      # G2.90 (T238): the step revive runs in each tab on Windows
     "adopt": ("adopt NAME, or adopt --undo NAME", {"--undo"}, (), None),     # G3.57 (T233): NAME, or the session id
+    "held": ("held SESSION [--since TIME]", set(), ("--since",), None),   # T261: the start file's look
 }
 
 
@@ -12831,7 +12972,7 @@ def words_refused(cmd, args):
     return f"{cmd}: {why}, so nothing was done. {cmd} reads: {form}.{how}"
 
 
-COMMANDS = {"wait": wait_screen, "report": report_cmd, "trust": trust_cmd, "record": record, "revive": revive, "launch": launch_tab, "census": census, "status": census, "open": open_windows,
+COMMANDS = {"wait": wait_screen, "held": held_cmd, "report": report_cmd, "trust": trust_cmd, "record": record, "revive": revive, "launch": launch_tab, "census": census, "status": census, "open": open_windows,
             "setup": setup, "uninstall": uninstall, "let-go": let_go, "adopt": adopt_cmd}
 
 if __name__ == "__main__":
@@ -12876,7 +13017,7 @@ if __name__ == "__main__":
     os.umask(os.umask(0o022) | 0o022)
     # G3.30 (T81): a census, a report, a dry run and a bare `trust` only read; setup reads until its first write;
     # uninstall takes away and makes no folder
-    READS[0] = DRY or cmd in ("census", "status", "report", "setup", "uninstall", "adopt", "launch") or (cmd == "trust" and not ARGS)
+    READS[0] = DRY or cmd in ("census", "status", "report", "setup", "uninstall", "adopt", "launch", "held") or (cmd == "trust" and not ARGS)
     if cmd == "open" and not os.path.lexists(STATE) and not os.path.lexists(CFG_DIR):
         READS[0] = True     # G5.29 (T125): open is not a read, but where nothing is set up it makes nothing
         print("Nothing of Tardigrade's is set up in this home, so open makes no folder or file of its own.")

@@ -283,6 +283,28 @@ Not yet released, for 0.1.12:
   as not run here and what failed; run_whole is green only when the three add up, and its green line says them.
   Tardigrade itself is not changed by this: on Windows it still stops at its first act.
 
+## 0.1.11.1 (2026-12-15)
+
+- **Before 0.1.11.1, a start that reached its window late could start a second copy of a session already running
+  somewhere else; 0.1.11.1 checks first and starts nothing beside it (T261, #315).** A revive checks that a session
+  is down before it starts it, but its start runs later, in the session's own window. When the session was started
+  by hand in that time, two copies of one session ran at once. The start file now asks, right before it starts
+  Claude Code, whether any running Claude Code holds the session's id, and starts Claude Code only on a plain no.
+  When the session runs, the window says where and starts nothing. When the answer cannot be read (the process list
+  could not be read, four tries in a few seconds, or a running Claude Code of yours that could not be read or
+  placed and began after revive decided the start, or whose begin could not be read), nothing starts, and revive
+  and census say so, with the next step.
+  Such a Claude Code that was already running when revive decided keeps no session down, as in 0.1.11. The check
+  is the running copy's own `held` command, so the start file and the check are always the same version. Where
+  revive found tmux through `TMUX_TMPDIR` alone, the check is handed that folder too; Claude Code is not.
+- **The release gate at a patch (T262).** At a version such as 0.1.11.1, rows of the version it patches that are not
+  yet proven on a real machine are named, not refused; they are refused at the next version that is not a patch of
+  it, as before. Every other row is asked as before.
+
+Known: 34 rows of 0.1.11 are not yet proven on a real machine. This patch names them and leaves them owed to 0.1.12.
+
+Known: where tmux gives no answer, a GAVE UP line can name a reason that is not the one (#315; due 0.1.12).
+
 ## 0.1.11 (2026-12-08)
 
 This version is about two things: the way back in after a restart, and that every line the tool prints says only
