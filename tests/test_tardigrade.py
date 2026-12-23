@@ -14469,6 +14469,7 @@ end(0)
         "setup": [("setup", "--dry-run")], "uninstall": [("uninstall", "--dry-run")], "let-go": [("let-go", "--dry-run")],
         "trust": [("trust",)], "adopt": [("adopt", "no-such-session")], "wait": [("wait", "s" * 8)],
         "launch": [("launch", "s" * 8)],        # revive's own step in a Windows tab: off Windows it only says so
+        "held": [("held", "s" * 8)],            # T261: the start file's own look
     }
     SWEEP_NOT = {}      # {command: why it is not swept}: none. wait reads the restore's progress file (T275)
     SWEEP_UNREAD_WORDS = ("has stopped", "no restore is running")   # said only on a progress file that was read
