@@ -5232,6 +5232,59 @@ class Revive(Base):
         self.assertEqual((rc, next(r for r in self.table()["lanes"] if r["session_id"] == b)["token_print"]), (0, ""), out)
         self.assertNotIn("Login differs", self.tg("census")[1])
 
+    def test_G2_128_a_session_that_comes_up_late_beside_another_ones_retry_never_ends_the_restore(self):
+        """T336 (kind LOSES): in the pass of the retries a session that came up while the run waited for another one's start
+        was counted there and then a second time at its own turn: a KeyError ended the whole run, and the sessions behind
+        it were never started again, nothing was watched, and no report was written"""
+        a, b, c = (self.start_lane(n, n.title() + " Lane") for n in ("alpha", "beta", "gamma"))
+        self.tg("record", "--force")
+        self.reboot()
+        log, once = self.state("tardigrade.log"), os.path.join(self.home, "gamma-failed")
+        began = self.logged("Alpha Lane: started")
+        # alpha fails at each start; beta is slow, and comes up while the run waits for alpha's second start; gamma, behind
+        # them, fails once and needs its own second start
+        self.script("claude-late", f'#!/bin/sh\ncase "$*" in *{a}*) exit 9;; *{c}*) [ -e "{once}" ] || {{ : > "{once}"; exit 8; }};;\n'
+                                   f'*{b}*) for i in $(seq 900); do [ "$(grep -c "Alpha Lane: started" "{log}")" -ge {began + 2} ] && break; '
+                                   'sleep 0.1; done;; esac\nexec claude "$@"\n')
+        self.cfg({"claude_command": "claude-late", "starts_at_once": 1, "settle_s": 4, "retry_gap_s": 2, "retry_min": 0.7})
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
+        self.assertNotIn("Traceback", out)
+        self.assertEqual(out.count("Beta Lane: up (came up late)"), 1, out)
+        self.assertEqual(sorted(x["sid"] for x in self.launches()[n:]), sorted([b, c]), out)        # each once
+        rep = jload(self.state("last-revive.json"))
+        self.assertEqual((sorted(rep["started"]), rep["failed"]), (["Beta Lane", "Gamma Lane"], ["Alpha Lane"]), out)
+        self.assertIn("revive: 2 started, 0 already running, 1 failed, 0 need you", out)
+        self.assertEqual(sorted(x["sid"] for x in self.wait_typed(2)), sorted([b, c]), out)         # and its message goes out
+
+    def test_G2_128_a_session_in_flight_again_at_its_own_turn_in_the_retries_is_left_to_that_start(self):
+        """T336, the second road to the same end: the session came up during the wait, said only then that it has no
+        conversation, and was started new (G2.43). At its own turn it is in flight and no longer among the starts to try"""
+        a, b, c = (self.start_lane(n, n.title() + " Lane") for n in ("alpha", "beta", "gamma"))
+        self.tg("record", "--force")
+        self.reboot()
+        with open(os.path.join(self.home, "noconvslow"), "w") as f:
+            f.write(c)
+        log, began = self.state("tardigrade.log"), self.logged("Beta Lane: started")
+
+        def held_until(line, times):
+            return f'for i in $(seq 900); do [ "$(grep -c "{line}" "{log}")" -ge {times} ] && break; sleep 0.1; done'
+        # alpha and beta fail once; started again, they hold both places until gamma was started new. Gamma's first start
+        # comes up only once both are in flight again, so in the wait at its own turn
+        self.script("claude-late", f'#!/bin/sh\nf=; case "$*" in *{a}*) f=a;; *{b}*) f=b;; *{c}*) '
+                                   + held_until("Beta Lane: started", began + 2) + f';; esac\nif [ -n "$f" ]; then '
+                                   f'[ -e "{self.home}/failed-$f" ] || {{ : > "{self.home}/failed-$f"; exit 9; }}; '
+                                   + held_until("Gamma Lane: Claude Code has no conversation", 1) + '; fi\nexec claude "$@"\n')
+        self.cfg({"claude_command": "claude-late", "starts_at_once": 2, "settle_s": 14, "retry_gap_s": 2, "retry_min": 3})
+        n = len(self.launches())
+        rc, out = self.tg("revive", "--boot", TARDIGRADE_FAKE_UPTIME_S=100)
+        self.assertNotIn("Traceback", out)
+        self.assertIn("Gamma Lane: Claude Code has no conversation for it (it said so only after it was counted up)", out)
+        new = [x["argv"][-2:] for x in self.launches()[n:]]
+        self.assertEqual(sorted(new), sorted([["--resume", x] for x in (a, b, c)] + [["--name", "Gamma Lane"]]), out)
+        rep = jload(self.state("last-revive.json"))
+        self.assertEqual((sorted(rep["started"]), rep["failed"]), (["Alpha Lane", "Beta Lane", "Gamma Lane"], []), out)
+
     def test_G2_9_two_revives_at_once_do_not_both_run(self):
         self.recorded_then_rebooted()
         os.makedirs(self.state("lock"))

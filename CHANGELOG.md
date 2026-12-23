@@ -7,6 +7,12 @@
   them LOADED. Meanwhile, on a Mac run revive at the screen, or let the boot agent bring them back after you log
   in.
 
+- **A session that comes up late no longer ends the whole restore (T336).** While a restore tried several sessions
+  again, one that came up during the wait for another one's start was counted twice, and the run ended in an error: the
+  sessions behind it stayed down until somebody typed `tardigrade revive`, none got its wake-up message, and no report
+  was written. It needs two or more sessions that were not up at their first look, as on a computer under load after a
+  restart. Released versions from 0.1.8 to 0.1.11.1 have it. Now it is counted once and the run goes on. Found by a
+  test; not seen on a person's computer.
 - **A failed read of the service manager's start no longer makes the record say a finished revive has not finished
   (T234, #252).** The boot run ran, ended and wrote its marker, named by the boot id and the start of the account's
   service manager. Then `/proc` was remounted with `hidepid`, the manager's start could not be read any more, the

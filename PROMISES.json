@@ -4877,6 +4877,21 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T336",
+   "seen": "2026-12-23, seen in the test world with stand-ins for Claude Code on Linux, while row T207's test was written: a restore was trying two sessions again. One of them came up while the run waited for the other's start. The run counted it there, and a second time at its own turn, and ended in a KeyError. Every session behind it in that pass was not tried again, none was watched or got its wake-up message, and no report was written; the boot run is one run, so they stay down until the person types a revive. It needs two or more sessions that were not up at their first look, as on a computer under load after a restart. Read in the code: released versions from 0.1.8 to 0.1.11.1 have it. Not seen on a person's computer. Kind LOSES.",
+   "promise": "In a restore's retries a session that comes up while the run waits for another one's start is counted once, and the run goes on: every session behind it gets its own tries, the ones that are up are watched and get their message, and the report is written.",
+   "codon": "G2.128",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_128_a_session_that_comes_up_late_beside_another_ones_retry_never_ends_the_restore",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": "",
+   "windows_test": "NOT ON WINDOWS: \"is not tried again by itself on Windows\""
   }
  ],
  "declined": [

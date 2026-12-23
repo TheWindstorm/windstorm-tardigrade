@@ -7599,6 +7599,8 @@ def _revive(boot):
                 # load_max is read again before each start. Its wait comes BEFORE the read: a session started by
                 # hand during that wait (up to load_wait_s) is then seen, not started a second time (T52).
                 pace()
+                if sid in inflight or sid not in pending:
+                    continue           # G2.128 (T336): it came up during that wait: counted there, or in flight again
                 P = procs()            # taken fresh for each session, right before the decision to start it
                 if not P.ok:
                     # T52: a failed read is "cannot tell": nothing is started in this pass, not this one, not the next
