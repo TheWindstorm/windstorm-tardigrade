@@ -61,7 +61,7 @@ Then start Claude Code and say: **set up tardigrade**.
 
 Claude Code does not update this plugin by itself until you switch that on. The one step: in Claude Code type
 `/plugin`, open the Marketplaces tab, choose `windstorm-tardigrade`, and choose "Turn on auto-update" (the words as
-read on Claude Code 2.1.355 on Linux; not read on a Mac or on Windows). The census says which it is: on, off, or
+read on Claude Code 2.1.356 on Linux; not read on a Mac or on Windows). The census says which it is: on, off, or
 could not be read. Where a variable such as `DISABLE_AUTOUPDATER` switches updates off for every catalog, that menu has
 no such line, and the census names the variable instead. Settings a company gives Claude Code stand above your own
 (managed files, or what it sends over the network): where one bears on updates, the census says "could not be read"
