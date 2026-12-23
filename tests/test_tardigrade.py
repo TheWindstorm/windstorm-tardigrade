@@ -1279,7 +1279,7 @@ sys.stdout.buffer.write(out[0] + b"\\n")
             out[unit] = (words[0], words)
         return out
 
-    def start_loose(self, name, sid=None):
+    def start_loose(self, name, sid=None, args=()):
         """a session that runs outside tmux, as in a plain terminal window"""
         sid = sid or str(uuid.uuid4())
         before = len(self.launches())
@@ -1291,7 +1291,8 @@ sys.stdout.buffer.write(out[0] + b"\\n")
             with open(os.path.join(term, "xterm"), "w") as f:
                 f.write('#!/bin/bash\n"$@"\n')
             os.chmod(os.path.join(term, "xterm"), 0o755)
-        p = subprocess.Popen([os.path.join(term, "xterm"), os.path.join(self.bin, "claude")], cwd=self.work, stdin=slave,
+        p = subprocess.Popen([os.path.join(term, "xterm"), os.path.join(self.bin, "claude"), *args], cwd=self.work,
+                             stdin=slave,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                              env=dict(self.env, FAKE_SID=sid, FAKE_NAME=name))
         os.close(slave)
@@ -4423,9 +4424,14 @@ class Revive(Base):
                         self.assertIn(f"skip  Alpha {i}: cannot tell whether it is running.", out)
                         counted(out, f"revive: 0 started, 0 already running, 0 failed, 0 need you, {untold}")
                     elif i == 1:
+                        n = len(self.launches())
                         out = held_revive(i, lambda: holder(i))
                         self.assertRegex(out, rf"\n\S+   (Alpha|Beta) {i}: cannot tell whether it is running\.")
-                        counted(out, f"revive: 1 started, 0 already running, 0 failed, 0 need you, {untold}")
+                        # the other one was started just before that Claude came: its start file's own look (T261,
+                        # G2.95) cannot place that Claude either and starts nothing, and its retry is held back
+                        counted(out, "revive: 0 started, 0 already running, 0 failed, 0 need you, 2 not started: "
+                                     "could not tell whether it is running")
+                        self.assertEqual(len(self.launches()), n + 1, out)      # that Claude's, and none beside it
                     else:
                         out = held_revive(i, lambda: shutil.rmtree(folder))
                         self.assertIn(f"Alpha {i}: not started: its folder {folder} is not there.", out)
@@ -9794,28 +9800,43 @@ class Held(Base):
         self.assertIn(f"Claude Code was not started here: whether this session already runs somewhere else could not "
                       f"be read (a running Claude Code of yours (process {lpid}) could not be read: IsADirectoryError: "
                       "Is a directory). Nothing was started, so no second copy runs.", pane)
-        self.assertIn(why, " ".join(self.tg("census")[1].split()))
+        # that Claude still runs, unread, and may be beta: the census says it cannot tell, and never calls beta down
+        census = " ".join(self.tg("census")[1].split())
+        self.assertIn("CANNOT TELL (1): on the record, not seen running. A Claude Code is running whose conversation "
+                      f"could not be read (process {lpid}, ", census)
+        self.assertIn(f"Held while claude, process {lpid} runs, whose conversation could not be read; once it ends, or "
+                      "its file gives its id, `tardigrade revive` starts these.", census)
         for text in (why, pane.split("Nothing was started")[-1]):
             self.assertNotIn("tmux ", text)
-        # the next revive reads that Claude, still unread, before it decides: judged there, it keeps beta down no
-        # longer, and beta comes back, once, in its own place
+        # it ends: the census gives the start file's own words with the step, and beta comes back, once, in its place
+        self.assertTrue(self.kill(lpid))
+        self.until(lambda: not running(lpid), "that Claude Code to end")
+        self.assertIn(why, " ".join(self.tg("census")[1].split()))
         rc, out = self.tg("revive")
         self.assertEqual(rc, 0, out)
         self.assertEqual([x["sid"] for x in self.wait_launches(n + 2)[n + 1:]], [b])
 
+    def unread_loose(self, new):
+        """a running Claude Code whose own file is not whole JSON, as a full disk leaves it. new: it was started with
+        --resume and an id that is not on the record, so it is known to be none of the recorded sessions"""
+        sid = str(uuid.uuid4())
+        self.start_loose("Loose Lane", sid, ("--resume", sid) if new else ())
+        lpid = [x["pid"] for x in self.launches() if x["sid"] == sid][-1]
+        sf = os.path.join(self.home, ".claude", "sessions", f"{lpid}.json")
+        whole = fread(sf)
+        os.remove(sf)
+        with open(sf, "w") as f:
+            f.write('{"pid": ')
+        return lpid, sf, whole
+
     def test_G2_95_an_unread_claude_code_that_ran_before_the_restore_keeps_no_session_down(self):
-        # reviewed 2026-12-13: one running Claude Code that cannot be read and that the record cannot place (a session
-        # file that is not whole, as a full disk leaves it) was judged by revive at its read; 0.1.11 brings every tmux
-        # session back with it running, and so must the look
+        # reviewed 2026-12-13, and again where 0.1.11.1 met 0.1.12: one running Claude Code that cannot be read is
+        # judged by revive at its read, and the start file's look judges it no second time. One that is known to be
+        # another session (started with an id that is not on the record) keeps no session down
         sids = {n: self.start_lane(n, n.title() + " Lane") for n in ("alpha", "beta", "gamma")}
         self.tg("record", "--force")
         self.reboot()
-        loose = self.start_loose("Loose Lane")
-        lpid = [x["pid"] for x in self.launches() if x["sid"] == loose][-1]
-        sf = os.path.join(self.home, ".claude", "sessions", f"{lpid}.json")
-        os.remove(sf)
-        with open(sf, "w") as f:
-            f.write('{"pid": ')                         # not whole JSON
+        lpid, _, _ = self.unread_loose(new=True)
         n = len(self.launches())
         p = self.revive_bg("boot-u")
         out = p.communicate(timeout=240)[0]
@@ -9829,6 +9850,21 @@ class Held(Base):
         self.assertTrue(running(lpid))
         for x in new:
             self.assertTrue(running(x["pid"]))
+        # one that may be any of them (0.1.12, T226: a session can have been moved out of its recorded place): revive
+        # starts nothing beside it and names it; once its file is whole again, each comes back once
+        self.reboot()
+        lpid, sf, whole = self.unread_loose(new=False)
+        n = len(self.launches())
+        out = self.revive_bg("boot-v").communicate(timeout=240)[0]
+        self.assertEqual(self.launches()[n:], [], out)
+        for name in ("Alpha", "Beta", "Gamma"):
+            self.assertIn(f"skip  {name} Lane: cannot tell whether it is running.", out)
+        self.assertIn(f"process {lpid}, its own session file could not be read: it is not whole JSON", out)
+        with open(sf, "w") as f:
+            f.write(whole)
+        rc, out = self.tg("revive")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(x["sid"] for x in self.wait_launches(n + 3)[n:]), sorted(sids.values()), out)
 
     def test_G2_95_the_look_asks_the_tmux_folder_revive_read_and_claude_code_is_not_handed_it(self):
         # seen 2026-12-13: a tmux server hands its panes no TMUX_TMPDIR (G7.11), so a look in a pane asked the
@@ -9854,12 +9890,7 @@ class Held(Base):
         sids = {n: self.start_lane(n, n.title() + " Lane") for n in ("alpha", "beta", "gamma")}
         self.tg("record", "--force")
         self.reboot()
-        loose = self.start_loose("Loose Lane")          # one that cannot be read: each look lists the panes
-        lpid = [x["pid"] for x in self.launches() if x["sid"] == loose][-1]
-        sf = os.path.join(self.home, ".claude", "sessions", f"{lpid}.json")
-        os.remove(sf)
-        with open(sf, "w") as f:
-            f.write('{"pid": ')
+        self.unread_loose(new=True)     # one that cannot be read, and is none of these: each look lists the panes
         n = len(self.launches())
         p = self.revive_bg("boot-t")
         out = p.communicate(timeout=240)[0]
@@ -18024,8 +18055,8 @@ class WindowsFirstAct(unittest.TestCase):
         posix module, and the stop is proven only where a real Windows Python runs this same test (there the
         platform is left as it is and the names are missing anyway)."""
         runner = self.RUNNER % (self.POSIX_ONLY,)
-        forms = (["report"], ["wait"], ["wait", "x"], ["open"], ["open", "--dry-run"], ["adopt", "x"], ["trust"],
-                 ["trust", "on"])
+        forms = (["report"], ["wait"], ["wait", "x"], ["held", "x"], ["held", "x", "--since", "1"], ["open"], ["open", "--dry-run"],
+                 ["adopt", "x"], ["trust"], ["trust", "on"])
         self.assertEqual({f[0] for f in forms}, set(self.NOT_YET))
         for form in forms + (["--version"], ["help"]):
             home = tempfile.mkdtemp(dir=self.tmp)

@@ -711,9 +711,10 @@ Setup tells you this for your machine. It never changes it for you.
   session's own start file in its window, right before Claude Code starts. A start that reaches its window late,
   after the session was started somewhere else by hand, starts nothing, and the window says where the session runs.
   When that read cannot be made, nothing starts, and the window, revive and census say so, with the next step.
-  A Claude Code of yours whose own session file cannot be read, and that was already running when revive decided
-  the start, keeps no session down: revive judged it then. A Claude Code started by hand without the session's id
-  (`claude -c`, or picked from Claude Code's list) is seen only once it has loaded.
+  A Claude Code of yours whose own session file cannot be read may be any session on the record: from 0.1.12, while
+  it runs, revive starts nothing beside it and names it, and once it ends, or its file can be read again, revive
+  starts them. One known to be another session holds nothing back. A Claude Code started by hand without the
+  session's id (`claude -c`, or picked from Claude Code's list) is seen only once it has loaded.
 - **A read that failed is "cannot tell", never "nothing runs".** Each start is decided on a read of the process list
   taken right before it, after any `load_max` wait. If that read fails (`ps` gives an error, or no answer within
   30 s), a restore starts nothing in that pass, says so in its log, and reads again at the next. If the process list
