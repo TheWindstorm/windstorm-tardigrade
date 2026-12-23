@@ -290,6 +290,9 @@ on another login. Nothing is typed into it. If you use more than one login on th
 shows before you go on in it.
 Known edge until 0.1.12.2 (T339): `tardigrade report` can say that nothing needs a person although a session was not
 started; its line "counted" gives the number. `tardigrade census` names that session under DOWN.
+Known edge until 0.1.12.2 (T343): the log and the census name only Tardigrade's own wait of 45 s as the reason a restore
+began later than the start. On one Intel Mac with Xcode it began more than 5 minutes after it, twice; nearly 3 of them went
+by before Tardigrade's program could begin.
 Known edge until 0.1.12.2 (T340): on a Mac, when macOS sets its clock after a start, the record can stop until the next
 restart; a session started after that does not come back by itself. `tardigrade census` says so and prints the line that
 ends it. While sessions are coming back after a restart, wait until that is finished before you type `tardigrade revive`.

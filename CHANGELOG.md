@@ -18,6 +18,9 @@
 - **Known, not cured yet, due in 0.1.12.2 (T339).** `tardigrade report` can say that nothing needs a person although a
   session was not started; its line "counted" gives the number. `tardigrade census` names that session under DOWN. Every
   released version that has `report` has the fault.
+- **Known, not cured yet, due in 0.1.12.2 (T343).** The log and the census say when the restore after a restart began, and
+  name only Tardigrade's own wait of 45 s as the reason. On a Mac nearly 3 more minutes were seen to go by before the
+  program could begin, twice, on one Intel Mac with Xcode installed. Every released version has the fault.
 - **Known, not cured yet, due in 0.1.12.2 (T342).** On Windows the skill tells your Claude that each session has a window,
   so none is hidden. That is not so for one that a task or a service started: it has no window, and `census` does not
   tell it apart. The README says it right.
