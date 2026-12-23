@@ -4863,7 +4863,7 @@
   },
   {
    "id": "T341",
-   "seen": "2026-12-23, in one of seven runs of the whole suite on a Linux machine (Python 3.9): an uninstall that waited for the boot service was given one Ctrl-C and was still waiting 60 s later, though its line says that Ctrl-C ends the wait. 750 tries on another machine all ended. What does it, made to happen on Python 3.9 and 3.14 (whether it was this in that run is not known, its words were not kept): Python raises a Ctrl-C at the next step of its code, and where that step is a clean-up of its own, it says \"Exception ignored\" and drops it. So a person said stop, and once the wait is over the uninstall goes on to remove, unless Ctrl-C is pressed again. Every released version has the fault. Kind RUNS.",
+   "seen": "2026-12-23, read in the code and made to happen on Python 3.9 and 3.14 (PLANTED: the signal raised inside a clean-up of Python's own); never seen by itself, 0 of 750 tries on Linux. Python raises a Ctrl-C at the next step of its code, and where that step is a clean-up of its own, it says \"Exception ignored\" and drops it. So a person said stop, and once the wait is over the uninstall goes on to remove, unless Ctrl-C is pressed again. Every released version has the fault. Kind RUNS.",
    "promise": "One Ctrl-C ends the wait of an uninstall, whenever it comes, also in the look that finds the wait over and right after it: nothing is removed, and the line to type later is said. One that comes while a program is being asked is answered at once.",
    "codon": "G5.94",
    "owner": "maintainer",

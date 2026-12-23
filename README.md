@@ -293,9 +293,6 @@ started; its line "counted" gives the number. `tardigrade census` names that ses
 Known edge until 0.1.12.2 (T340): on a Mac, when macOS sets its clock after a start, the record can stop until the next
 restart; a session started after that does not come back by itself. `tardigrade census` says so and prints the line that
 ends it. While sessions are coming back after a restart, wait until that is finished before you type `tardigrade revive`.
-Known edge until 0.1.12.2 (T341): very rarely one Ctrl-C does not end the wait of `tardigrade uninstall`, and once the wait
-is over it goes on and takes Tardigrade off this computer. Press Ctrl-C until it says "Stopped waiting". If it has
-already gone on, run setup again: your record and your settings are still there.
 Known edge until 0.1.12.2: when tmux itself refuses to start a session, Tardigrade tries again and the session is not
 lost, but it says the session "ended at once" when none was ever made. 0.1.12.2 gives tmux's own reason.
 
