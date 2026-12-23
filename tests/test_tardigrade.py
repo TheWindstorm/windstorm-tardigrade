@@ -24066,6 +24066,22 @@ def base_unproven(rows, version):
             if base and Promises.v(r["ship_in"]) == base and not filed(r) and unproven_why(r)]
 
 
+def last_release_problems(rows, last, tests):
+    """G7.27 (T329): what the newest release held and this tree does not: a row, a row's test that the runner collects, a
+    proven line. A test that got another name stands in last["renamed"], old name to new"""
+    ours, out = {r["id"]: r for r in rows}, []
+    for i, was in last["rows"].items():
+        if i not in ours:
+            out.append(f"{i}: the row is in {last['release']} and not here")
+            continue
+        test = last["renamed"].get(was["test"], was["test"])
+        if test and test not in tests:
+            out.append(f"{i}: its test in {last['release']} is not here: {test}")
+        if was["proven"] and not ours[i].get("proven"):
+            out.append(f"{i}: it had a proven line in {last['release']} and has none here")
+    return out
+
+
 def due_missing(rows, version, tests, plan):
     """why each row due in `version` or before it would hold that version: no test the runner collects, or a test
     the plan does not name. A filed row that names no test is due in no version; one that names a test is read as
@@ -24170,6 +24186,27 @@ class Promises(unittest.TestCase):
                 self.assertEqual(not windows_problems([dict(row, windows_test=word)], version, self.tests, readme), right)
         self.assertEqual(windows_problems([dict(row, windows_test="", filed="By the maintainer's word, 2026-12-22: x")],
                                           (0, 1, 12), self.tests, readme), [])
+
+    def test_G7_27_this_version_holds_every_row_test_and_proven_line_of_the_newest_release(self):
+        """T329: 0.1.11.1 was released from a branch of its own that was never merged back. The next version was built for a
+        week without its cure, and no test could say so: the cure's tests and rows were missing with it."""
+        last = jload(os.path.join(ROOT, "tests", "last-release-rows.json"))
+        out = [self.v(x) for x in re.findall(r"(?m)^## ([0-9.]+) \(", fread(os.path.join(ROOT, "CHANGELOG.md")))]
+        newest = max(x for x in out if x < self.version or x == self.v(last["release"]))
+        self.assertEqual(self.v(last["release"]), newest, "tests/last-release-rows.json is not the newest release's")
+        self.assertGreater(len(last["rows"]), 200)
+        self.assertEqual(last_release_problems(self.rows, last, self.tests), [])
+        # each loss is seen: the two rows that were gone, a test that is gone or has another name, a proven line gone
+        gone = [r for r in self.rows if r["id"] not in ("T261", "T262")]
+        self.assertEqual([x[:5] for x in last_release_problems(gone, last, self.tests)], ["T261:", "T262:"])
+        row = next(i for i, was in last["rows"].items() if was["proven"] and was["test"])
+        name = last["rows"][row]["test"]
+        users = [i for i, was in last["rows"].items() if was["test"] == name]
+        self.assertEqual([x.split(":")[0] for x in last_release_problems(self.rows, last, self.tests - {name})], users)
+        self.assertEqual(last_release_problems(self.rows, dict(last, renamed={name: "test_new"}),
+                                               self.tests - {name} | {"test_new"}), [])
+        self.assertEqual(last_release_problems([dict(r, proven="") if r["id"] == row else r for r in self.rows], last,
+                                               self.tests), [f"{row}: it had a proven line in 0.1.11.1 and has none here"])
 
     def test_PROMISES_a_lesson_not_taken_is_written_down_with_its_reason(self):
         for d in jload(os.path.join(ROOT, "PROMISES.json")).get("declined", []):

@@ -4831,6 +4831,21 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T329",
+   "seen": "2026-12-22, read in the branches: 0.1.11.1 was released on 2026-12-15 from a branch of its own (its cure: the start file's last look before Claude Code starts, T261) and was never merged back. 0.1.12 was built for a week without it, and so was main. Every suite of that week passed, because the cure's tests and its two rows were missing together with the cure. A person going from 0.1.11.1 to 0.1.12 would have lost the cure for a second copy of a session. Found while the version commit was being made, before the release was tried on any machine.",
+   "promise": "The next version holds what the newest release held: every row of the newest release's list, a test the suite runs for each row that had one, and every proven line. The list is kept in tests/last-release-rows.json and written again at each tag; a test that got another name is named there with its old one. The gate fails on one that is missing and names it.",
+   "codon": "G7.27",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G7_27_this_version_holds_every_row_test_and_proven_line_of_the_newest_release",
+   "proven": "",
+   "windows_test": "ONLY MENTIONS: it is about the release gate, which reads rows and test names, not about what a person runs",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
