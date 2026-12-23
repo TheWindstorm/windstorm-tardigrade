@@ -102,12 +102,13 @@
   was. Where the conversation cannot be read, no name is passed and the log says so, with the step.
 - **An older copy of Tardigrade no longer spoils what a newer one wrote (T170, #183).** Two copies of different
   versions can act on one record: the installed one, and an old clone or a plugin that was not updated. The record
-  now says which version wrote it. A copy older than that goes on, so a restart always brings the sessions back, and
+  now keeps the newest version that ever wrote it. A copy older than that goes on, so a restart always brings the sessions back, and
   says in its first line which version wrote the record and the one step: run setup from the newer copy. It keeps
   every field it does not know, and writes its start files and its report beside the newer copy's, not over them.
   `trust on`, `trust off` and `let-go` change nothing from such a copy. A record that cannot be read is never written
-  over, and the line says so with the step. A plain setup of the older version says the same line and leaves the
-  newer one as the newest; only `setup --downgrade` makes the older one the newest. Copies older than 0.1.12 cannot
+  over, and the line says so with the step. Setup from the older version stops where the
+  newer one is installed; where it is not, it says the same line, goes on, and leaves the newer one as the newest. Only
+  `setup --downgrade` makes the older one the newest. Copies older than 0.1.12 cannot
   be changed: after an update run setup, and keep one copy of the tool.
 - **On Windows, `setup` makes sessions come back by themselves (T239, #266).** It makes two scheduled tasks for your
   account alone, with no administrator rights: one starts `revive` about 45 seconds after you sign in, one writes down
@@ -115,16 +116,17 @@
   stops, with nothing made, where the Python it would name is the program that opens the Microsoft Store, is older than
   3.9 or gives no answer, and where a task of the same name is not Tardigrade's. A session the sign-in run held back,
   because it may be in use, gets one more look when its ten minutes are over. Sessions inside WSL are not in these
-  tasks: where you have a Linux there, setup prints the one step for them. Seen so far: Windows' own Task Scheduler
-  taking both tasks and setup reading them back, not yet their start at a real sign-in.
+  tasks: where you have a Linux there, setup prints the one step for them. Seen on Windows 10 and 11: both tasks made and
+  read back, and the one at the sign-in bringing sessions back after a real sign-out and sign-in; not yet after a restart.
 - **The README and the skill say part by part what works on Windows and what does not yet (T242, #269).** `setup`,
   `uninstall`, `census`, `record`, `revive` and `let-go` run there. `open`, `trust`, `wait`, `report` and `adopt`, the
   wake-up note and sessions in another terminal harness do not yet: each of those commands says so and makes nothing.
   The README also says what to do where `claude` is not found after its installer on Windows.
 - **No command line Tardigrade builds on Windows hides its text (T249, #286).** Microsoft Defender can end a command
   at its launch when it carries encoded text that it decodes and runs. Tardigrade starts plain programs with plain
-  words only: your Python, Task Scheduler's own tool, Windows Terminal and `claude.exe`. A test reads every line the
-  Windows version builds. Not seen yet: a walk on a laptop with Defender's own log read beside it.
+  words only: your Python, Task Scheduler's own tool, Windows Terminal and `claude.exe`; and, only where you set `on_done`, your own line through
+  `cmd.exe`. A test reads every line the Windows version builds. Seen on a Windows 10 laptop: Defender's own log held no
+  find and no block.
 - **On Windows, `census` says what is running and what is down (T241, #268).** Each session of your account by name and
   folder, from the same reads as `record`. Where the process list cannot be read it says it cannot tell and calls none
   down. A session still waiting at the trust question in your home folder is marked `trust?`. Sessions inside WSL are
@@ -145,14 +147,15 @@
   UP-NOT-LOADED and DOWN is read from session files. It needs your own desktop: over a remote command line it starts
   nothing and says so. A session whose conversation was written in the last 10 minutes can be left for a later run, because it may be running where the tool cannot look. After a restart that does not
   hold back one written more than a minute before the computer started. A session that Claude Code's own files say is
-  open in a Claude Code the tool is not allowed to read is never started a second time, at any age. The last line
-  counts each session held back, with its reason and, for this one, in how many minutes to run revive again;
+  open in a Claude Code the tool is not allowed to read is never started a second time, at any age. The line that
+  begins `revive: N started` counts each session held back, with its reason and, for this one, in how many minutes to run revive again;
   `on_done` is given their number as `{not_started}` (on every system). A script
   such as `claude.cmd` is not started (it runs through cmd.exe, which reads the words a second time): where npm installed
   Claude Code, the `claude.exe` inside that install is. No wake-up note is typed on Windows. Seen so far with the real
   Windows Terminal and the real `claude.exe`, not signed in: on Windows 11 after a real restart and a real sign-out,
-  and on Windows 10 (which has no Windows Terminal) after a real sign-out, each started by a task of the test's own.
-  Not seen yet: setup's own tasks starting it at a sign-in, and a session signed in to Claude.
+  and on Windows 10 (which has no Windows Terminal) after a real sign-out, each started by a task of the test's own;
+  and on both, started by setup's own task at the sign-in, after a real sign-out. Not seen yet: setup's own task after
+  a restart of the computer, and a session signed in to Claude.
 
 - **Words: the plugin does not update by itself (T176, #319).** The README and the skill now say so: unless
   auto-update is turned on for its catalog, you update it yourself, and after any update setup is run, because the
@@ -204,8 +207,9 @@
   Bash's and PowerShell's, each shell named. The words for a Python older than 3.9 on Windows give the same:
   `py -3 --version` with the setting, `python --version` only for a Python on PATH. Seen on a Windows 11 Pro desktop.
 
-- **The census, the record and `let-go` read whether a boot run will come from the boot service, the record timer and
-  the installed copy (on a Mac, both launchd jobs), never from the setting `auto_revive` alone (T232, #245).** That
+- **The census reads whether a boot run will come from the boot service, the record timer and the installed copy (on a
+  Mac, both launchd jobs), never from the setting `auto_revive`; the record and `let-go` read the same where that setting
+  is off or missing (T232, #245).** That
   setting is setup's own mark that it installed the boot service, and the boot run never reads it. Where a settings
   file written anew lacked it while the boot service was installed, the census said "NO (run setup)", and after a
   boot run that failed the record moved the sessions it was holding to the down list. Where whether the boot run is
@@ -287,7 +291,7 @@
   would start with the home outside the suite's own folder. A test that cannot run on Windows is marked with its
   reason, and on Windows no test starts a child by a bare program name. The gate counts what passed, what was marked
   as not run here and what failed; run_whole is green only when the three add up, and its green line says them.
-  Tardigrade itself is not changed by this: on Windows it still stops at its first act.
+  This row changes the tests only.
 
 ## 0.1.11.1 (2026-12-15)
 

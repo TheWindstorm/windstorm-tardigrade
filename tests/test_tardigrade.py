@@ -5811,7 +5811,9 @@ class Revive(Base):
                           "question open on its screen runs), and with 10 where not every one of them is known to be back: "
                           "one was given up, or started and ended again, or the count could not read which ones run. A session "
                           "it held back before its start (its folder is not there, it may be in use, whether it runs could not "
-                          "be told) does not change the code: the last line counts it as not started, with the reason.", text, doc)
+                          "be told) does not change the code: the line that begins `revive: N started` counts it as not "
+                          "started, with the reason (on Windows the code is 10 where the process list stopped being "
+                          "readable part way).", text, doc)
             self.assertNotIn("with 10 where one did not", text, doc)
 
     def test_G2_10_only_brings_back_just_that_one(self):
@@ -13282,7 +13284,7 @@ end(0)
     def test_G1_28_the_readme_says_a_session_started_since_the_last_record_does_not_come_back(self):
         """T180: after a hard power cut 4 min 35 s after the last record, every session on the record came back; one
         started after that record would not have, and the README said sessions come back without that limit. The
-        record is written by the 5-minute timer or a typed `record`, never at a shutdown, so "What comes back, and
+        record is written by the 5-minute timer, a typed `record`, setup and adopt, never at a shutdown, so "What comes back, and
         what does not" says that a session started in the last 5 minutes before the machine stops, a shutdown or a
         power cut, a crash or a forced reset, is not on the record and does not come back. The 5 minutes are read
         against the timer setup writes on Linux and on a Mac."""
@@ -13291,8 +13293,8 @@ end(0)
         head = "**A session started since the last record does not come back.**"
         paras = [" ".join(x.split()) for x in part.split("\n\n") if x.startswith(head)]
         self.assertEqual(len(paras), 1, "one paragraph says it")
-        for each in ("The record is written every 5 minutes, by its timer, or when you type `tardigrade record`, "
-                     "and at no other time: not at a shutdown.",
+        for each in ("The record is written about every 5 minutes (up to 6 on Linux) by its timer, when you type "
+                     "`tardigrade record`, and by `setup` and `adopt`; not at a shutdown.",
                      "a session started in the last 5 minutes before the machine stops, by a shutdown or without one "
                      "(a power cut, a crash, a forced reset), is not on the record and does not come back"):
             self.assertIn(each, paras[0])

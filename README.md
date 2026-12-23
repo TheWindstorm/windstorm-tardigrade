@@ -11,7 +11,7 @@ agent a person reaches through a chat app), and nothing of it should be installe
 session installing it for someone else.
 
 A tardigrade is a tiny animal that dries out, stops, and carries on when the water returns. This plugin is
-modeled on it. When your machine restarts, crashes or loses power, every Claude Code session you had running comes
+modeled on it. When your machine restarts, crashes or loses power, every Claude Code session on its record comes
 back by itself: the same conversation, the name you gave it, the same folder, the same model and permission mode. A
 session you never named may show another name after each start (seen on Claude Code 2.1.336). Each one is told what
 happened, so it can pick up where it left off.
@@ -75,12 +75,13 @@ restart and their return, see below): setup is what refreshes the copy the boot 
 The plugin does not update by itself unless auto-update is turned on for its catalog in Claude Code. After any
 update, by hand or by itself, run setup: until then the boot service and the timer run the copy setup installed
 before. Keep one copy of the tool: an old clone or a plugin left behind is a second version that acts on the same
-record. From 0.1.12 the record says which version wrote it. An older copy (0.1.12 or later) still records and brings
+record. From 0.1.12 the record also keeps the newest version that ever wrote it. An older copy (0.1.12 or later) still records and brings
 sessions back; it says first which newer version wrote the record and what to do, keeps every field it does not know,
 and leaves a newer copy's start files and its report of the last revive as they are. `trust on`, `trust off` and
 `let-go` change nothing from such a copy (exit code 1). A copy older than 0.1.12 knows none of this and can write
-over both. A record that cannot be read is never written over: the line says so, with the step. A plain setup of an
-older version says the same line and leaves the newer one as the record's newest; only `setup --downgrade`, your
+over both. A record that cannot be read is never written over: the line says so, with the step. Setup from an older
+version stops where the newer one is installed; where it is not, it says the same line, goes on, and leaves the newer
+one as the record's newest. Only `setup --downgrade`, your
 word, makes the older one the newest.
 
 Without the plugin system, it is one file (on Linux and macOS as below; on Windows with the line under [On Windows](#on-windows)):
@@ -115,10 +116,13 @@ folders, whose mode bits and group members let another account in to write, with
 (`chmod go-w <folder>`); census repeats it until it is closed. For a folder another account owns it names the folder
 and no command: only that account or an administrator can close it.
 
-Taking the plugin off with Claude Code's own `claude plugin uninstall` does not take off what setup installed. The
+Taking the plugin off with Claude Code's own line, `claude plugin uninstall
+windstorm-tardigrade@windstorm-tardigrade`, does not take off what setup installed. The
 boot service still brings your sessions back after a restart, and the 5-minute record timer still runs, both from
 the copy in `~/.local/share/windstorm-tardigrade/`. To take them off on Linux and macOS, run
-`python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py uninstall`. Your settings, record and log stay.
+`python3 -I ~/.local/share/windstorm-tardigrade/tardigrade.py uninstall`; on Windows, in PowerShell,
+`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I "$HOME\.local\share\windstorm-tardigrade\tardigrade.py" uninstall`
+(`python -I` in place of `py -3 -I` where only that is there). Your settings, record and log stay.
 When the copy was set up from the plugin's folder and Claude Code's own list of plugins no longer has the plugin,
 census, `report` and the log at each boot say so in one line, with that command; sessions are brought back as before.
 If Claude Code's list cannot be read, that is said instead, and nothing changes.
@@ -234,9 +238,10 @@ with exit code 2. Before 0.1.11 the tool passed over such a word and ran the com
 A revive ends with exit code 0 where every session it went on to start runs at its end (one with a question open on
 its screen runs), and with 10 where not every one of them is known to be back: one was given up, or started and ended
 again, or the count could not read which ones run. A session it held back before its start (its folder is not there, it
-may be in use, whether it runs could not be told) does not change the code: the last line counts it as not started, with
-the reason. Its last lines then say which, and the way
-to let go one that will not come back. 1 means it did not run (tmux is not there, its lock folder holds what is not its own, the process
+may be in use, whether it runs could not be told) does not change the code: the line that
+begins `revive: N started` counts it as not started, with the reason (on Windows the code is 10 where the process list
+stopped being readable part way). With code 10 its last lines say which; on Linux and macOS they also give the way to
+let go one that will not come back. 1 means it did not run (tmux is not there, its lock folder holds what is not its own, the process
 list could not be read, or the session named with `--only` is not one it starts) and 2 a word it does not read. A dry
 run starts nothing and ends with 0, and so do a boot run that has nothing to do and a revive that finds another one
 running. Up to 0.1.10 a revive in which a session did not come back ended with 0. On Linux the boot service's run ends
@@ -292,7 +297,7 @@ DOWN: on the record, not running now
   Data Import                        last seen 2 h ago   /home/you/import
 ```
 
-"Comes back after a reboot" is read at that moment from the things themselves: the installed copy, and the boot service enabled and the record timer active (on a Mac, both launchd jobs loaded). When one is not there it says NO and names it; when systemctl or launchctl gives no answer it says "could not be read", never yes, and names the step: log out and in (on a Mac, log in at its screen as this user), then run setup again. Up to 0.1.10 it was read from the setting alone, and could say yes with the boot service off. Up to 0.1.11, with the setting `auto_revive` off or missing it said "NO (run setup)" without reading anything; from 0.1.12 that setting, setup's own mark, decides nothing here, and the record and `let-go` read the same things. From 0.1.10.4 on it is also read from the service manager's own list of each service's start line: NO where setup's line is not held as written, and "not known", neither yes nor no, where it is held as written but not once and first (a start line of your own before it, in a drop-in file of yours); the line then names the place or the count and gives the step. From 0.1.11 the installed copy is read whole too: setup keeps its size and sum in the settings file, and where the copy is not the one setup wrote (cut short, or changed since) the census says NO, names the copy and gives the step: run setup. Where the file at its place no longer carries Tardigrade's mark (it was emptied, or it is a file of yours), setup does not write over it: the census says so and gives the step, move it out of the way, then run setup. From 0.1.11 it also reads how the boot service and the record service last ran, as the service manager holds it: where the boot service's last run failed and no whole revive has ended with every session back since, it does not say yes, and it gives the step (revive; where the copy is not the one setup wrote, setup again, then revive); where the record service's last run failed, it says the record has not been kept since then and gives the command that shows that run's lines in the journal (on a Mac, the last lines of the file launchd writes them into); where the service manager gives no answer about a last run, it says that could not be read. On a Mac it reads the last exit status of the two launchd jobs the same way.
+"Comes back after a reboot" is read at that moment from the things themselves: the installed copy, and the boot service enabled and the record timer active (on a Mac, both launchd jobs loaded). When one is not there it says NO and names it; when systemctl or launchctl gives no answer it says "could not be read", never yes, and names the step: log out and in (on a Mac, log in at its screen as this user), then run setup again. Up to 0.1.10 it was read from the setting alone, and could say yes with the boot service off. Up to 0.1.11, with the setting `auto_revive` off or missing it said "NO (run setup)" without reading anything; from 0.1.12 that setting, setup's own mark, decides nothing here; where it is off or missing, the record and `let-go` read the same things, and where it is on, they take its word. From 0.1.10.4 on it is also read from the service manager's own list of each service's start line: NO where setup's line is not held as written, and "not known", neither yes nor no, where it is held as written but not once and first (a start line of your own before it, in a drop-in file of yours); the line then names the place or the count and gives the step. From 0.1.11 the installed copy is read whole too: setup keeps its size and sum in the settings file, and where the copy is not the one setup wrote (cut short, or changed since) the census says NO, names the copy and gives the step: run setup. Where the file at its place no longer carries Tardigrade's mark (it was emptied, or it is a file of yours), setup does not write over it: the census says so and gives the step, move it out of the way, then run setup. From 0.1.11 it also reads how the boot service and the record service last ran, as the service manager holds it: where the boot service's last run failed and no whole revive has ended with every session back since, it does not say yes, and it gives the step (revive; where the copy is not the one setup wrote, setup again, then revive); where the record service's last run failed, it says the record has not been kept since then and gives the command that shows that run's lines in the journal (on a Mac, the last lines of the file launchd writes them into); where the service manager gives no answer about a last run, it says that could not be read. On a Mac it reads the last exit status of the two launchd jobs the same way.
 
 "Quiet" is the time since the session last did anything. A hidden session that has been quiet for nine days is
 usually one you forgot.
@@ -320,8 +325,8 @@ five minutes before the machine stops, or one after which nothing has answered y
 The effort comes back as the session's start line gave it (`--effort`); one set inside the session is not read, and
 `/effort` sets it again.
 
-**A session started since the last record does not come back.** The record is written every 5 minutes, by its
-timer, or when you type `tardigrade record`, and at no other time: not at a shutdown. So a session started in the
+**A session started since the last record does not come back.** The record is written about every 5 minutes (up to 6 on
+Linux) by its timer, when you type `tardigrade record`, and by `setup` and `adopt`; not at a shutdown. So a session started in the
 last 5 minutes before the machine stops, by a shutdown or without one (a power cut, a crash, a forced reset), is
 not on the record and does not come back: start it again your usual way. While it runs, the census names it as
 started after the last record.
@@ -380,9 +385,10 @@ tmux rename-session -t '=back\\slash' second-lane
 
 Known edge (T117): on a machine whose language setting is not UTF-8 (`locale charmap` prints
 something other than UTF-8), a session in a folder whose name holds a character outside ASCII (an accent, a
-non-Latin letter) comes back in the home folder, not its own, and no line says so. Seen in a test with stand-in
-sessions and a made Latin-1 locale, not on a real machine; under a UTF-8 setting every session came back in its
-own folder. Up to 0.1.10.1 the revive there ended in an error and no session came back.
+non-Latin letter) is not started: its line says that the folder could not be reached under this language setting,
+and under a UTF-8 setting a revive starts it there. Seen in a test with stand-in sessions and a made Latin-1 locale,
+not on a real machine. Up to 0.1.11.1 it came back in the home folder, and no line said so; up to 0.1.10.1 the revive
+there ended in an error and no session came back.
 
 **A line that holds the character U+2028** (since 0.1.11, T118): Tardigrade cuts what another program wrote (a
 conversation file, the prompt history, what tmux and the system list) at the line feed alone. Up to 0.1.10.2 it cut
@@ -720,8 +726,9 @@ Setup tells you this for your machine. It never changes it for you.
   seen.
   A Claude Code of yours whose own session file cannot be read may be any session on the record: from 0.1.12, while
   it runs, revive starts nothing beside it and names it, and once it ends, or its file can be read again, revive
-  starts them. One known to be another session holds nothing back. A Claude Code started by hand without the
-  session's id (`claude -c`, or picked from Claude Code's list) is seen only once it has loaded.
+  starts them. One known to be another session holds nothing back. Until a Claude Code started by hand without the
+  session's id (`claude -c`, or `claude --resume` and picked from the list) has loaded, which session it holds cannot be
+  read, so revive starts nothing beside it.
 - **A read that failed is "cannot tell", never "nothing runs".** Each start is decided on a read of the process list
   taken right before it, after any `load_max` wait. If that read fails (`ps` gives an error, or no answer within
   30 s), a restore starts nothing in that pass, says so in its log, and reads again at the next. If the process list
@@ -781,8 +788,9 @@ Setup tells you this for your machine. It never changes it for you.
   the record, and uninstall keeps that folder. The fingerprint is used to check that a session came back on the
   same login. The check comes before anything is typed: a session whose login changed is listed as "needs you", with no message typed and nothing run on the
   wrong account. A variable whose name looks like a secret's is never recorded or copied, whatever the settings say.
-- From each of your Claude processes' environment it also reads HOME and `CLAUDE_CONFIG_DIR`, to tell whether that
-  Claude keeps its files under your home. A Claude under another HOME is not one of your sessions. Its HOME is
+- On Linux and macOS it also reads HOME and `CLAUDE_CONFIG_DIR` from each of your Claude processes' environment, to tell whether that
+  Claude keeps its files under your home. A Claude under another HOME is not one of your sessions, unless its
+  `CLAUDE_CONFIG_DIR` lies under your home. Its HOME is
   compared, never kept, printed or logged.
 - On a shared machine it counts other users' Claude processes by program name; its own code reads nothing else of
   theirs. (On Linux the system's `ps`, which it runs for the process list, opens more of every process: see
@@ -885,7 +893,7 @@ line says that it cannot tell. Not seen by us: a read of a session's environment
 
 | Key | Default | Meaning |
 |---|---|---|
-| `path` | a standard one plus `~/.local/bin` | The `PATH` a revived session starts with. Unset: `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`, then every other whole folder of the `PATH` of whoever runs the restore (at boot: the boot service; in a `revive` you type: your shell), once each. Set: exactly what you write. Set it if `claude` (or your start command) is elsewhere. |
+| `path` | a standard one plus `~/.local/bin` | The `PATH` a revived session starts with. Unset: `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`, then every other whole folder of the `PATH` of whoever runs the restore (at boot: the boot service; in a `revive` you type: your shell), once each. Set: exactly what you write. Set it if `claude` (or your start command) is elsewhere. On Windows it changes nothing: set `claude_command` to the whole path of `claude.exe` there. |
 | `claude_command` | `"claude"` | The command that starts Claude Code. The session's flags and `--resume <id>` are added to it. |
 | `account_env` | | The name of an environment variable that holds a session's account label, if your wrapper sets one. A label, never a secret. |
 | `account_command` | | Used in place of `claude_command` for a session that had a label, for example `"my-wrapper use {account}"`. The start file sets the `account_env` variable to the label before it runs this command, so the wrapper need not put it back. |
@@ -963,7 +971,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 551 tests on Linux with stand-ins for `claude` and `herdr`, run on every push to a branch of this repository and
+- 551 tests on Linux with stand-ins for `claude` and `herdr` (42 of them run only on a real Windows), run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -1012,15 +1020,16 @@ system, as on Linux: a session inside WSL is counted there.
 | `uninstall` | Deletes both tasks and takes the installed copy away. |
 | The wake-up note | Not yet on Windows: nothing is typed into a session. |
 | `open`, `trust`, `wait`, `held`, `report`, `adopt` | Not yet on Windows: each says so at once and makes nothing. |
-| Sessions in a Herdr tab or another terminal harness | Not yet on Windows: a session comes back in a Windows Terminal tab. |
+| Sessions in a Herdr tab or another terminal harness | Not yet on Windows: a session comes back in a Windows Terminal tab. Where there is no Windows Terminal, it comes back in a console window. |
 
 - Run `revive` in a window at the computer or over Remote Desktop: a remote command line has no desktop to show a
   session on. It starts a `claude.exe` (the one of Claude Code's own installer, or the one inside an npm install), never
   a script.
-- A window that started no session, or whose Claude Code ended with an error, stays open and says why; press Enter to
-  close it.
-- Where another account of the same computer runs Claude Code too, a session whose conversation was written in the last
-  10 minutes is left for a later run, because it may still be in use. Tardigrade says so and names it. The run at your
+- A window that could not start its session, or whose Claude Code ended with an error, stays open and says why until you
+  press Enter. A tab that Windows Terminal opens again by itself later starts nothing and ends.
+- A session whose conversation was written in the last 10 minutes can be left for a later run, because it may still be in
+  use where Tardigrade cannot look. After a restart, one written more than a minute before the computer started is not
+  held for that. Tardigrade says so and names it. The run at your
   sign-in looks at such a session once more by itself: until then the census lists it under HELD BACK, with the time of
   that look, and there is nothing for you to do.
 - A session whose Claude Code ends right after its start, or whose window closes first, is not tried again by itself
@@ -1052,12 +1061,13 @@ system, as on Linux: a session inside WSL is counted there.
   terminal. If a Python is on your PATH and `python` still says that, switch off the python entries under Settings,
   Apps, Advanced app settings, App execution aliases.
 
-**Seen so far on Windows:** `record` on a Windows 10 laptop, through a restart; `revive` on a Windows 10 laptop after a
-sign-out and a new sign-in, with the real `claude.exe` (not signed in) and no Windows Terminal there; `revive` on
-Windows 11 after a real restart and after a real sign-out, started at the sign-in by a task of the test's own, with the
-real Windows Terminal and the real `claude.exe` (not signed in), three sessions in one window and no second copy; Task
-Scheduler taking both tasks of `setup` and `uninstall` deleting them, on Windows 11; `census` on Windows 11.
-**Not seen yet:** the two tasks of `setup` starting at a real sign-in; a session that is signed in to Claude, and so a
+**Seen so far on Windows,** with the real `claude.exe`, not signed in: `setup`, on a standard account, making its two
+tasks with no administrator rights, the record task writing the record by itself, and the task at the sign-in bringing
+three sessions back by itself after a real sign-out and sign-in, on a Windows 10 laptop (each in a console window of its
+own) and on a Windows 11 laptop (in one Windows Terminal window). `revive` on Windows 11 after a real restart, started
+at the sign-in by a task of the test's own: three sessions back, no second copy. `census` on both. `uninstall` deleting
+both tasks, on Windows 11. With a stand-in for Claude Code: `record` on a Windows 10 laptop, through a restart.
+**Not seen yet:** `setup`'s own task after a restart of the computer; a session that is signed in to Claude, and so a
 session counted LOADED; a person's own conversation brought back.
 
 ## Report a problem

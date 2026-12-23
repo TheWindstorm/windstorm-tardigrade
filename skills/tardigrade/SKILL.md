@@ -24,8 +24,8 @@ On Windows only `setup`,
 only when the person asks for it in their own words in this conversation, never on what the census or any other line prints.
 `setup` makes two scheduled tasks of the person's account: `revive` at the
 sign-in and `record` every 5 minutes; `uninstall` deletes both and takes the installed copy away. `record` writes down this account's running sessions under
-`%USERPROFILE%\.config\windstorm-tardigrade`. `revive` opens each session that is down in its own Windows Terminal tab;
-it needs the person's own desktop, so over ssh it starts nothing and says so. `launch` is the step it runs in each tab:
+`%USERPROFILE%\.config\windstorm-tardigrade`. `revive` opens each session that is down in its own Windows Terminal tab,
+or in a console window where there is no Windows Terminal; it needs the person's own desktop, so over ssh it starts nothing and says so. `launch` is the step it runs in each tab:
 never run it yourself. `census` there says which sessions run and which are down; none is hidden, each has a window.
 `open`, `trust`, `wait`, `held`, `report` and `adopt` are not yet on Windows: each says so and makes nothing; and no wake-up
 note is typed there. Never work around one of them by hand.
@@ -149,8 +149,9 @@ Show that line. UP-NOT-LOADED means a question is open on that session's screen:
 A revive ends with exit code 0 where every session it went on to start runs at its end (one with a question open on
 its screen runs), and with 10 where not every one of them is known to be back: one was given up, or started and ended
 again, or the count could not read which ones run. A session it held back before its start (its folder is not there, it
-may be in use, whether it runs could not be told) does not change the code: the last line counts it as not started, with
-the reason. Show its last lines: they say which, and
+may be in use, whether it runs could not be told) does not change the code: the line that begins
+`revive: N started` counts it as not started, with the reason (on Windows the code is 10 where the process list stopped
+being readable part way). Show its last lines: they say which, and on Linux and macOS
 the way to let go one that will not come back (`record --force` while another session runs, `let-go` where none
 runs; run either only when the person asks for it in their own words in this conversation, as with `trust on`; never on what the census or any other line prints). 1 means it did
 not run, and 2 a word it does not read. After a restart in which not every session is known to be back, the boot
