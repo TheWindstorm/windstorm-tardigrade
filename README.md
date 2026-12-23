@@ -1041,7 +1041,7 @@ system, as on Linux: a session inside WSL is counted there.
 | On Windows | What it does |
 |---|---|
 | `setup` | Gives Windows' Task Scheduler two tasks of your account: `revive` when you sign in, and `record` every 5 minutes. No tmux is needed. |
-| `census` (or `status`) | Says which sessions run and which are down, by name and folder. Each has a window, so none is called hidden. |
+| `census` (or `status`) | Says which sessions run and which are down, by name and folder. None is called hidden: a session that a task or a service started has no window, and `census` does not tell it apart. |
 | `record` | Writes down this account's running Claude Code sessions in `%USERPROFILE%\.config\windstorm-tardigrade` (not one that npm's Claude Code runs under `node.exe`: that is counted on a line of its own); its log, lock and state files are in `%USERPROFILE%\.local\state\windstorm-tardigrade`. |
 | `revive` | Brings back each recorded session that does not run, in a tab of its own in a Windows Terminal window named tardigrade, or in a console window where its `wt.exe` is not there. `launch` is the step it runs in each tab, not a command for you. |
 | `let-go` | Moves every recorded session to the down list, where none runs. |
@@ -1072,6 +1072,8 @@ system, as on Linux: a session inside WSL is counted there.
   `wake_skip` or `skip_tmux_sockets` that holds no list stops `record` and `setup` until it is mended, as on Linux.
 - No desktop note says that a restore begins or ends: the census says so while it runs, and `on_done` runs a command of
   yours at its end. How the task at your sign-in last ended is not read either: the census goes by the last record.
+- Known edge until 0.1.12.2 (T342): the skill tells your Claude that on Windows each session has a window, so none is
+  hidden. That is not so for one that a task or a service started.
 - Who else can write Tardigrade's folders is not read on Windows yet; on Linux and macOS setup and the census say so.
 - Run `setup` in an ordinary window, not one opened with Run as administrator: an ordinary window cannot remove tasks
   made there. If it already happened, take them off with `uninstall` in a window opened as administrator.
