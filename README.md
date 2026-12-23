@@ -264,8 +264,8 @@ not tried again by itself during that boot. The census lists it. The step is the
 Known edge until 0.1.13 (T305): on Linux and macOS, a session you start by hand in the very moment a revive reads the
 running sessions, before Claude Code has written its session file, may not be seen, and the revive may then start a
 second copy of it. After a revive, look at the census, and close a second copy of the same session if it ever shows one.
-Known edge until 0.1.13: when tmux itself refuses to start a session, Tardigrade tries again and the session is not
-lost, but it says the session "ended at once" when none was ever made. 0.1.13 gives tmux's own reason.
+Known edge until 0.1.12.2: when tmux itself refuses to start a session, Tardigrade tries again and the session is not
+lost, but it says the session "ended at once" when none was ever made. 0.1.12.2 gives tmux's own reason.
 
 ### The census
 
@@ -695,7 +695,7 @@ Setup tells you this for your machine. It never changes it for you.
   in); run `tardigrade census`, and if it lists sessions down, `tardigrade revive` (safe to run twice). Why: until
   that login nothing comes back by itself, because the boot agent and the five-minute record run only in it; a
   revive typed over ssh does start the sessions, but the five-minute record does not run until that login.
-  Known edge until 0.1.13 (T294): on a Mac, a revive typed over ssh can start sessions that cannot sign in
+  Known edge until 0.1.12.2 (T294): on a Mac, a revive typed over ssh can start sessions that cannot sign in
   (Claude Code says Not logged in), and the count can still call them LOADED. Meanwhile, on a Mac run revive at
   the screen, or let the boot agent bring them back after you log in. And the
   boot window below is counted from the Mac's start, which with FileVault on was seen, once, on one Apple silicon

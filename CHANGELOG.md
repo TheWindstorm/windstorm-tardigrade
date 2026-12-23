@@ -2,7 +2,7 @@
 
 ## 0.1.12 (2026-12-28)
 
-- **Known, not built yet, due in 0.1.13 no later than Mon 2027-01-04 (T294, #348).** On a Mac, a revive typed
+- **Known, not built yet, due in 0.1.12.2, no later than Mon 2027-01-04 (T294, #348).** On a Mac, a revive typed
   over ssh can start sessions that cannot sign in (Claude Code says Not logged in), and the count can still call
   them LOADED. Meanwhile, on a Mac run revive at the screen, or let the boot agent bring them back after you log
   in.
@@ -161,8 +161,8 @@
 - **Known, not built yet, due in 0.1.13 (T305).** On Linux and macOS a session started by hand in the very moment a
   revive reads the running sessions, before it has its session file, may not be seen, and a second copy may start.
   After a revive, look at the census, and close a second copy of the same session if it ever shows one.
-- **Known, not built yet, due in 0.1.13.** When tmux itself refuses to start a session, Tardigrade tries again and
-  the session is not lost, but it says the session "ended at once" when none was ever made. 0.1.13 gives tmux's own
+- **Known, not built yet, due in 0.1.12.2.** When tmux itself refuses to start a session, Tardigrade tries again and
+  the session is not lost, but it says the session "ended at once" when none was ever made. 0.1.12.2 gives tmux's own
   reason.
 
 - **A correction to 0.1.11's T118 (#127).** Its row said Claude Code 2.1.332 was the version read when raw U+2028
