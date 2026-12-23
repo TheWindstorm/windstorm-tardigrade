@@ -20868,6 +20868,9 @@ class WindowsReviveReal(unittest.TestCase):
     def test_G2_95_on_a_real_windows_a_tab_that_opens_late_starts_no_second_copy_of_a_session_started_by_hand(self):
         """T261 on a real Windows: the first session's tab hangs before its start, the run gives it up and ends, and the
         person starts that session by hand. When the tab goes on it looks again, starts nothing and says why in its mark."""
+        # nobody sits here: a window that says why it did not start would stay open for its Enter
+        self.WT = self.WT.replace("creationflags", "stdin=subprocess.DEVNULL, creationflags")
+        self.assertNotEqual(self.WT, type(self).WT, "the stand-in's text did not change: the window would stay open")
         self.first_tab("TARDIGRADE_FAKE_PAUSE_AT=tab_reached:75")
         self.record(("1", "one", self.tmp), ("2", "two", self.tmp))
         rc, out = self.revive()
