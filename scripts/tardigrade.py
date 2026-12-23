@@ -1862,6 +1862,8 @@ def procs():
     """pid -> (parent pid, user id, program name). A process that has ended and only waits to be collected
     (a zombie) is left out: it holds no session. G1.38 (T237): on Windows win_procs()."""
     if WIN:
+        # no `at` there: it is for the start file's look (`held`), a step of tmux starts alone. A tab on Windows reads a
+        # fresh list of its own right before it starts Claude Code (launch_tab)
         return win_procs_now()
     at = moment()
     rc, out = run(["ps", "-axo", "pid=,ppid=,uid=,stat=,comm="])
