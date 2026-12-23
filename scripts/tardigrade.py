@@ -87,7 +87,7 @@ if too_old(sys.version_info):
             sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="backslashreplace")
     sys.exit(2)
 
-VERSION = "0.1.11.1"
+VERSION = "0.1.12"
 # G5.71 (T242): what does not run on Windows yet, each with what a person does there meanwhile
 WINDOWS_NOT_YET = {
     "open": "Each session Tardigrade brings back there has a window of its own, so none is hidden.",

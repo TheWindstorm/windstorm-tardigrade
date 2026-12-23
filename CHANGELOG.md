@@ -1,6 +1,6 @@
 # Changelog
 
-Not yet released, for 0.1.13:
+## 0.1.12 (2026-12-28)
 
 - **Known, not built yet, due in 0.1.13 no later than Mon 2027-01-04 (T294, #348).** On a Mac, a revive typed
   over ssh can start sessions that cannot sign in (Claude Code says Not logged in), and the count can still call
@@ -25,8 +25,6 @@ Not yet released, for 0.1.13:
   says what each kind takes: `revive --only NAME`, the session id for one its owner ended, and a print-mode run is
   never brought back. In `census --json`, `down_list` counts the same rows, and the new keys `down_list_exit` and
   `down_list_print` say how many of them each kind is.
-
-Not yet released, for 0.1.12:
 
 - **Known, not cured yet, due in 0.1.12.2 (T327).** On Linux and a Mac, a revive that was cut off (kill -9, a crash)
   leaves its lock. If another program is later given that revive's process number, before the next restart, `revive` says
