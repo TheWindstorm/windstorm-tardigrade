@@ -90,7 +90,7 @@
   `revive --only` with its id brings it back.
 - **A revived session keeps the name it showed: the wake-up note no longer becomes its name (T289, #341).** Seen on a
   Linux machine with many sessions: of 23 sessions revived with the note, the 4 whose conversation held no title each
-  took a new name after the restart, 3 of them the note's opening words. A conversation with no title takes its first
+  took a new name after the restart, 3 of them the note's opening words. A conversation with no title can take its next
   message as its name, and after a restart that message is the note. Such a session is now started with the name it
   showed (`--name`, one word whatever it holds). Claude Code then writes that name as the session's own title, so
   from then on the session shows it as a name of its own, as if you had given it, where before it had none. The cost:

@@ -519,8 +519,8 @@ else. Name the ones a session needs in `carry_env` or `env_file`.
 **A session nobody ever wrote in** has no conversation, so Claude Code cannot resume it. It comes back as a new
 session with the name it had on the record, the same folder and flags.
 
-**A session that never had a title** (neither you nor Claude Code gave it one) would take its first message as its
-name, and after a restart that first message is Tardigrade's wake-up note. So such a session is started with the name
+**A session that never had a title** (neither you nor Claude Code gave it one) can take its next message as its
+name, and after a restart that message is Tardigrade's wake-up note. So such a session is started with the name
 it showed before the restart, as one word whatever it holds. Claude Code then writes that name as the session's own
 title, so from then on the session shows it as a name of its own, as if you had given it, where before it had none.
 The cost: Claude Code no longer picks a title for that session by itself (read 2026-12-20 on one Linux machine: 108
