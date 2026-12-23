@@ -11,6 +11,10 @@
   stop until the next restart; a session started after that does not come back by itself. `tardigrade census` says so
   and prints the line that ends it. While sessions are coming back after a restart, wait until that is finished before
   you type `tardigrade revive`. Every released version has the fault.
+- **Known, not cured yet, due in 0.1.12.2 (T341).** Very rarely one Ctrl-C does not end the wait of
+  `tardigrade uninstall`, and once the wait is over it goes on and takes Tardigrade off this computer. Press Ctrl-C until
+  it says "Stopped waiting". If it has already gone on, run setup again: your record and your settings are still there. Every
+  released version has the fault.
 - **Known, not cured yet, due in 0.1.12.2 (T339).** `tardigrade report` can say that nothing needs a person although a
   session was not started; its line "counted" gives the number. `tardigrade census` names that session under DOWN. Every
   released version that has `report` has the fault.

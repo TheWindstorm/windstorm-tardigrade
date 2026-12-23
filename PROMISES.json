@@ -4862,6 +4862,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "T341",
+   "seen": "2026-12-23, in one of seven runs of the whole suite on a Linux machine (Python 3.9): an uninstall that waited for the boot service was given one Ctrl-C and was still waiting 60 s later, though its line says that Ctrl-C ends the wait. 750 tries on another machine all ended. What does it, made to happen on Python 3.9 and 3.14 (whether it was this in that run is not known, its words were not kept): Python raises a Ctrl-C at the next step of its code, and where that step is a clean-up of its own, it says \"Exception ignored\" and drops it. So a person said stop, and once the wait is over the uninstall goes on to remove, unless Ctrl-C is pressed again. Every released version has the fault. Kind RUNS.",
+   "promise": "One Ctrl-C ends the wait of an uninstall, whenever it comes, also in the look that finds the wait over and right after it: nothing is removed, and the line to type later is said. One that comes while a program is being asked is answered at once.",
+   "codon": "G5.94",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12.2",
+   "ship_in": "0.1.12.2",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "T328",
    "seen": "2026-12-22, from family rule 82, read in the code of the 0.1.12 work, not run: where Tardigrade waits for a person (a session it gave up, one held because of its login, one at a question on its screen, a boot service or record job that did not run), it says so in the log, the census and the report. Nothing reaches a person who opens none of them. Elsewhere in this family of tools a helper had stopped twice, for 80 and for 48 hours, and nobody was told.",
    "promise": "Each stop of Tardigrade's own that only a person can end is written to the family's hold file (~/.windstorm/holds, form 1) with its cause in plain words, the one next step, and since when; a stop of one session is held for that session alone; the file is taken away in the same run that reads the stop as over, and left alone where that could not be read. Every whole run of the record job, one with nothing to say included, writes the family's \"ran\" file, so a record job that has died is noticed too. No session, folder or account name stands in the cause or the step. uninstall removes Tardigrade's own files there and no other tool's. It then takes the folder ~/.windstorm/holds away, and ~/.windstorm after it, with a plain rmdir and only where each is empty and no link, and names what it took; one that stays is named with why (another tool's files are in it, it is a link, or it could not be read). Tardigrade shows no notice of its own: the one alarm that reads these files is another tool's, and the README says that without it nothing is shown. The writer's code is the family's own, held byte for byte by a test. Tests (red first): each stop written, ended and not readable; nothing to say; uninstall beside another tool's file; on Windows no folder mode is asked for.",
