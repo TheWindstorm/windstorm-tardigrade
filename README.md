@@ -1017,6 +1017,8 @@ system, as on Linux: a session inside WSL is counted there.
 - Run `revive` in a window at the computer or over Remote Desktop: a remote command line has no desktop to show a
   session on. It starts a `claude.exe` (the one of Claude Code's own installer, or the one inside an npm install), never
   a script.
+- A window that started no session, or whose Claude Code ended with an error, stays open and says why; press Enter to
+  close it.
 - Where another account of the same computer runs Claude Code too, a session whose conversation was written in the last
   10 minutes is left for a later run, because it may still be in use. Tardigrade says so and names it. The run at your
   sign-in looks at such a session once more by itself: until then the census lists it under HELD BACK, with the time of
