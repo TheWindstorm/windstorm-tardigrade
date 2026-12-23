@@ -24629,6 +24629,13 @@ class Strand(unittest.TestCase):
         m = re.search(r"^- (\d+) tests on Linux", fread(os.path.join(ROOT, "README.md")), re.M)
         self.assertEqual(int(m.group(1)) if m else None, len(re.findall(r"^    def test_", fread(__file__), re.M)),
                          "the README's count of tests is the number of test definitions in this file")
+        # and of those, the ones that run on a real Windows alone, as the runner itself counts what it leaves out here
+        # (it said 42 while 38 were left out, on Python 3.9 and 3.14 alike)
+        m = re.search(r"^- \d+ tests on Linux .* \((\d+) of them run only on a real Windows\)", fread(os.path.join(ROOT, "README.md")), re.M)
+        if sys.platform.startswith("linux") and TMUX:
+            left_out = [t for s in unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]) for t in s
+                        if getattr(type(t), "__unittest_skip__", False) or getattr(getattr(t, t._testMethodName), "__unittest_skip__", False)]
+            self.assertEqual(int(m.group(1)) if m else None, len(left_out), "the README's count of the tests for a real Windows")
         # the clone line check itself: a bare clone, a branch and an older tag are each caught
         self.assertEqual(clone_tags("git clone https://example/x\n  git clone --branch main https://example/x\n"
                                     "git clone --depth 1 --branch v0.1.8 https://example/x\n"),

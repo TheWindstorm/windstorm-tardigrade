@@ -287,7 +287,7 @@
   have come back after a restart; a token's name in a prompt gave a wrong login, and `CLAUDE_CONFIG_DIR=` pointed
   the session-file read elsewhere. Now the arguments are read alone too and taken off the front, and every value
   comes from the environment alone; where the two reads do not agree, the environment counts as not read. Linux
-  was not affected. No Mac has run this yet.
+  was not affected. Seen on a Mac on 2026-12-23, with stand-ins for Claude Code.
 - **The test suite runs on Windows, and every push runs it there (T243, #270).** CI has a job on windows-2025 with
   native Python 3.9 and 3.14, PYTHONUTF8 and PYTHONIOENCODING taken away first, as on a person's Windows. The suite
   imported nowhere but Linux and macOS: it asked for the account's number and for SIGHUP, which Windows does not

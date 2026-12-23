@@ -13,7 +13,8 @@ session installing it for someone else.
 A tardigrade is a tiny animal that dries out, stops, and carries on when the water returns. This plugin is
 modeled on it. When your machine restarts, crashes or loses power, every Claude Code session on its record comes
 back by itself: the same conversation, the name you gave it, the same folder, the same model and permission mode. A
-session you never named may show another name after each start (seen on Claude Code 2.1.336). Each one is told what
+session you never named may show another name after each start (seen on Claude Code 2.1.336). One exception until
+0.1.12.2, for `--permission-mode default`, stands under Safety. Each one is told what
 happened, so it can pick up where it left off.
 
 It also answers a question that gets harder the more sessions you run: *what is still running?* Close a terminal
@@ -47,8 +48,8 @@ You also need git: Claude Code's plugin install clones with it. A stock Ubuntu d
 typed in a terminal of your own. On Fedora: sudo dnf install git, the same way. On a Mac: the line for a Mac without
 git is not seen yet. On Windows, Claude Code's `claude plugin marketplace add` below fails without it, with "Failed
 to clone marketplace repository: Command 'git' not found or is in an unsafe location": first install Git for Windows
-from https://git-scm.com yourself, then run the catalog add in a new terminal. The one-file road below clones with it
-too.
+from https://git-scm.com yourself, then run the catalog add in a new terminal. We have not walked that
+way out. The one-file road below clones with it too.
 Python 3.9 is the lowest the tool runs on (the `python3` that comes with Apple's developer tools on macOS 13 is 3.9.6).
 On an older one every command stops at once, says which version it found, and makes nothing.
 
@@ -273,6 +274,20 @@ not tried again by itself during that boot. The census lists it. The step is the
 Known edge until 0.1.13 (T305): on Linux and macOS, a session you start by hand in the very moment a revive reads the
 running sessions, before Claude Code has written its session file, may not be seen, and the revive may then start a
 second copy of it. After a revive, look at the census, and close a second copy of the same session if it ever shows one.
+Known edge until 0.1.12.2 (T331): if Claude Code's list of plugins gives this plugin's version as words and not as a
+number, no session comes back after a restart and the census ends in an error. Our own catalog always gives a number.
+Until 0.1.12.2: a copy hosted in another catalog should not be used.
+Known edge until 0.1.12.2 (T337): if starting one session ends in an error Tardigrade does not expect, the restore stops
+there: the sessions behind it stay down and no report is written. Run `tardigrade census`, then `tardigrade revive`. If
+that revive stops at the same session again, bring back each other one with `tardigrade revive --only 'NAME'`. No such
+error is known in this version; the fault was seen with a planted one.
+Known edge until 0.1.12.2 (T332): if the disk is completely full when the computer starts, sessions do not come back, or
+come back without the message that tells them so, and the list of sessions stands still. The list is not damaged. Make
+room, then type `tardigrade revive` once. A session that already came back without the message gets none from that: tell
+it yourself.
+Known edge until 0.1.12.2 (T338): a session that comes up late after a restart is counted as back even if it came back
+on another login. Nothing is typed into it. If you use more than one login on this computer, look at the login a session
+shows before you go on in it.
 Known edge until 0.1.12.2: when tmux itself refuses to start a session, Tardigrade tries again and the session is not
 lost, but it says the session "ended at once" when none was ever made. 0.1.12.2 gives tmux's own reason.
 
@@ -765,7 +780,8 @@ Setup tells you this for your machine. It never changes it for you.
   runs under node's name at first, then renames itself and drops its start arguments. A restore can start a second
   copy of such a session. Update Claude Code (2.1.113 and later ship the native program, through npm too), and start
   nothing by hand while a restore runs.
-- **A session comes back with the permission mode it had.** If it ran with permission checks switched off, it comes
+- **A session comes back with the permission mode it had** (one exception until 0.1.12.2, `--permission-mode default`,
+  below). If it ran with permission checks switched off, it comes
   back that way, with nobody watching, and the opening message gives it one turn. You chose that mode when you
   started it; Tardigrade does not widen it. If you do not want sessions to act by themselves after a restart, use
   `"wake": "idle"`.
@@ -781,7 +797,13 @@ Setup tells you this for your machine. It never changes it for you.
   machine, so the message is typed, and a session's settings are in a start file that only your account and
   this computer's administrators can read. Claude Code's
   own command line is what you would have typed: its flags and `--resume`.
-- **A permission mode comes back word for word.** It is never made looser.
+- **A permission mode comes back word for word.** It is never made looser, with one exception. Known until 0.1.12.2
+  (T335): a session started with `--permission-mode default` comes back without that flag. If your Claude Code settings
+  name another mode as the default, it comes back in that mode, which can be a looser one. Look at the mode under its
+  input box before you go on in it.
+  Seen on Claude Code 2.1.356: with another permission mode named in your settings, Claude Code may ask at its start
+  whether to make auto mode the default. A session that comes back to that question waits for you; Tardigrade does not
+  answer it.
 - It never records a token or a key it finds in a session's environment: for a login token it keeps the
   variable's name and an 8-digit one-way fingerprint. What you write into `claude_command`, `account_command` or
   `start_command` yourself is copied as written into each session's start file (in Tardigrade's state folder,
@@ -972,7 +994,7 @@ Proven on 0.1.7, on real machines, 2026-11-21:
 - **About 100 sessions, read only**: on a shared Linux machine with 98 sessions, `revive --dry-run --all` was
   compared line by line with the restore tool that machine uses today: the same 98 sessions, each with the same
   tmux name, folder, model, effort and recorded permission mode. Nothing was started.
-- 553 tests on Linux with stand-ins for `claude` and `herdr` (42 of them run only on a real Windows), run on every push to a branch of this repository and
+- 553 tests on Linux with stand-ins for `claude` and `herdr` (38 of them run only on a real Windows), run on every push to a branch of this repository and
   on every pull request from another one, with Python 3.9 (the floor), 3.13 and 3.14 (the newest released), on
   a runner image the workflow names.
 
@@ -1046,6 +1068,8 @@ system, as on Linux: a session inside WSL is counted there.
 - No desktop note says that a restore begins or ends: the census says so while it runs, and `on_done` runs a command of
   yours at its end. How the task at your sign-in last ended is not read either: the census goes by the last record.
 - Who else can write Tardigrade's folders is not read on Windows yet; on Linux and macOS setup and the census say so.
+- Run `setup` in an ordinary window, not one opened with Run as administrator: an ordinary window cannot remove tasks
+  made there.
 - **If `claude` is not found** after Claude Code's own installer: it asks you to add its folder to your PATH by hand
   (seen on Claude Code 2.1.346). Open System Properties, Environment Variables, Edit User PATH, New, add
   `%USERPROFILE%\.local\bin`, then open a new terminal and run the install lines there.
@@ -1069,9 +1093,12 @@ tasks with no administrator rights, the record task writing the record by itself
 three sessions back by itself after a real sign-out and sign-in, on a Windows 10 laptop (each in a console window of its
 own) and on a Windows 11 laptop (in one Windows Terminal window). `revive` on Windows 11 after a real restart, started
 at the sign-in by a task of the test's own: three sessions back, no second copy. `census` on both. `uninstall` deleting
-both tasks, on Windows 11. With a stand-in for Claude Code: `record` on a Windows 10 laptop, through a restart.
+both tasks, on both. With a stand-in for Claude Code: `record` on a Windows 10 laptop, through a restart.
 **Not seen yet:** `setup`'s own task after a restart of the computer; a session that is signed in to Claude, and so a
-session counted LOADED; a person's own conversation brought back.
+session counted LOADED; a person's own conversation brought back. These passed on real Windows, but only with a stand-in
+for Claude Code: a session started with a permission mode, a model or an added folder written with an equals sign
+(`--permission-mode=plan`) comes back with it; a session that went on in a copy of its conversation is not started again
+beside that copy; and with a number in `load_max`, every session still comes back.
 
 ## Report a problem
 
