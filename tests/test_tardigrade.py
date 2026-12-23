@@ -13301,7 +13301,8 @@ end(0)
         # what the record holds of the model and the effort is as old as that (T322's reading of the code, 2026-12-22)
         model = [" ".join(x.split()) for x in part.split("\n\n") if x.startswith("**The model and the effort.**")]
         self.assertEqual(len(model), 1)
-        for each in ("A session comes back on the model that last answered in it.", "in the last five minutes before the "
+        for each in ("A session comes back on the model that last answered in it, or the one a `/model NAME` typed "
+                     "after that names.", "in the last five minutes before the "
                      "machine stops, or one after which nothing has answered yet, can be lost: `/model` sets it again",
                      "The effort comes back as the session's start line gave it (`--effort`)"):
             self.assertIn(each, model[0])

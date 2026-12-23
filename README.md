@@ -320,7 +320,8 @@ session checks its notes and starts again what is still needed. The message is t
 Code reports it loaded and idle, and never into one that shows a question. It costs one turn per session. To bring
 sessions back silent instead, put `"wake": "idle"` in `~/.config/windstorm-tardigrade/config.json`.
 
-**The model and the effort.** A session comes back on the model that last answered in it. A model changed in the last
+**The model and the effort.** A session comes back on the model that last answered in it, or
+the one a `/model NAME` typed after that names. A model changed in the last
 five minutes before the machine stops, or one after which nothing has answered yet, can be lost: `/model` sets it again.
 The effort comes back as the session's start line gave it (`--effort`); one set inside the session is not read, and
 `/effort` sets it again.
@@ -1014,7 +1015,7 @@ system, as on Linux: a session inside WSL is counted there.
 |---|---|
 | `setup` | Gives Windows' Task Scheduler two tasks of your account: `revive` when you sign in, and `record` every 5 minutes. No tmux is needed. |
 | `census` (or `status`) | Says which sessions run and which are down, by name and folder. Each has a window, so none is called hidden. |
-| `record` | Writes down this account's running Claude Code sessions in `%USERPROFILE%\.config\windstorm-tardigrade`; its log, lock and state files are in `%USERPROFILE%\.local\state\windstorm-tardigrade`. |
+| `record` | Writes down this account's running Claude Code sessions in `%USERPROFILE%\.config\windstorm-tardigrade` (not one that npm's Claude Code runs under `node.exe`: that is counted on a line of its own); its log, lock and state files are in `%USERPROFILE%\.local\state\windstorm-tardigrade`. |
 | `revive` | Brings back each recorded session that does not run, in a tab of its own in a Windows Terminal window named tardigrade, or in a console window where its `wt.exe` is not there. `launch` is the step it runs in each tab, not a command for you. |
 | `let-go` | Moves every recorded session to the down list, where none runs. |
 | `uninstall` | Deletes both tasks and takes the installed copy away. |
@@ -1039,7 +1040,9 @@ system, as on Linux: a session inside WSL is counted there.
   there, and a session that ran on a login of its own (an account's token in its environment) comes back on your usual
   login, with no line that says so. A session under a `CLAUDE_CONFIG_DIR` of its own is not written down. `env_file` is
   added to each session, as on Linux.
-- The settings about tmux, Herdr, the wake-up note and the trust question change nothing on Windows.
+- The settings about tmux, Herdr, the wake-up note and the trust question change nothing on Windows, with two
+  exceptions: `loose_skip` leaves out every session whose name it matches, since each runs outside tmux there; and a
+  `wake_skip` or `skip_tmux_sockets` that holds no list stops `record` and `setup` until it is mended, as on Linux.
 - No desktop note says that a restore begins or ends: the census says so while it runs, and `on_done` runs a command of
   yours at its end. How the task at your sign-in last ended is not read either: the census goes by the last record.
 - Who else can write Tardigrade's folders is not read on Windows yet; on Linux and macOS setup and the census say so.
