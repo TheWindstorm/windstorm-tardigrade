@@ -21426,6 +21426,90 @@ class WindowsSetupReal(unittest.TestCase):
             for n in self.mine():
                 self.ask("/Delete", "/TN", n, "/F")
 
+    def test_G3_32_on_a_real_windows_setup_after_an_uninstall_whole_or_cut_half_way_puts_everything_back(self):
+        """T91 and T92 on a real Windows, with a session on the record that is down and one on the down list. Uninstall and
+        the census say what is kept; the setup after it finds the record, the log and every key and byte of the person's
+        settings as they were, and a revive then names the session that is down. The same from an uninstall cut half way:
+        one task and the copy gone, the rest there. A value in the person's start command is shown as (set) (T106)."""
+        folder = os.path.join(self.home, ".config", "windstorm-tardigrade")
+        cfg, lanes = os.path.join(folder, "config.json"), os.path.join(folder, "lanes.json")
+        log = os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "tardigrade.log")
+        copy = os.path.join(self.home, ".local", "share", "windstorm-tardigrade", "tardigrade.py")
+        os.makedirs(folder)
+        secret = "made-up-" + uuid.uuid4().hex
+        with open(cfg, "wb") as f:
+            f.write(b'\xef\xbb\xbf' + ('{ "wake" : "idle",\r\n   "claude_command": '
+                                       + json.dumps(f'"{sys.executable}" LAB_KEY={secret}') + ' }\r\n').encode())
+        row = {"cwd": self.tmp, "model": "", "effort": "", "mode": "default", "add_dirs": [], "flags": [], "dropped": [],
+               "host": "terminal", "tmux_socket": "", "tmux_session": "", "config_dir": "", "token_keys": [],
+               "token_print": "", "account": "", "carry_env": {}, "last_seen": 1000, "proc_created": 1000.0}
+        ids = {n: n[0] * 8 + "-aaaa-4aaa-8aaa-" + n[0] * 12 for n in ("before", "down one")}
+        jdump({"version": 1, "recorded_at": 1000, "boot": "1",
+               "lanes": [dict(row, name="before", session_id=ids["before"])],
+               "down": [dict(row, name="down one", session_id=ids["down one"], down_since=int(time.time()) - 60)]}, lanes)
+        outs = []
+
+        def run(cmd, *words, rc=0):
+            got, out = self.setup_run(*words, cmd=cmd)
+            outs.append(out)
+            self.assertEqual(got, rc, (cmd, out))
+            self.assertNotIn("Traceback", out)
+            return out
+
+        def names():
+            d = jload(lanes)
+            return [x["name"] for x in d["lanes"]], [x["name"] for x in d["down"]]
+
+        def settings():
+            with open(cfg, "rb") as f:
+                return f.read()
+        own = ("service_python", "service_script", "service_copy_size", "service_copy_sha256", "auto_revive")
+        kept = [f"  your settings: {cfg}. A setup after this uses them as they are and switches automatic revive on again.",
+                f"  your record: {lanes} (1 session(s)). A setup after this keeps it: the sessions still running then stay "
+                "on it and are brought back after the next restart.",
+                f"  the log: {log}. A setup after this goes on writing it."]
+        try:
+            run("setup")
+            run("record")                   # the log begins with it: setup itself wrote no line
+            self.assertEqual(names(), (["before"], ["down one"]), outs)
+            self.assertTrue(os.path.exists(log), (outs, sorted(self.tree())))
+            laid, wrote = settings(), fread(log)
+            out = run("uninstall")
+            for x in kept:
+                self.assertIn(x, out)
+            self.assertEqual((self.mine(), os.path.exists(copy), names()), ([], False, (["before"], ["down one"])), out)
+            self.assertEqual({k: v for k, v in json.loads(settings()[3:].decode()).items() if k not in own},
+                             {"wake": "idle", "claude_command": f'"{sys.executable}" LAB_KEY={secret}'}, out)
+            out = run("census")
+            self.assertIn("Tardigrade was taken off this computer (uninstall). Kept, and what a setup does with each:", out)
+            for x in kept:
+                self.assertIn(x, out)
+            for how in ("whole", "cut half way"):
+                if how != "whole":
+                    task = [n for n in self.mine() if " record" in n]
+                    self.assertEqual((len(task), self.ask("/Delete", "/TN", task[0], "/F")[0]), (1, 0))
+                    os.remove(copy)
+                    self.assertIn("Comes back after a reboot: NO: ", run("census"))
+                out = run("setup")
+                self.assertIn("Windstorm Tardigrade is set up.", out)
+                self.assertEqual(len(self.mine()), 2, out)
+                self.assertEqual(fread(copy), fread(SCRIPT))
+                self.assertEqual((settings()[:3], json.loads(settings()[3:].decode())), (laid[:3], json.loads(laid[3:].decode())))
+                self.assertEqual(names(), (["before"], ["down one"]), how)
+                self.assertTrue(fread(log).startswith(wrote), how)
+                self.assertNotIn("Tardigrade was taken off this computer", run("census"))
+                got, out = self.setup_run("--dry-run", cmd="revive")
+                outs.append(out)
+                self.assertIn("before", out)
+                self.assertNotIn("down one (", out)
+                self.assertIn("LAB_KEY=(set)", out)
+            run("uninstall")
+            self.assertEqual(self.mine(), [])
+            self.assertEqual([secret in x for x in outs + [fread(log)]], [False] * (len(outs) + 1))
+        finally:
+            for n in self.mine():
+                self.ask("/Delete", "/TN", n, "/F")
+
     def test_G5_10_on_a_real_windows_what_setup_census_and_uninstall_say_of_the_copy_the_plugin_and_a_start_unread(self):
         """What setup, the census and uninstall say of the installed copy, on a real Windows. A session whose process was
         made before this sign-in stays on the record through setup (G5.9, G5.40). Setup from a script older than the copy
