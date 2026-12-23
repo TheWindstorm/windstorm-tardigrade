@@ -1569,13 +1569,13 @@
    "codon": "G2.55",
    "owner": "maintainer",
    "first_ship_in": "0.1.11",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "test_G2_55_only_finds_a_session_on_the_down_list_and_never_says_it_is_not_on_the_record",
    "proven": "Partial. 2026-12-09, on a fresh stock Ubuntu 24.04.5 virtual machine (systemd 255, Python 3.12.3, tmux 3.4) with 0.1.11 (its script sha256 a1a5114a6ea50a59), lingering off, stand-in sessions: three recorded sessions and a print-mode stand-in (claude -p). One ended by its owner (/exit typed into its pane, with its prompt history line as Claude Code writes it, PLANTED), one ended in its pane, then a record and record --force moved both to the down list. The census listed both under DOWN, the first \"ended by its owner (/exit)\", and named the step under them (\"To bring one back: `tardigrade revive --only NAME`\"). Each step printed was cut as printed and run through /bin/sh: `tardigrade revive` started nothing of the down list and said \"1 session(s) on the down list were not looked at … tardigrade revive --only NAME brings one back.\"; revive --only for the session ended in its pane started it (\"1 started\", LOADED=1). revive --only for the one its owner ended said in one line \"its owner ended it with /exit at 2026-12-09 09:15. To bring it back anyway: revive --only <its id>\", exit 1; that step, run through /bin/sh as printed, started it. revive --only for a running session said \"already running\" and started nothing. 6 stand-in starts in all, each session once. Sitting log sha256 52df31ca7d9fdafc (its driver 092468ec903b55f8, its account script 8118019b3e83228c).",
    "proof_owed": "The step for a print-mode run: to be built, then seen on a real machine with Claude Code signed in. Without it: 2026-12-09, in 'seen': the run stood on the down list, both lines said why not, neither named a step.",
    "issue": 112,
-   "moved_why": "Partly built. In 0.1.11 `revive --only NAME` finds a row of the down list, starts it or says in one line why not, and names the step where its owner ended it. NOT built: for a print-mode run (claude -p) the line says that such a run is never brought back and names no next step. By the maintainer's word of 2026-12-22 that part waits for 0.1.13.",
-   "moved_by_person": ""
+   "moved_why": "Partly built. In 0.1.11 `revive --only NAME` finds a row of the down list, starts it or says in one line why not, and names the step where its owner ended it. NOT built: for a print-mode run (claude -p) the line says that such a run is never brought back and names no next step. By the maintainer's word of 2026-12-22 that part waits for 0.1.13; moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T105",
@@ -3350,13 +3350,13 @@
    "codon": "G5.65",
    "owner": "maintainer",
    "first_ship_in": "0.1.12",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.12.2",
    "test": "",
    "proven": "",
    "proof_owed": "a stock virtual machine with DBUS_SESSION_BUS_ADDRESS pointed at a path that is gone, before the tag.",
    "issue": 231,
-   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11's setup stops before any write and names logging out and in; nothing is written.",
-   "moved_by_person": "the skill's owner"
+   "moved_why": "moved, 0.1.12 to 0.1.13, on the skill's owner's word of 2026-12-16: 0.1.12 is cut to the Windows core and the rows on its road, by an honest count of the days; this is a fault 0.1.11 already has, not made worse by 0.1.12 (rule 37). In that state 0.1.11's setup stops before any write and names logging out and in; nothing is written; moved, 0.1.13 to 0.1.12.2, on the skills' department head's ruling of 2026-12-22: it is built, and it goes out with T294, T303, T316 and T327",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T224",
@@ -3517,12 +3517,12 @@
    "codon": "G3.57",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "test_G3_57_the_census_step_taken_as_printed_keeps_a_session_a_pattern_leaves_out",
    "proven": "",
    "issue": 248,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T234",
@@ -3738,7 +3738,7 @@
   {
    "id": "T252",
    "seen": "2026-12-12, once, read only, on a Linux desktop running Claude Code 2.1.337: the login all sessions there share had been changed by hand, and every running session showed Claude Code's account screen (\"This session belongs to another account\"), whose first choice, under the cursor, is \"Exit Claude Code\"; a typed line and an Enter there would end the session. Fed to the released code from a capture of that screen with its styles (capture-pane -e), the check that holds the wake-up note (choice_open) held it, by one sign alone: the cursor line \"  ❯ Exit Claude Code\" is indented. The other sign, the list's foot, is looked for as \"Enter to confirm\", and this screen's foot reads \"enter to confirm · esc to exit\" in lower case, which that check misses. Had the cursor been drawn at the first column, nothing would have held the note.",
-   "promise": "A screen whose choices include ending the session holds the wake-up note by more than one sign: the list's foot is read case-blind (\"enter to confirm\" as well as \"Enter to confirm\"), and a choice that ends the session (\"Exit Claude Code\", \"No, exit\") near the foot of the screen holds it too, wherever the cursor is drawn. The note is never typed, and no Enter is sent, while such a screen is up.",
+   "promise": "A screen whose choices include ending the session holds the wake-up note by more than one sign: the list's foot is read case-blind (\"enter to confirm\" as well as \"Enter to confirm\"), and a choice that ends the session (\"Exit Claude Code\", \"No, exit\") near the foot of the screen holds it too, wherever the cursor is drawn. The note is never typed, and no Enter is sent, while such a screen is up. Kind: LOSES (not seen to happen; one sign alone held it).",
    "codon": "G2.80",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
@@ -3769,7 +3769,7 @@
   {
    "id": "T254",
    "seen": "2026-12-12, a read across nine machines of ours: Claude Code held the Tardigrade plugin 0.1.11 while the copy setup installed, which the boot service and the record timer run, was 0.1.10.3 on a Linux server (production) and 0.1.10.4 on a Linux laptop and on a Linux desktop. Only a hand run of setup moves the copy. The census says so in one line (\"The Claude Code plugin is version 0.1.11; the copy that runs at boot is version 0.1.10.4. Run setup again from the plugin to bring the copy up to it.\") and the boot run logs it, but nothing reaches a person who does not run the census. Kind REPORT.",
-   "promise": "The installed copy follows the plugin. At the record timer's next run after Claude Code holds a newer Tardigrade plugin, the copy puts that version in place as setup does, with setup's own reads, and logs it; the new copy is written whole to a temporary file beside it and renamed over it, so a boot or a revive that runs meanwhile runs the old copy or the new one, never half of one. Where it cannot (a refused write, a unit that changed and needs the person, the plugin held twice at different versions, a plugin older than the copy), it says so where a person sees it without running the census: what holds it, since when, and the one step. It never moves a computer back to an older version. On a production machine it changes nothing and says the step for its keeper. Tests: a newer plugin is followed at the next timer run; an older one, a refused write and two rows of different versions each change nothing and say why; a copy being replaced while a revive runs leaves the old copy or the new one whole, never a half-written one, for the next boot.",
+   "promise": "The installed copy follows the plugin. At the record timer's next run after Claude Code holds a newer Tardigrade plugin, the copy puts that version in place as setup does, with setup's own reads, and logs it; the new copy is written whole to a temporary file beside it and renamed over it, so a boot or a revive that runs meanwhile runs the old copy or the new one, never half of one. Where it cannot (a refused write, a unit that changed and needs the person, the plugin held twice at different versions, a plugin older than the copy), it says so where a person sees it without running the census: what holds it, since when, and the one step. It never moves a computer back to an older version. On a production machine it changes nothing and says the step for its keeper. Tests: a newer plugin is followed at the next timer run; an older one, a refused write and two rows of different versions each change nothing and say why; a copy being replaced while a revive runs leaves the old copy or the new one whole, never a half-written one, for the next boot. The proven line says: seen on a test catalog, planted; the first real follow is looked for at the next release.",
    "codon": "G3.61",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
@@ -3879,12 +3879,12 @@
    "codon": "G3.65",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": "",
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head",
    "proof_owed": ""
   },
   {
@@ -3909,12 +3909,12 @@
    "codon": "G3.66",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": "",
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head",
    "proof_owed": ""
   },
   {
@@ -3924,12 +3924,12 @@
    "codon": "G4.17",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": "",
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head",
    "proof_owed": ""
   },
   {
@@ -3939,12 +3939,12 @@
    "codon": "G2.97",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": "",
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head",
    "proof_owed": ""
   },
   {
@@ -3969,12 +3969,12 @@
    "codon": "G1.41",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": "",
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head",
    "proof_owed": ""
   },
   {
@@ -3999,12 +3999,12 @@
    "codon": "G2.99",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": "",
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head",
    "proof_owed": ""
   },
   {
@@ -4014,12 +4014,12 @@
    "codon": "G3.67",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": "",
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head",
    "proof_owed": ""
   },
   {
@@ -4058,12 +4058,12 @@
    "codon": "G3.68",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": 321,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first. It may wait because the status line (T298, in 0.1.13) shows the same faults to whoever runs it",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T275",
@@ -4472,12 +4472,12 @@
    "codon": "G5.87",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T302",
@@ -4514,12 +4514,12 @@
    "codon": "G2.111",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T307",
@@ -4542,12 +4542,12 @@
    "codon": "G5.88",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first. It may wait because 0.1.12's CHANGELOG already says what happens and the step that works",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T309",
@@ -4556,12 +4556,12 @@
    "codon": "G2.113",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T310",
@@ -4570,12 +4570,12 @@
    "codon": "G2.114",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T311",
@@ -4584,12 +4584,12 @@
    "codon": "G4.18",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T312",
@@ -4598,12 +4598,12 @@
    "codon": "G4.19",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T313",
@@ -4612,12 +4612,12 @@
    "codon": "G3.71",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T314",
@@ -4626,12 +4626,12 @@
    "codon": "G2.115",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T315",
@@ -4640,12 +4640,12 @@
    "codon": "G7.26",
    "owner": "maintainer",
    "first_ship_in": "0.1.13",
-   "ship_in": "0.1.13",
+   "ship_in": "0.1.14",
    "test": "",
    "proven": "",
    "issue": null,
-   "moved_why": "",
-   "moved_by_person": ""
+   "moved_why": "moved, 0.1.13 to 0.1.14, on the skills' department head's ruling of 2026-12-22: 0.1.13 was made small so that what loses, runs or says something false goes out first. One exception, for 0.1.13 only: its tag ask lists every red line of every job with its row id and its kind (owed or fault), and a line outside that list stops the tag. No third move",
+   "moved_by_person": "the skills' department head"
   },
   {
    "id": "T316",
@@ -4828,6 +4828,20 @@
    "test": "",
    "proven": "",
    "windows_test": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "T328",
+   "seen": "2026-12-22, from family rule 82, read in the code of the 0.1.12 work, not run: where Tardigrade waits for a person (a session it gave up, one held because of its login, one at a question on its screen, a boot service or record job that did not run), it says so in the log, the census and the report. Nothing reaches a person who opens none of them. Elsewhere in this family of tools a helper had stopped twice, for 80 and for 48 hours, and nobody was told.",
+   "promise": "Each stop of Tardigrade's own that only a person can end is written to the family's hold file (~/.windstorm/holds, form 1) with its cause in plain words, the one next step, and since when; a stop of one session is held for that session alone; the file is taken away in the same run that reads the stop as over, and left alone where that could not be read. Every whole run of the record job, one with nothing to say included, writes the family's \"ran\" file, so a record job that has died is noticed too. No session, folder or account name stands in the cause or the step. uninstall removes Tardigrade's own files there and no other tool's. It then takes the folder ~/.windstorm/holds away, and ~/.windstorm after it, with a plain rmdir and only where each is empty and no link, and names what it took; one that stays is named with why (another tool's files are in it, it is a link, or it could not be read). Tardigrade shows no notice of its own: the one alarm that reads these files is another tool's, and the README says that without it nothing is shown. The writer's code is the family's own, held byte for byte by a test. Tests (red first): each stop written, ended and not readable; nothing to say; uninstall beside another tool's file; on Windows no folder mode is asked for.",
+   "codon": "G5.93",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "",
+   "proven": "",
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
