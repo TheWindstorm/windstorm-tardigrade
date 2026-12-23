@@ -18107,6 +18107,16 @@ class WindowsFirstAct(unittest.TestCase):
             self.assertIn(f"`{c}`", lacks)
         self.assertIn("The wake-up note", lacks)
         self.assertIn("Herdr", lacks)
+        # the first screen says it in one line above the install part, and names the same commands
+        top = readme.split("\n## Install\n")[0]
+        first = [x for x in top.split("\n\n") if x.startswith("**On Windows:**")]
+        self.assertEqual(len(first), 1, "one On Windows line above the install part")
+        self.assertLess(top[:top.index(first[0])].count("\n"), 25, "and inside the first 25 lines")
+        does, _, not_yet = first[0].partition(" work there; ")
+        self.assertEqual(set(re.findall(r"`([^`]+)`", does)), set(runs) - {"status", "launch"})
+        # `wait` and `held` are steps of a start, not a person's commands: the table below names them
+        self.assertEqual(set(re.findall(r"`([^`]+)`", not_yet.split(" do not yet.")[0])),
+                         set(self.NOT_YET) - {"wait", "held"})
         install = readme.split("\n## Install\n")[1].split("\n## ")[0]
         self.assertIn("[On Windows](#on-windows)", install)
         self.assertIn("**If `claude` is not found**", section)

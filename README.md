@@ -2,6 +2,10 @@
 
 **Your Claude Code sessions come back after a reboot, as themselves. And one command tells you what is running.**
 
+**On Windows:** `setup`, `census`, `record`, `revive`, `let-go` and `uninstall` work there; `open`, `trust`, `report`,
+`adopt` and the wake-up note do not yet. It needs Python 3.9 or newer, and Git for Windows to install it. It
+was not yet seen there with a session signed in to Claude. More: [On Windows](#on-windows).
+
 **Built for a person's own Claude Code.** It has not been tried inside a chat-gateway agent (OpenClaw, Hermes, or any
 agent a person reaches through a chat app), and nothing of it should be installed into one, by that agent or by a
 session installing it for someone else.
