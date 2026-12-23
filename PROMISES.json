@@ -3865,7 +3865,7 @@
    "first_ship_in": "0.1.11.1",
    "ship_in": "0.1.11.1",
    "test": "test_G7_25_at_a_patch_its_base_rows_not_proven_are_named_not_refused_and_every_other_row_is_asked_as_before",
-   "proven": "",
+   "proven": "2026-12-13, read 2026-12-22 in the log of the release's own run (the tests workflow on the commit the tag v0.1.11.1 names, 3c1cc18, Linux, Python 3.9, 344 tests, green; log sha256 5053bde482e26221, line 343): \"gate: this is a patch of 0.1.11: 34 row(s) of 0.1.11 are not yet proven on a real machine, and each is asked at the next version that is not a patch of 0.1.11:\", then 34 ids. The same 34 were counted from the PROMISES.json inside the tag, by its own words, and are the same ids. The release notes of 0.1.11.1 say it in one sentence. Asked again: at 0.1.12 the gate refuses, by id, each of them that still owes proof (seen 2026-12-22 on Linux and on a Windows 11 laptop).",
    "issue": 316,
    "moved_why": "",
    "moved_by_person": "",
