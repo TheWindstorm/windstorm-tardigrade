@@ -18367,7 +18367,8 @@ class WindowsStandIn:
         fake = FakeWin(procs, **kw)
         # what Python has not on Windows is not there: a call of it ends in the traceback a person would see (found
         # 2026-12-22 on a real Windows 11, where the census asked systemd about its services)
-        for name in ("getuid", "geteuid", "getgid", "getegid", "uname", "killpg", "getpgid", "setsid"):
+        for name in ("getuid", "geteuid", "getgid", "getegid", "uname", "killpg", "getpgid", "setsid", "getloadavg",
+                     "getgroups", "getgrouplist", "sysconf", "statvfs", "getsid", "getpgrp", "setpgid", "ttyname", "chown"):
             if hasattr(os, name):
                 self.addCleanup(setattr, os, name, getattr(os, name))
                 delattr(os, name)
@@ -19667,9 +19668,7 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})])
         self.cfg({"load_max": 1, "load_wait_s": 1})
         tg.CFG.update(load_max=1, load_wait_s=1)
-        had = os.__dict__.pop("getloadavg", None)
-        if had:
-            self.addCleanup(setattr, os, "getloadavg", had)
+        self.assertFalse(hasattr(os, "getloadavg"), "the stand-in for Windows has no such call")
         rc, out = self.revive(tg)
         self.assertEqual((rc, len(self.starts(fake, "here"))), (0, 2), out)
         self.assertNotIn("above load_max", out)
