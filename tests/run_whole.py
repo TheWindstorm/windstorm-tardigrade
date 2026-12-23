@@ -155,6 +155,38 @@ class Group:
             return self._said()
         return self.ct.c_uint32.from_buffer(info, 40).value         # ActiveProcesses
 
+    def who(self):
+        """Windows: each process of the run that is still there, one line each: its number, when it began, its parent's
+        number and its command line, each as read, or that it was not read"""
+        w, nt, out = self.ct.wintypes, self.ct.WinDLL("ntdll"), []
+        self.k.OpenProcess.restype, self.k.OpenProcess.argtypes = w.HANDLE, [w.DWORD, w.BOOL, w.DWORD]
+        self.k.CloseHandle.argtypes = [w.HANDLE]
+        self.k.GetProcessTimes.argtypes = [w.HANDLE] + [w.LPVOID] * 4
+        nt.NtQueryInformationProcess.argtypes = [w.HANDLE, self.ct.c_int, w.LPVOID, w.ULONG, w.LPVOID]
+        ids = self.ct.create_string_buffer(8 + 8 * 256)         # JOBOBJECT_BASIC_PROCESS_ID_LIST, 64-bit
+        if not self.k.QueryInformationJobObject(self.job, 3, ids, len(ids), None):
+            return ["which ones could not be read: " + self._said()]
+        for i in range(self.ct.c_uint32.from_buffer(ids, 4).value):
+            pid = self.ct.c_uint64.from_buffer(ids, 8 + 8 * i).value
+            h = self.k.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                out.append(f"process {pid}: not read: {self._said()}")
+                continue
+            try:
+                t, basic, words = (self.ct.create_string_buffer(n) for n in (32, 48, 65536))
+                began = parent = line = "not read"
+                if self.k.GetProcessTimes(h, *(self.ct.byref(t, 8 * n) for n in range(4))):
+                    began = time.strftime("%H:%M:%S", time.localtime(self.ct.c_uint64.from_buffer(t).value / 1e7 - 11644473600))
+                if nt.NtQueryInformationProcess(h, 0, basic, 48, None) == 0:
+                    parent = self.ct.c_uint64.from_buffer(basic, 40).value
+                if nt.NtQueryInformationProcess(h, 60, words, len(words), None) == 0:       # its command line
+                    n = self.ct.c_uint16.from_buffer(words).value
+                    line = words.raw[16:16 + n].decode("utf-16-le", "replace")
+                out.append(f"process {pid}, began {began}, its parent {parent}: {line}")
+            finally:
+                self.k.CloseHandle(h)
+        return out
+
     def _tell(self, signum):
         try:
             os.killpg(self.run.pid, signum)
@@ -251,6 +283,8 @@ def main(argv):
     if left:        # said, and nothing more: what it left does not make a finished run less green
         left = "" if left is True else f" ({left})"
         print(f"\nrun_whole: the run ended by itself, and something it started is still there{left}.")
+        for x in group.who() if WINDOWS else ():       # named, so that a program a test left is told from one of the tool's
+            print("run_whole: still there: " + x.encode("ascii", "backslashreplace").decode())
     try:
         with open(res, encoding="utf-8") as f:
             result = json.load(f)
