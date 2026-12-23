@@ -1069,7 +1069,7 @@ system, as on Linux: a session inside WSL is counted there.
   yours at its end. How the task at your sign-in last ended is not read either: the census goes by the last record.
 - Who else can write Tardigrade's folders is not read on Windows yet; on Linux and macOS setup and the census say so.
 - Run `setup` in an ordinary window, not one opened with Run as administrator: an ordinary window cannot remove tasks
-  made there.
+  made there. If it already happened, take them off with `uninstall` in a window opened as administrator.
 - **If `claude` is not found** after Claude Code's own installer: it asks you to add its folder to your PATH by hand
   (seen on Claude Code 2.1.346). Open System Properties, Environment Variables, Edit User PATH, New, add
   `%USERPROFILE%\.local\bin`, then open a new terminal and run the install lines there.

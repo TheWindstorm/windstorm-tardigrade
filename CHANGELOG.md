@@ -145,7 +145,8 @@
   A task made by a run with administrator rights (such as a terminal run as administrator) cannot be deleted from an
   ordinary one: Windows says "Access is denied.", and uninstall says so with the step that works (uninstall in a
   terminal run as administrator; on an account that is not an administrator, the names of the tasks to delete in Task
-  Scheduler). Setup in the same case says to run uninstall there, then setup in an ordinary terminal.
+  Scheduler). Setup in the same case says to run uninstall there, then setup in an ordinary terminal. Seen in a Windows
+  11 virtual machine at administrator level over ssh, not in a window opened at the screen.
 - **On Windows, `revive` brings sessions back (T238, #265).** Each recorded session that does not run comes back in
   a tab of its own, in a Windows Terminal window named tardigrade, or in a console window where its `wt.exe`
   is not there: same conversation, folder, model and permission mode. Windows Terminal is given only the tool's own words and
