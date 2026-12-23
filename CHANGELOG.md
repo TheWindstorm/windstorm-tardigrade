@@ -248,6 +248,11 @@
   reads, and a later revive starts it once its folder is there. Under a language setting that is not UTF-8, a
   folder whose name holds characters outside ASCII is said to be one that could not be reached, and is no longer
   started in the home folder (T117's own cure, the folder found under that setting, is still to come).
+- **Changed since 0.1.11.1: one Claude Code that cannot be read can keep your other sessions waiting (T261, T226).** In
+  0.1.11.1, a Claude Code of yours whose own session file could not be read, and that already ran when a revive began,
+  kept no session down. It may be any of your sessions, and starting that one a second time costs work, so a revive now
+  starts nothing beside it. The revive and the census name its process; once it ends, or its file can be read again,
+  `tardigrade revive` starts the rest. One that was started by the id of another session holds nothing back.
 - **Changed wording (T226).** The CANNOT TELL section and a revive's skip line no longer say "last seen outside
   tmux", and the skip line no longer offers `revive --only <id>` as a way past it. Both, and the record's line about
   rows it keeps, now say the running Claude Code "holds a conversation that could not be read", with the process and
