@@ -1045,7 +1045,7 @@ def load_now():
         return float(os.environ["TARDIGRADE_FAKE_LOAD"])
     try:
         return os.getloadavg()[0]
-    except OSError:
+    except (OSError, AttributeError):       # G2.122 (T330): Python on Windows has no getloadavg: no load is read there
         return 0.0
 
 

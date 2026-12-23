@@ -4861,6 +4861,22 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T330",
+   "seen": "2026-12-22, found by a read of the README against the code, and shown with a stand-in for the Windows calls: Python on Windows has no os.getloadavg. With load_max in the settings, a revive on Windows ended in a traceback (AttributeError) before its first start, so no session came back, at each sign-in. load_max is 0 unless a person sets it. Kinds RUNS and LOSES. Not in a release: 0.1.12 is the first for Windows.",
+   "promise": "On Windows load_max holds nothing back: no load is read there, every session is started, and the README says so.",
+   "codon": "G2.122",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G2_122_on_windows_with_load_max_set_every_session_comes_back",
+   "proven": "",
+   "windows_test": "WINDOWS: test_G2_122_on_a_real_windows_with_load_max_set_every_session_comes_back",
+   "proof_owed": "the real-Windows test, passed on a real Windows laptop.",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [

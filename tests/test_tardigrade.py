@@ -19659,6 +19659,18 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
                           ["--resume", self.SID["3"]]], out)
         self.assertEqual(out.count("holds a title could not be read"), 1, out)
 
+    def test_G2_122_on_windows_with_load_max_set_every_session_comes_back(self):
+        """T330: Python on Windows has no os.getloadavg. With load_max set, a revive starts each session and ends whole."""
+        tg, fake = self.ready([("1", "one", self.work, {}), ("2", "two", self.work, {})])
+        self.cfg({"load_max": 1, "load_wait_s": 1})
+        tg.CFG.update(load_max=1, load_wait_s=1)
+        had = os.__dict__.pop("getloadavg", None)
+        if had:
+            self.addCleanup(setattr, os, "getloadavg", had)
+        rc, out = self.revive(tg)
+        self.assertEqual((rc, len(self.starts(fake, "here"))), (0, 2), out)
+        self.assertNotIn("above load_max", out)
+
     def test_G2_90_on_windows_a_session_never_written_in_starts_new_and_its_row_follows_its_new_id(self):
         tg, fake = self.ready([("1", "one", self.work, {})])
         shutil.rmtree(os.path.join(self.home, ".claude", "projects"))
@@ -20928,6 +20940,16 @@ class WindowsReviveReal(unittest.TestCase):
         with open(said, "rb") as f:
             text = f.read().decode("utf-8", "replace")
         self.assertIn(f"Windstorm Tardigrade did not start one: its folder {goes} is not there.", text)
+
+    def test_G2_122_on_a_real_windows_with_load_max_set_every_session_comes_back(self):
+        """T330: with load_max in the settings, both sessions come back and the run ends whole; no load is read there."""
+        p = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        jdump(dict(jload(p), load_max=1, load_wait_s=1), p)
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp))
+        rc, out = self.revive()
+        self.assertEqual((rc, len(self.lines("claude.jsonl"))), (0, 2), out)
+        self.assertIn("count: started=2 LOADED=2 UP-NOT-LOADED=0 DOWN=0", out)
+        self.assertNotIn("above load_max", out)
 
     def test_G5_78_on_a_real_windows_a_lock_it_cannot_read_and_a_junction_by_its_name_are_never_free(self):
         """T280 on a real Windows: the lock's folder may not be listed (an access list, not a stand-in); then a real

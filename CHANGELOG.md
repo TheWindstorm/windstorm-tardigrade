@@ -50,6 +50,9 @@
   running" and brought nothing back, the record was not written any more, and uninstall waited. Now the lock and the
   progress file hold the time that process was made too. Where whether it still runs cannot be told, Tardigrade says so
   and starts nothing. Found by reading.
+- **On Windows, a revive with `load_max` in the settings no longer ends before its first start (T330).** Python on Windows
+  reads no load, and the revive stopped with an error there. Now the setting holds nothing back on Windows. It is off
+  unless you set it. Found by reading.
 - **On Windows, a revive keeps the start of this boot before it writes anything by it (T237).** Only the record did, and
   after a restart the run at your sign-in is at work first. Where Windows set its clock right meanwhile, that run's lock
   read as one left from before the restart, and a revive typed then could have started a second copy.
