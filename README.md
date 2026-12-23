@@ -716,6 +716,8 @@ Setup tells you this for your machine. It never changes it for you.
   session's own start file in its window, right before Claude Code starts. A start that reaches its window late,
   after the session was started somewhere else by hand, starts nothing, and the window says where the session runs.
   When that read cannot be made, nothing starts, and the window, revive and census say so, with the next step.
+  A small gap stays, on Windows too: a session you start by hand in the moment between that look and the start is not
+  seen.
   A Claude Code of yours whose own session file cannot be read may be any session on the record: from 0.1.12, while
   it runs, revive starts nothing beside it and names it, and once it ends, or its file can be read again, revive
   starts them. One known to be another session holds nothing back. A Claude Code started by hand without the
