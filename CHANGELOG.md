@@ -7,6 +7,14 @@
   them LOADED. Meanwhile, on a Mac run revive at the screen, or let the boot agent bring them back after you log
   in.
 
+- **Known, not cured yet, due in 0.1.12.2 (T340).** On a Mac, when macOS sets its clock after a start, the record can
+  stop until the next restart; a session started after that does not come back by itself. `tardigrade census` says so
+  and prints the line that ends it. While sessions are coming back after a restart, wait until that is finished before
+  you type `tardigrade revive`. Every released version has the fault.
+- **Known, not cured yet, due in 0.1.12.2 (T339).** `tardigrade report` can say that nothing needs a person although a
+  session was not started; its line "counted" gives the number. `tardigrade census` names that session under DOWN. Every
+  released version that has `report` has the fault.
+
 - **A session that comes up late no longer ends the whole restore (T336).** While a restore tried several sessions
   again, one that came up during the wait for another one's start was counted twice, and the run ended in an error: the
   sessions behind it stayed down until somebody typed `tardigrade revive`, none got its wake-up message, and no report
