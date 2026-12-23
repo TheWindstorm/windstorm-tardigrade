@@ -21,6 +21,10 @@
 - **Known, not cured yet, due in 0.1.12.2 (T343).** The log and the census say when the restore after a restart began, and
   name only Tardigrade's own wait of 45 s as the reason. On a Mac nearly 3 more minutes were seen to go by before the
   program could begin, twice, on one Intel Mac with Xcode installed. Every released version has the fault.
+- **Known, not cured yet, a fix is due in 0.1.12.2 (T345).** If the record job looks at your sessions while one is
+  still closing after your /exit, that session can be listed as gone instead of ended by you, and a revive can start
+  it again. If it comes back, close it again. Every released version has this. Seen only in our own tests: on a very
+  busy computer, and where a hook made Claude Code close slowly.
 - **Known, not cured yet, due in 0.1.12.2 (T342).** On Windows the skill tells your Claude that each session has a window,
   so none is hidden. That is not so for one that a task or a service started: it has no window, and `census` does not
   tell it apart. The README says it right.

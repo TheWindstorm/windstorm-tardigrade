@@ -288,6 +288,10 @@ it yourself.
 Known edge until 0.1.12.2 (T338): a session that comes up late after a restart is counted as back even if it came back
 on another login. Nothing is typed into it. If you use more than one login on this computer, look at the login a session
 shows before you go on in it.
+Known, not cured yet, a fix is due in 0.1.12.2 (T345). If the record job looks at your sessions while one is still
+closing after your /exit, that session can be listed as gone instead of ended by you, and a revive can start it again.
+If it comes back, close it again. Every released version has this. Seen only in our own tests: on a very busy
+computer, and where a hook made Claude Code close slowly.
 Known edge until 0.1.12.2 (T339): `tardigrade report` can say that nothing needs a person although a session was not
 started; its line "counted" gives the number. `tardigrade census` names that session under DOWN.
 Known edge until 0.1.12.2 (T343): the log and the census name only Tardigrade's own wait of 45 s as the reason a restore
