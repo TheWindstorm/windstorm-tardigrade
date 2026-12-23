@@ -284,7 +284,7 @@ error is known in this version; the fault was seen with a planted one.
 Known edge until 0.1.12.2 (T332): if the disk is completely full when the computer starts, sessions do not come back, or
 come back without the message that tells them so, and the list of sessions stands still. The list is not damaged. Make
 room, then type `tardigrade revive` once. A session that already came back without the message gets none from that: tell
-it yourself.
+it yourself. Seen on a stock Linux virtual machine with stand-in sessions; a full disk was not tried on a Mac.
 Known edge until 0.1.12.2 (T338): a session that comes up late after a restart is counted as back even if it came back
 on another login. Nothing is typed into it. If you use more than one login on this computer, look at the login a session
 shows before you go on in it.
