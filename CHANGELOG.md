@@ -27,8 +27,9 @@
   busy computer, and where a hook made Claude Code close slowly.
 - **New in 0.1.12, a fix is due in 0.1.13 (T264, T346).** While a session you started with `--continue` is loading
   or just closing, Tardigrade starts none of the others, because it cannot tell whether that one is already running.
-  It says so. Wait a minute and type `tardigrade revive` again; also after a restart, if you opened or closed such a
-  session while the others were coming back.
+  It says so. Wait a minute and type `tardigrade revive` again. If it says the same again, open that session: it may
+  be waiting for your answer, and it holds the others until you give one or close it. The same holds after a
+  restart, if you opened or closed such a session while the others were coming back.
 - **Known, not cured yet, due in 0.1.12.2 (T342).** On Windows the skill tells your Claude that each session has a window,
   so none is hidden. That is not so for one that a task or a service started: it has no window, and `census` does not
   tell it apart. The README says it right.

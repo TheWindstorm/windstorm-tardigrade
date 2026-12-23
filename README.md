@@ -294,8 +294,9 @@ If it comes back, close it again. Every released version has this. Seen only in 
 computer, and where a hook made Claude Code close slowly.
 New in 0.1.12: while a session you started with `--continue` is loading or just closing, Tardigrade starts none of the
 others, because it cannot tell whether that one is already running. It says so. Wait a minute and type `tardigrade
-revive` again; also after a restart, if you opened or closed such a session while the others were coming back. A fix
-is due in 0.1.13 (T264, T346).
+revive` again. If it says the same again, open that session: it may be waiting for your answer, and it holds the
+others until you give one or close it. The same holds after a restart, if you opened or closed such a session while
+the others were coming back. A fix is due in 0.1.13 (T264, T346).
 Known edge until 0.1.12.2 (T339): `tardigrade report` can say that nothing needs a person although a session was not
 started; its line "counted" gives the number. `tardigrade census` names that session under DOWN.
 Known edge until 0.1.12.2 (T343): the log and the census name only Tardigrade's own wait of 45 s as the reason a restore
