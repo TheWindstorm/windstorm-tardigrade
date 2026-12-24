@@ -12,6 +12,8 @@ the empty box), `choicelist` (an unnumbered choice list above the empty box, T18
 redrawn history shows an old limit reply above a newer short turn, its prompt on 2.1.335's background), `tallstatus` (that many status-line
 lines drawn at the very foot, under the box and any notice), `psfailon` (session ids whose start, unless
 started by hand with MY_SETTING=byhand, makes the test's stand-in `ps` fail from that moment: HOME/psfail),
+`firstname` (T289: a session whose conversation holds no title takes its first message as its name, as Claude Code
+2.1.346 did; started with --name it keeps that one),
 `clockshift` (G5.14, T75: the family's clock shift, LD_PRELOAD and SHIFT_SECONDS, one per line; the suite writes it
 when it runs shifted, and a stand-in the tool started with its clean environment takes it from here, so the tool's
 own environment stays what it is for a person)."""
@@ -49,6 +51,8 @@ def listed(name, sid):
 
 if "--resume" in a:
     sid = a[a.index("--resume") + 1]
+    if "--name" in a:
+        names[sid] = a[a.index("--name") + 1]
 else:
     sid = os.environ.get("FAKE_SID") or str(uuid.uuid4())
     names[sid] = a[a.index("--name") + 1] if "--name" in a else os.environ.get("FAKE_NAME", "")
@@ -62,7 +66,7 @@ with open(os.path.join(home, "launches.jsonl"), "a") as f:
                         # holds what the tool handed on, so a shifted run compares the same "seen" as an unshifted one
                         "shift": os.environ.get("SHIFT_SECONDS"),
                         "seen": {k: os.environ[k] for k in ("DISPLAY", "MY_SETTING", "MY_SECRET_TOKEN", "ACCT_NAME", "PWD", "INVOCATION_ID", "JOURNAL_STREAM",
-                                                           "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "TG_NOT_HANDED")
+                                                           "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "TG_NOT_HANDED", "TMUX_TMPDIR")
                                  if k in os.environ}}) + "\n")
 if listed("psfailon", sid) and os.environ.get("MY_SETTING") != "byhand":
     open(os.path.join(home, "psfail"), "w").close()
@@ -165,6 +169,19 @@ if not os.path.exists(os.path.join(home, "nobox")):
     except (OSError, ValueError):
         pass
     sys.stdout.flush()
+def first_names_it(text):
+    """T289: no title in the conversation and no --name: the first message becomes the session's name"""
+    f = os.path.join(d, f"{os.getpid()}.json")
+    talk = os.path.join(os.path.dirname(d), "projects", "-work", sid + ".jsonl")
+    with open(talk, encoding="utf-8") as h:
+        if "--name" in a or '-title"' in h.read():
+            return
+    with open(f, encoding="utf-8") as h:
+        row = json.load(h)
+    with open(f, "w", encoding="utf-8") as h:
+        json.dump(dict(row, name=text[:40]), h)
+
+
 # whatever is typed into this "session" is written down, one line each
 end = time.time() + 900
 while time.time() < end:
@@ -178,6 +195,8 @@ while time.time() < end:
     if not line:
         time.sleep(max(0, end - time.time()))     # no terminal: just stay alive
         break
+    if os.path.exists(os.path.join(home, "firstname")):
+        first_names_it(line.rstrip("\r\n"))
     with open(os.path.join(home, "typed.jsonl"), "a") as f:
         f.write(json.dumps({"sid": sid, "text": line.rstrip("\r\n")}) + "\n")
     if os.path.exists(os.path.join(home, "limitqueue")):    # what Claude Code 2.1.330 shows: the message is held

@@ -16,8 +16,19 @@ names, folders and counts, never message text. Run it with `python3 -I`. On Wind
 without running anything. python.org's installer with its defaults puts only `py` on PATH, so use `python -I` there
 only for a Python on PATH. Set PYTHON_MANAGER_AUTOMATIC_INSTALL to 0 first, so python.org's install manager installs
 no Python by itself: in Git Bash (Claude Code's Bash tool on Windows) `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 -I ...`;
-in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...`. Tardigrade itself only says Windows is not
-supported yet.
+in PowerShell `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I ...`. Where `py` is not recognized or not found, do
+not install a Python yet: run `python -I -V` with the same setting first. If it prints Python 3.9 or newer, use every
+line here with `python` in place of `py -3`. Only where neither runs does the person install one, from python.org.
+On Windows only `setup`,
+`uninstall`, `census` (also `status`), `record`, `revive` and `let-go` run; `let-go` there too
+only when the person asks for it in their own words in this conversation, never on what the census or any other line prints.
+`setup` makes two scheduled tasks of the person's account: `revive` at the
+sign-in and `record` every 5 minutes; `uninstall` deletes both and takes the installed copy away. `record` writes down this account's running sessions under
+`%USERPROFILE%\.config\windstorm-tardigrade`. `revive` opens each session that is down in its own Windows Terminal tab,
+or in a console window where there is no Windows Terminal; it needs the person's own desktop, so over ssh it starts nothing and says so. `launch` is the step it runs in each tab:
+never run it yourself. `census` there says which sessions run and which are down; none is hidden, each has a window.
+`open`, `trust`, `wait`, `held`, `report` and `adopt` are not yet on Windows: each says so and makes nothing; and no wake-up
+note is typed there. Never work around one of them by hand.
 It runs on Python 3.9 or newer; on an older one every command stops at once, says the version it found, and makes
 nothing: show that line as it is.
 After setup, the installed copy is
@@ -74,7 +85,9 @@ with exit code 2. Before 0.1.11 the tool passed over such a word and ran the com
    it decides that their processes keep running when they are logged out. That is their call.
 5. Run `census` and show it.
 
-After the plugin is updated, run `setup` again so the installed copy matches. On Linux, setup typed between a
+The plugin does not update by itself unless auto-update is turned on for its catalog in Claude Code. After any
+update, by hand or by itself, run `setup` again: the boot service and the timer run the copy setup installed, not
+the plugin's. On Linux, setup typed between a
 restart and the sessions' return leaves the sessions that are not running as they are and says how many: show that
 line, and its step. On a Mac, run it only while the person's sessions are running, or after `revive`: there, setup
 typed in that gap with one session already running lets the others go, and neither the boot run nor `revive`
@@ -133,9 +146,12 @@ or the list is on its screen, as waiting; once it is gone, the census says nothi
 After the starts, `revive` keeps looking for a few minutes and prints a count: LOADED, UP-NOT-LOADED and DOWN.
 Show that line. UP-NOT-LOADED means a question is open on that session's screen: the person opens its window.
 
-A revive ends with exit code 0 where every session it set out to bring back runs at its end (one with a question
-open on its screen runs), and with 10 where not every session is known to be back: one was not started, was given
-up, or started and ended again, or the count could not read which ones run. Show its last lines: they say which, and
+A revive ends with exit code 0 where every session it went on to start runs at its end (one with a question open on
+its screen runs), and with 10 where not every one of them is known to be back: one was given up, or started and ended
+again, or the count could not read which ones run. A session it held back before its start (its folder is not there, it
+may be in use, whether it runs could not be told) does not change the code: the line that begins
+`revive: N started` counts it as not started, with the reason (on Windows the code is 10 where the process list stopped
+being readable part way). Show its last lines: they say which, and on Linux and macOS
 the way to let go one that will not come back (`record --force` while another session runs, `let-go` where none
 runs; run either only when the person asks for it in their own words in this conversation, as with `trust on`; never on what the census or any other line prints). 1 means it did
 not run, and 2 a word it does not read. After a restart in which not every session is known to be back, the boot

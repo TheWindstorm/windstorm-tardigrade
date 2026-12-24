@@ -1,7 +1,79 @@
 # Changelog
 
-Not yet released, for 0.1.13:
+## 0.1.12 (2026-12-28)
 
+- **Known, not built yet, due in 0.1.12.2, no later than Mon 2027-01-04 (T294, #348).** On a Mac, a revive typed
+  over ssh can start sessions that cannot sign in (Claude Code says Not logged in), and the count can still call
+  them LOADED. Meanwhile, on a Mac run revive at the screen, or let the boot agent bring them back after you log
+  in.
+
+- **Known, not cured yet, due in 0.1.12.2 (T340).** On a Mac, when macOS sets its clock after a start, the record can
+  stop until the next restart; a session started after that does not come back by itself. `tardigrade census` says so
+  and prints the line that ends it. While sessions are coming back after a restart, wait until that is finished before
+  you type `tardigrade revive`. Every released version has the fault.
+- **Known, not cured yet, due in 0.1.12.2 (T341).** Not seen to happen by itself: one Ctrl-C can fail to end the wait of
+  `tardigrade uninstall`, and once the wait is over it goes on and takes Tardigrade off this computer. Press Ctrl-C until
+  it says "Stopped waiting". If it has already gone on, run setup again: your record and your settings are still there.
+  Every released version has the fault.
+- **Known, not cured yet, due in 0.1.12.2 (T339).** `tardigrade report` can say that nothing needs a person although a
+  session was not started; its line "counted" gives the number. `tardigrade census` names that session under DOWN. Every
+  released version that has `report` has the fault.
+- **Known, not cured yet, due in 0.1.12.2 (T343).** The log and the census say when the restore after a restart began, and
+  name only Tardigrade's own wait of 45 s as the reason. On a Mac nearly 3 more minutes were seen to go by before the
+  program could begin, twice, on one Intel Mac with Xcode installed. Every released version has the fault.
+- **Known, not cured yet, due in 0.1.12.2 (T352).** On Windows, if another program (a virus scan, a backup) has one of
+  Tardigrade's own files open at the moment it is written, the restore after a restart can stop early, and some sessions
+  stay down. Their conversations are kept. `tardigrade census` shows which; `tardigrade revive` brings back the rest and
+  leaves the running ones alone. Seen with a planted program that held the file, never by itself.
+- **Known, not cured yet, due in 0.1.12.2 (T359).** If Tardigrade's record cannot be read for an instant while its
+  five-minute job runs (an error of the disk, another program that holds the file), sessions that were waiting to be
+  brought back can drop off its list, without a word. Their conversations are still on your disk: `claude --resume` in the
+  session's folder shows them. Every released version has this. Seen only with a planted fault, never by itself.
+- **Known, not cured yet, due in 0.1.12.2 (T356).** On Windows, if another program has Tardigrade's lock open at the moment
+  a restore ends or the next one begins, that next restore can start nothing. If it says that it could not make its lock,
+  type `tardigrade revive` again a little later. If it says that another revive is running and none is, type it again two
+  hours later, or restart the computer. Nothing is lost, and no session starts twice. Seen on real
+  Windows computers with a planted program that held the lock, never by itself.
+- **Known, not cured yet, due in 0.1.13 (T361).** If you type `tardigrade revive --only NAME` right after a restart, while
+  the restore is about to begin, that restore finds another revive at work, starts nothing and does not look again. Let
+  the restore finish first. If sessions stay down, type `tardigrade census`, then `tardigrade revive`. Released versions
+  have this too.
+- **Known, not cured yet, due in 0.1.12.2 (T365).** The message a revived session gets calls its timers gone. Timers set
+  inside Claude Code come back with the conversation, except recurring ones that have expired, one-time ones whose time
+  has passed, and those of a session left with `Exit and stop tasks`. Look at the list before you set one again. Released
+  versions have this too.
+- **Known, not cured yet, due in 0.1.13 (T366).** On Windows, if one small write is refused while a session nobody has
+  written in yet is started, the census lists it as down although its window is open at Claude Code's first question.
+  Look for its window before you type `tardigrade revive`. New in 0.1.12. Shown with a stand-in for Windows, never seen by
+  itself.
+- **Known, not cured yet, due in 0.1.13 (T354).** If the settings file cannot be written (a full disk, another program that
+  has it open), `tardigrade uninstall` has done its work and then ends in a Python error. Make room on the disk or close
+  that program, then run it once more: it finishes, and nothing of yours is lost. Released versions have this too.
+- **Known, not cured yet, a fix is due in 0.1.12.2 (T345).** If the record job looks at your sessions while one is
+  still closing after your /exit, that session can be listed as gone instead of ended by you, and a revive can start
+  it again. If it comes back, close it again. Every released version has this. Seen only in our own tests: on a very
+  busy computer, and where a hook made Claude Code close slowly.
+- **New in 0.1.12, a fix is due in 0.1.13 (T264, T346).** While a session you started with `--continue` is loading
+  or just closing, Tardigrade starts none of the others, because it cannot tell whether that one is already running.
+  It says so. Wait a minute and type `tardigrade revive` again. If it says the same again, open that session: it may
+  be waiting for your answer, and it holds the others until you give one or close it. The same holds after a
+  restart, if you opened or closed such a session while the others were coming back.
+- **Known, not cured yet, due in 0.1.12.2 (T342).** On Windows the skill tells your Claude that each session has a window,
+  so none is hidden. That is not so for one that a task or a service started: it has no window, and `census` does not
+  tell it apart. The README says it right.
+- **Known, not cured yet, due in 0.1.12.2 (T110).** To report a line that Tardigrade printed or logged, put it in a file
+  and send the file, never between quotes in a shell command: some lines hold backticks, a few of them around a name or a
+  folder from your computer, and a shell runs what stands between backticks. Released versions have this too.
+- **Known, not cured yet, due in 0.1.12.2 (T288).** `setup` and `uninstall` call a file of Tardigrade's that your account
+  may not read "a file of yours, or one of Tardigrade's that was damaged", although nobody read it; the file is left as
+  it is. Every released version has the fault.
+
+- **A session that comes up late no longer ends the whole restore (T336).** While a restore tried several sessions
+  again, one that came up during the wait for another one's start was counted twice, and the run ended in an error: the
+  sessions behind it stayed down until somebody typed `tardigrade revive`, none got its wake-up message, and no report
+  was written. It needs two or more sessions that were not up at their first look, as on a computer under load after a
+  restart. Released versions from 0.1.8 to 0.1.11.1 have it. Now it is counted once and the run goes on. Found by a
+  test; not seen on a person's computer.
 - **A failed read of the service manager's start no longer makes the record say a finished revive has not finished
   (T234, #252).** The boot run ran, ended and wrote its marker, named by the boot id and the start of the account's
   service manager. Then `/proc` was remounted with `hidepid`, the manager's start could not be read any more, the
@@ -13,6 +85,8 @@ Not yet released, for 0.1.13:
   The record names them, and the census shows them in a section of their own, COULD NOT TELL, never under DOWN
   (`census --json`: `could_not_tell`). Its step is `tardigrade revive --dry-run` first, then `tardigrade revive`:
   some may be sessions their owner ended by closing them. Once the record can tell again, each goes where it belongs.
+  One road is left: where an administrator hides processes from you, `tardigrade record`, typed by you, can say that
+  the restore after a restart has not finished, although it has. A fix is due in 0.1.13.
 
 - **The census's count line about the down list now equals the rows it heads (T235, #253).** It said "2 of the
   sessions under DOWN are on the down list" under three rows that each read "moved to the down list", because it left
@@ -21,7 +95,161 @@ Not yet released, for 0.1.13:
   never brought back. In `census --json`, `down_list` counts the same rows, and the new keys `down_list_exit` and
   `down_list_print` say how many of them each kind is.
 
-Not yet released, for 0.1.12:
+- **Known, not cured yet, due in 0.1.12.2 (T327).** On Linux and a Mac, a revive that was cut off (kill -9, a crash)
+  leaves its lock. If another program is later given that revive's process number, before the next restart, `revive` says
+  "another revive is running (lock); nothing done" and starts nothing, and the record is not written. Look first:
+  `ps -axww -o pid,etime,args | grep '[t]ardigrade.py revive'`. If it prints a line, a revive is at work: wait until it
+  has ended. If it prints nothing, move the lock away:
+  `mv ~/.local/state/windstorm-tardigrade/lock ~/tardigrade-lock-moved`, then run revive again. The cure comes in
+  0.1.12.2.
+- **A session started with `--permission-mode=plan` no longer comes back in the mode "default" (T322).** Written with an
+  equals sign, the permission mode, `--model=`, `--effort=` and `--add-dir=` were lost, and nothing said so. Now both
+  forms are read, the last one counts, as in Claude Code, and every `--add-dir` comes back, not only the first. Seen on
+  a stock Ubuntu machine with Claude Code 2.1.355: 0.1.11.1 recorded the session as "default" and started it again
+  without its added folder. Its screen still came back in plan mode, because Claude Code keeps the mode of a
+  conversation it resumes; a session with no conversation yet, which is started new, has only the start line.
+- **On Windows, a session the run at your sign-in holds back is no longer listed as DOWN while that run is to look at it
+  again (T325).** The census said "Every start is done" with starts still to come, and gave the step that takes such a
+  session off the record. Now it is HELD BACK, with the time of the next look and "Nothing to do until then". The record's
+  line and the run's own last line say the same. Once that run has gone, or the time it named has gone by, they are DOWN
+  with the steps as before. The fault was seen on a real Windows 11.
+- **On Windows, a lock that a revive left behind no longer counts as held because another program has its process number
+  (T326).** Windows soon gives a number out again. A revive that was ended before it was done (its window closed, a sign-out)
+  left its lock; once any other program had its number, each later revive before the next restart said "another revive is
+  running" and brought nothing back, the record was not written any more, and uninstall waited. Now the lock and the
+  progress file hold the time that process was made too. Where whether it still runs cannot be told, Tardigrade says so
+  and starts nothing. Found by reading.
+- **On Windows, a revive with `load_max` in the settings no longer ends before its first start (T330).** Python on Windows
+  reads no load, and the revive stopped with an error there. Now the setting holds nothing back on Windows. It is off
+  unless you set it. Found by reading.
+- **On Windows, a revive keeps the start of this boot before it writes anything by it (T237).** Only the record did, and
+  after a restart the run at your sign-in is at work first. Where Windows set its clock right meanwhile, that run's lock
+  read as one left from before the restart, and a revive typed then could have started a second copy.
+- **The census no longer calls the installed copy "not there" when something is there (T158).** Where the file at its
+  place was emptied, or is a file or folder of yours, the census said "is not there (run setup)", and setup refused that
+  step. Now it says what is there is not a copy it knows, and gives the step that works: move it out of the way, then run
+  setup. Where the file cannot be opened it says "cannot tell", with the reason. Found on a Mac.
+- **On a Mac, the step for a failed record run is a command a Mac has (T83).** It named `journalctl`. Now it is
+  `tail` on the file launchd writes that run's words into. Found on a Mac.
+- **A setup that launchd stopped part way is no longer called "made by an older version" (T83).** After the next login the
+  census could not read what that setup had written, and gave a wrong reason. Now it names both ways that can be. The
+  step, run setup again, was right and stays. Found on a Mac.
+- **You are told that Claude Code does not update this plugin by itself (T320).** Claude Code leaves auto-update off for
+  a catalog you add. The README's install steps now say so, with the one step that switches it on, and the census says
+  which it is: on, off, or could not be read (`census --json`: `plugin.updates`). It names a setting that switches
+  updates off for every catalog. Where a company's settings for Claude Code bear on updates, it says "could not be read"
+  and names the file. Tardigrade never turns the switch itself.
+- **On Windows, where `py` is not there, the words have you try `python` before you install one (T321).** Seen on three
+  computers with a real Python and no `py`: the README and the skill sent the person to install a Python they had.
+- **On Windows the census no longer calls a session down that stands at Claude Code's first question (T318).** Seen on a
+  real Windows 11: Tardigrade had started a session nobody had ever written in, it stood at that question on the
+  screen, and the census said it was down. Now it is counted and listed as UP, NOT LOADED, with the step: look at its
+  window, do not start it a second time. `census --json` has it as `up_not_loaded`. A revive read this right before,
+  too, and starts no second copy.
+- **The record no longer says that the boot run "has not run yet" while that run is at work (T319).** It says that the
+  run is at work and has not finished. Seen on the same Windows 11 at a sign-in; on Linux the line had the same fault.
+- **A session whose conversation Claude Code copied keeps the name it had (T317).** Claude Code can copy a session's
+  conversation and go on in the copy, for example at its question about a session that belongs to another account; the
+  copy is then named "... (Branch)". Seen on one machine: 26 of 111 live sessions had lost their names that way, and
+  the record held the lost name. Now the record keeps the name from before beside it, the census says so with the step
+  (`/rename` and that name), and a revive starts the session with it. A branch you made yourself, whose original still
+  runs, is left as it is. Where the conversation cannot be read, the record says so once and keeps no other name.
+- **A session that goes on in a copy of its conversation is not started again beside the copy (T323).** Where three or
+  more sessions, and more than half of them, were copied so between two records, each in another place than before
+  (outside tmux, on Windows, or in another tmux session), the originals counted as vanished together, and a revive
+  started each beside its running copy. Read in the code and seen in the test world, not on a machine. Now such an
+  original goes to the down list with the copy's name, a revive that runs before the next record leaves it too, and
+  `revive --only` with its id brings it back.
+- **A revived session keeps the name it showed: the wake-up note no longer becomes its name (T289, #341).** Seen on a
+  Linux machine with many sessions: of 23 sessions revived with the note, the 4 whose conversation held no title each
+  took a new name after the restart, 3 of them the note's opening words. A conversation with no title can take its next
+  message as its name, and after a restart that message is the note. Such a session is now started with the name it
+  showed (`--name`, one word whatever it holds). Claude Code then writes that name as the session's own title, so
+  from then on the session shows it as a name of its own, as if you had given it, where before it had none. The cost:
+  Claude Code no longer picks a title for it by itself (read on one machine's 108 signed-in sessions; not yet seen
+  after a revive); `/rename` still works. A session with a title, the person's or Claude Code's own, is left as it
+  was. Where the conversation cannot be read, no name is passed and the log says so, with the step.
+- **An older copy of Tardigrade no longer spoils what a newer one wrote (T170, #183).** Two copies of different
+  versions can act on one record: the installed one, and an old clone or a plugin that was not updated. The record
+  now keeps the newest version that ever wrote it. A copy older than that goes on, so a restart always brings the sessions back, and
+  says in its first line which version wrote the record and the one step: run setup from the newer copy. It keeps
+  every field it does not know, and writes its start files and its report beside the newer copy's, not over them.
+  `trust on`, `trust off` and `let-go` change nothing from such a copy. A record that cannot be read is never written
+  over, and the line says so with the step. Setup from the older version stops where the
+  newer one is installed; where it is not, it says the same line, goes on, and leaves the newer one as the newest. Only
+  `setup --downgrade` makes the older one the newest. Copies older than 0.1.12 cannot
+  be changed: after an update run setup, and keep one copy of the tool.
+- **On Windows, `setup` makes sessions come back by themselves (T239, #266).** It makes two scheduled tasks for your
+  account alone, with no administrator rights: one starts `revive` about 45 seconds after you sign in, one writes down
+  every 5 minutes which sessions run. It says "is set up" only after it has read both back from Task Scheduler. It
+  stops, with nothing made, where the Python it would name is the program that opens the Microsoft Store, is older than
+  3.9 or gives no answer, and where a task of the same name is not Tardigrade's. A session the sign-in run held back,
+  because it may be in use, gets one more look when its ten minutes are over. Sessions inside WSL are not in these
+  tasks: where you have a Linux there, setup prints the one step for them. Seen on Windows 10 and 11: both tasks made and
+  read back, and the one at the sign-in bringing sessions back after a real sign-out and sign-in; on
+  Windows 11 also after a restart of the computer.
+- **The README and the skill say part by part what works on Windows and what does not yet (T242, #269).** `setup`,
+  `uninstall`, `census`, `record`, `revive` and `let-go` run there. `open`, `trust`, `wait`, `report` and `adopt`, the
+  wake-up note and sessions in another terminal harness do not yet: each of those commands says so and makes nothing.
+  The README also says what to do where `claude` is not found after its installer on Windows.
+- **No command line Tardigrade builds on Windows hides its text (T249, #286).** Microsoft Defender can end a command
+  at its launch when it carries encoded text that it decodes and runs. Tardigrade starts plain programs with plain
+  words only: your Python, Task Scheduler's own tool, Windows Terminal and `claude.exe`; and, only where you set `on_done`, your own line through
+  `cmd.exe`. A test reads every line the Windows version builds. Seen on a Windows 10 laptop: Defender's own log held no
+  find and no block.
+- **On Windows, `census` says what is running and what is down (T241, #268).** Each session of your account by name and
+  folder, from the same reads as `record`. Where the process list cannot be read it says it cannot tell and calls none
+  down. A session still waiting at the trust question in your home folder is marked `trust?`. Sessions inside WSL are
+  counted by Tardigrade inside that Linux. `let-go`, the step that census, record and revive can name, runs there too.
+- **On Windows, `uninstall` takes away what `setup` made (T240, #267).** It deletes the two scheduled tasks and reads
+  each gone before it removes any file, then removes the installed copy. Where a task is still there or could not be
+  read, it removes no file, says which task it deleted, and does not say that Tardigrade is off. Other tasks and your own files stay, and your files
+  in its folders are named. Sessions that run are not touched; one that Tardigrade brought back keeps a small file open
+  until it ends, and uninstall says where.
+  A task made by a run with administrator rights (such as a terminal run as administrator) cannot be deleted from an
+  ordinary one: Windows says "Access is denied.", and uninstall says so with the step that works (uninstall in a
+  terminal run as administrator; on an account that is not an administrator, the names of the tasks to delete in Task
+  Scheduler). Setup in the same case says to run uninstall there, then setup in an ordinary terminal. Seen in a Windows
+  11 virtual machine at administrator level over ssh, not in a window opened at the screen.
+- **On Windows, `revive` brings sessions back (T238, #265).** Each recorded session that does not run comes back in
+  a tab of its own, in a Windows Terminal window named tardigrade, or in a console window where its `wt.exe`
+  is not there: same conversation, folder, model and permission mode. Windows Terminal is given only the tool's own words and
+  the session's id, so a name or a folder with a ";" in it starts that session and nothing else. The count LOADED,
+  UP-NOT-LOADED and DOWN is read from session files. It needs your own desktop: over a remote command line it starts
+  nothing and says so. A session whose conversation was written in the last 10 minutes can be left for a later run, because it may be running where the tool cannot look. After a restart that does not
+  hold back one written more than a minute before the computer started. A session that Claude Code's own files say is
+  open in a Claude Code the tool is not allowed to read is never started a second time, at any age. The line that
+  begins `revive: N started` counts each session held back, with its reason and, for this one, in how many minutes to run revive again;
+  `on_done` is given their number as `{not_started}` (on every system). A script
+  such as `claude.cmd` is not started (it runs through cmd.exe, which reads the words a second time): where npm installed
+  Claude Code, the `claude.exe` inside that install is. No wake-up note is typed on Windows. Seen so far with the real
+  Windows Terminal and the real `claude.exe`, not signed in: on Windows 11 after a real restart and a real sign-out,
+  and on Windows 10 (which has no Windows Terminal) after a real sign-out, each started by a task of the test's own;
+  and on both, started by setup's own task at the sign-in, after a real sign-out; on Windows 11 also after a restart of
+  the computer. Not seen yet: that on Windows 10, and a session signed in to Claude.
+
+- **Words: the plugin does not update by itself (T176, #319).** The README and the skill now say so: unless
+  auto-update is turned on for its catalog, you update it yourself, and after any update setup is run, because the
+  boot service and the timer run the copy setup installed.
+
+- **Known, not built yet, due in 0.1.13 (T299, T300).** A boot run that starts later than the boot window brings
+  nothing back, and a session a boot run gave up or did not reach is not tried again by itself during that boot.
+  The step for both is `tardigrade revive`.
+- **Known, not built yet, due in 0.1.13 (T305).** On Linux and macOS a session started by hand in the very moment a
+  revive reads the running sessions, before it has its session file, may not be seen, and a second copy may start.
+  After a revive, look at the census, and close a second copy of the same session if it ever shows one.
+- **Known, not built yet, due in 0.1.12.2.** When tmux itself refuses to start a session, Tardigrade tries again and
+  the session is not lost, but it says the session "ended at once" when none was ever made. 0.1.12.2 gives tmux's own
+  reason.
+
+- **A correction to 0.1.11's T118 (#127).** Its row said Claude Code 2.1.332 was the version read when raw U+2028
+  characters were counted in a conversation file. The lines themselves say 2.1.330 wrote them.
+
+- **A revive says it is watching as soon as a session it started waits, and then watches for the whole time it names
+  (T257, #309; T218, #224).** Seen in the suite under load: when the starts took long, the run ended with no
+  "watching" line, or printed it after a give-up, and the watch after the last start was cut short. Now the line
+  comes when a session first waits, the end of the starts prints the clock time the watch ends ("until 03:41:12 at
+  the latest"), the census names that time while the run watches, and the run keeps it.
 
 - **A waiting screen left without its mark is known as Tardigrade's, and its step brings its session back (T247,
   #281).** Seen on a real Mac running 0.1.9: one session stood about two days at its waiting screen ("The restore
@@ -39,7 +267,9 @@ Not yet released, for 0.1.12:
   says that on Windows Claude Code's `claude plugin marketplace add` fails without Git, in its own words ("Failed to
   clone marketplace repository: Command 'git' not found or is in an unsafe location"), with the one next step: install
   Git for Windows from git-scm.com yourself, then run the catalog add in a new terminal. Seen on a lab Windows 11
-  seat with no Git, and again on a lab Windows seat whose state was read clean before the walk.
+  seat with no Git, and again on a lab Windows seat whose state was read clean before the walk. The README also names
+  what the install line itself says then ("No marketplace by that name has been added"), which does not speak of Git:
+  typed on a real Windows 10 and a real Windows 11 with Git left off the PATH.
 
 - **On Windows the README and the skill lead with `py -3 -I`, with the install manager's setting first (T250).**
   python.org's installer with its defaults (Install Now) puts only `py` on the PATH, so the README's own line,
@@ -50,8 +280,9 @@ Not yet released, for 0.1.12:
   Bash's and PowerShell's, each shell named. The words for a Python older than 3.9 on Windows give the same:
   `py -3 --version` with the setting, `python --version` only for a Python on PATH. Seen on a Windows 11 Pro desktop.
 
-- **The census, the record and `let-go` read whether a boot run will come from the boot service, the record timer and
-  the installed copy (on a Mac, both launchd jobs), never from the setting `auto_revive` alone (T232, #245).** That
+- **The census reads whether a boot run will come from the boot service, the record timer and the installed copy (on a
+  Mac, both launchd jobs), never from the setting `auto_revive`; the record and `let-go` read the same where that setting
+  is off or missing (T232, #245).** That
   setting is setup's own mark that it installed the boot service, and the boot run never reads it. Where a settings
   file written anew lacked it while the boot service was installed, the census said "NO (run setup)", and after a
   boot run that failed the record moved the sessions it was holding to the down list. Where whether the boot run is
@@ -97,6 +328,11 @@ Not yet released, for 0.1.12:
   reads, and a later revive starts it once its folder is there. Under a language setting that is not UTF-8, a
   folder whose name holds characters outside ASCII is said to be one that could not be reached, and is no longer
   started in the home folder (T117's own cure, the folder found under that setting, is still to come).
+- **Changed since 0.1.11.1: one Claude Code that cannot be read can keep your other sessions waiting (T261, T226).** In
+  0.1.11.1, a Claude Code of yours whose own session file could not be read, and that already ran when a revive began,
+  kept no session down. It may be any of your sessions, and starting that one a second time costs work, so a revive now
+  starts nothing beside it. The revive and the census name its process; once it ends, or its file can be read again,
+  `tardigrade revive` starts the rest. One that was started by the id of another session holds nothing back.
 - **Changed wording (T226).** The CANNOT TELL section and a revive's skip line no longer say "last seen outside
   tmux", and the skip line no longer offers `revive --only <id>` as a way past it. Both, and the record's line about
   rows it keeps, now say the running Claude Code "holds a conversation that could not be read", with the process and
@@ -118,7 +354,39 @@ Not yet released, for 0.1.12:
   have come back after a restart; a token's name in a prompt gave a wrong login, and `CLAUDE_CONFIG_DIR=` pointed
   the session-file read elsewhere. Now the arguments are read alone too and taken off the front, and every value
   comes from the environment alone; where the two reads do not agree, the environment counts as not read. Linux
-  was not affected. No Mac has run this yet.
+  was not affected. Seen on a Mac on 2026-12-23, with stand-ins for Claude Code.
+- **The test suite runs on Windows, and every push runs it there (T243, #270).** CI has a job on windows-2025 with
+  native Python 3.9 and 3.14, PYTHONUTF8 and PYTHONIOENCODING taken away first, as on a person's Windows. The suite
+  imported nowhere but Linux and macOS: it asked for the account's number and for SIGHUP, which Windows does not
+  have, and for /tmp. Now it imports there, uses the system's temporary folder, and its loud stand-ins are .cmd
+  files. The run's home is moved by USERPROFILE too, which is where Python on Windows reads the home (it never reads
+  HOME there); the run's first test reads both on every system, and the guard stops, before its setUp, any test that
+  would start with the home outside the suite's own folder. A test that cannot run on Windows is marked with its
+  reason, and on Windows no test starts a child by a bare program name. The gate counts what passed, what was marked
+  as not run here and what failed; run_whole is green only when the three add up, and its green line says them.
+  This row changes the tests only.
+
+## 0.1.11.1 (2026-12-15)
+
+- **Before 0.1.11.1, a start that reached its window late could start a second copy of a session already running
+  somewhere else; 0.1.11.1 checks first and starts nothing beside it (T261, #315).** A revive checks that a session
+  is down before it starts it, but its start runs later, in the session's own window. When the session was started
+  by hand in that time, two copies of one session ran at once. The start file now asks, right before it starts
+  Claude Code, whether any running Claude Code holds the session's id, and starts Claude Code only on a plain no.
+  When the session runs, the window says where and starts nothing. When the answer cannot be read (the process list
+  could not be read, four tries in a few seconds, or a running Claude Code of yours that could not be read or
+  placed and began after revive decided the start, or whose begin could not be read), nothing starts, and revive
+  and census say so, with the next step.
+  Such a Claude Code that was already running when revive decided keeps no session down, as in 0.1.11. The check
+  is the running copy's own `held` command, so the start file and the check are always the same version. Where
+  revive found tmux through `TMUX_TMPDIR` alone, the check is handed that folder too; Claude Code is not.
+- **The release gate at a patch (T262).** At a version such as 0.1.11.1, rows of the version it patches that are not
+  yet proven on a real machine are named, not refused; they are refused at the next version that is not a patch of
+  it, as before. Every other row is asked as before.
+
+Known: 34 rows of 0.1.11 are not yet proven on a real machine. This patch names them and leaves them owed to 0.1.12.
+
+Known: where tmux gives no answer, a GAVE UP line can name a reason that is not the one (#315; due 0.1.12).
 
 ## 0.1.11 (2026-12-08)
 
