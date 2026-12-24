@@ -182,7 +182,8 @@
   3.9 or gives no answer, and where a task of the same name is not Tardigrade's. A session the sign-in run held back,
   because it may be in use, gets one more look when its ten minutes are over. Sessions inside WSL are not in these
   tasks: where you have a Linux there, setup prints the one step for them. Seen on Windows 10 and 11: both tasks made and
-  read back, and the one at the sign-in bringing sessions back after a real sign-out and sign-in; not yet after a restart.
+  read back, and the one at the sign-in bringing sessions back after a real sign-out and sign-in; on
+  Windows 11 also after a restart of the computer.
 - **The README and the skill say part by part what works on Windows and what does not yet (T242, #269).** `setup`,
   `uninstall`, `census`, `record`, `revive` and `let-go` run there. `open`, `trust`, `wait`, `report` and `adopt`, the
   wake-up note and sessions in another terminal harness do not yet: each of those commands says so and makes nothing.
@@ -220,8 +221,8 @@
   Claude Code, the `claude.exe` inside that install is. No wake-up note is typed on Windows. Seen so far with the real
   Windows Terminal and the real `claude.exe`, not signed in: on Windows 11 after a real restart and a real sign-out,
   and on Windows 10 (which has no Windows Terminal) after a real sign-out, each started by a task of the test's own;
-  and on both, started by setup's own task at the sign-in, after a real sign-out. Not seen yet: setup's own task after
-  a restart of the computer, and a session signed in to Claude.
+  and on both, started by setup's own task at the sign-in, after a real sign-out; on Windows 11 also after a restart of
+  the computer. Not seen yet: that on Windows 10, and a session signed in to Claude.
 
 - **Words: the plugin does not update by itself (T176, #319).** The README and the skill now say so: unless
   auto-update is turned on for its catalog, you update it yourself, and after any update setup is run, because the

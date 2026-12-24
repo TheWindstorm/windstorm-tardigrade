@@ -1135,10 +1135,10 @@ system, as on Linux: a session inside WSL is counted there.
 **Seen so far on Windows,** with the real `claude.exe`, not signed in: `setup`, on a standard account, making its two
 tasks with no administrator rights, the record task writing the record by itself, and the task at the sign-in bringing
 three sessions back by itself after a real sign-out and sign-in, on a Windows 10 laptop (each in a console window of its
-own) and on a Windows 11 laptop (in one Windows Terminal window). `revive` on Windows 11 after a real restart, started
-at the sign-in by a task of the test's own: three sessions back, no second copy. `census` on both. `uninstall` deleting
+own) and on a Windows 11 laptop (in one Windows Terminal window); on a Windows 11 laptop also after a restart of the
+computer, at the sign-in that followed: three sessions back, no second copy. `census` on both. `uninstall` deleting
 both tasks, on both. With a stand-in for Claude Code: `record` on a Windows 10 laptop, through a restart.
-**Not seen yet:** `setup`'s own task after a restart of the computer; a session that is signed in to Claude, and so a
+**Not seen yet:** the same after a restart on Windows 10; a session that is signed in to Claude, and so a
 session counted LOADED; a person's own conversation brought back. These passed on real Windows, but only with a stand-in
 for Claude Code: a session started with a permission mode, a model or an added folder written with an equals sign
 (`--permission-mode=plan`) comes back with it; a session that went on in a copy of its conversation is not started again
