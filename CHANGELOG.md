@@ -21,6 +21,10 @@
 - **Known, not cured yet, due in 0.1.12.2 (T343).** The log and the census say when the restore after a restart began, and
   name only Tardigrade's own wait of 45 s as the reason. On a Mac nearly 3 more minutes were seen to go by before the
   program could begin, twice, on one Intel Mac with Xcode installed. Every released version has the fault.
+- **Known, not cured yet, due in 0.1.12.2 (T352).** On Windows, if another program (a virus scan, a backup) has one of
+  Tardigrade's own files open at the moment it is written, the restore after a restart can stop early, and some sessions
+  stay down. Nothing is lost. `tardigrade census` shows which; `tardigrade revive` brings back the rest and leaves the
+  running ones alone. Seen with a planted program that held the file, never by itself.
 - **Known, not cured yet, a fix is due in 0.1.12.2 (T345).** If the record job looks at your sessions while one is
   still closing after your /exit, that session can be listed as gone instead of ended by you, and a revive can start
   it again. If it comes back, close it again. Every released version has this. Seen only in our own tests: on a very
