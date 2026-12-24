@@ -15,7 +15,7 @@ modeled on it. When your machine restarts, crashes or loses power, every Claude 
 back by itself: the same conversation, the name you gave it, the same folder, the same model and permission mode. A
 session you never named may show another name after each start (seen on Claude Code 2.1.336). The permission mode is
 the one the session was started with: if you switched it to a stricter one with shift+tab, it comes back in the looser
-one it started in. The next version, 0.1.12.2, cures this (T374, see Safety).
+one it started in. A cure is due in the next version, 0.1.12.2 (T374, see Safety).
 
 **When it begins.** On a Mac: once you are logged in at the Mac's own screen, within 40 minutes of its start (later than
 that, type `tardigrade revive`). A login over ssh does not count, and with FileVault on nothing at all runs until the
