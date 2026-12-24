@@ -267,7 +267,9 @@
   says that on Windows Claude Code's `claude plugin marketplace add` fails without Git, in its own words ("Failed to
   clone marketplace repository: Command 'git' not found or is in an unsafe location"), with the one next step: install
   Git for Windows from git-scm.com yourself, then run the catalog add in a new terminal. Seen on a lab Windows 11
-  seat with no Git, and again on a lab Windows seat whose state was read clean before the walk.
+  seat with no Git, and again on a lab Windows seat whose state was read clean before the walk. The README also names
+  what the install line itself says then ("No marketplace by that name has been added"), which does not speak of Git:
+  typed on a real Windows 10 and a real Windows 11 with Git left off the PATH.
 
 - **On Windows the README and the skill lead with `py -3 -I`, with the install manager's setting first (T250).**
   python.org's installer with its defaults (Install Now) puts only `py` on the PATH, so the README's own line,

@@ -58,6 +58,10 @@ claude plugin marketplace add TheWindstorm/windstorm-tardigrade
 claude plugin install windstorm-tardigrade@windstorm-tardigrade
 ```
 
+If the second line says "No marketplace by that name has been added", the first one had failed. On Windows without
+Git it says no word of Git: install Git as above and type the first line again. Where Git is installed and still not
+found, this line lets the same PowerShell window find it: `$env:Path += ';C:\Program Files\Git\cmd'`.
+
 Then start Claude Code and say: **set up tardigrade**.
 
 Claude Code does not update this plugin by itself until you switch that on. The one step: in Claude Code type
