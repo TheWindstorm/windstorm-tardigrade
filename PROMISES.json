@@ -1255,9 +1255,9 @@
    "first_ship_in": "0.1.11",
    "ship_in": "0.1.11",
    "test": "test_G5_17_on_a_mac_setup_asks_launchd_before_its_first_write_and_names_what_a_refused_job_left",
-   "proven": "Partial: (a), (b) and (c). Seen 2026-11-24 on a Mac (macOS 13.7.8), a test account over ssh with no session at the screen (`launchctl print gui/<uid>`: exit 125). The control, 0.1.10.1: setup exit 1 after it had written the installed copy and the revive job's file. The fix (commit 406d34a, script sha256 663cc8ea43ff2418): setup and setup --dry-run each exit 1, the line names exit 125, says that nothing was installed and gives the one next step; a listing of the home read nothing new, and our four folders were the same before and after. Log sha256 297e6b7a92985691. Seen again 2026-12-15 on a Mac test account: the same line, exit 1. Log sha256 99411e1967006291. (b) and (c), seen 2026-12-22, in a fresh macOS 27.2 virtual machine on an Apple silicon Mac (Apple's Python 3.9.6, tmux 3.8a from Homebrew), its account logged in at the screen, stand-in sessions, with the 0.1.12 work (its script sha256 52022cb4a1f5a7c7): the record job switched off for the account (launchctl disable, PLANTED). setup ended with exit 1: \"NOT set up: launchd did not take ai.thewindstorm.tardigrade-record (exit 5: \"Bootstrap failed: 5: Input/output error\"). Nothing comes back by itself yet.\", that the other job was taken and stays loaded, and what is on disk; the census said \"NO: launchd has not loaded ai.thewindstorm.tardigrade-record (run setup)\". The job switched on again and the Mac restarted: the login at its screen loaded both, and 7 sessions came back. The census before the next setup named the right step with a wrong reason (\"made by an older version\"), and for a failed record run it had named journalctl, which no Mac has: both cured the same day; the second cure was seen there (its step, a tail of the file launchd writes that run into, typed as printed: the run's own words), with the script sha256 c216b325d9d2fa2b, and no word of a systemd machine was left in that census. Log sha256 3993890205d50a2a, lines 882 to 991 and 1027 to 1067.",
+   "proven": "(a), (c) and the part of (b) named here; the census after a restart, with its reason as it reads now, is a row of its own, T367. Seen 2026-11-24 on a Mac (macOS 13.7.8), a test account over ssh with no session at the screen (`launchctl print gui/<uid>`: exit 125). The control, 0.1.10.1: setup exit 1 after it had written the installed copy and the revive job's file. The fix (commit 406d34a, script sha256 663cc8ea43ff2418): setup and setup --dry-run each exit 1, the line names exit 125, says that nothing was installed and gives the one next step; a listing of the home read nothing new, and our four folders were the same before and after. Log sha256 297e6b7a92985691. Seen again 2026-12-15 on a Mac test account: the same line, exit 1. Log sha256 99411e1967006291. (b) and (c), seen 2026-12-22, in a fresh macOS 27.2 virtual machine on an Apple silicon Mac (Apple's Python 3.9.6, tmux 3.8a from Homebrew), its account logged in at the screen, stand-in sessions, with the 0.1.12 work (its script sha256 52022cb4a1f5a7c7): the record job switched off for the account (launchctl disable, PLANTED). setup ended with exit 1: \"NOT set up: launchd did not take ai.thewindstorm.tardigrade-record (exit 5: \"Bootstrap failed: 5: Input/output error\"). Nothing comes back by itself yet.\", that the other job was taken and stays loaded, and what is on disk; the census said \"NO: launchd has not loaded ai.thewindstorm.tardigrade-record (run setup)\". The job switched on again and the Mac restarted: the login at its screen loaded both, and 7 sessions came back. The census before the next setup named the right step with a wrong reason (\"made by an older version\"), and for a failed record run it had named journalctl, which no Mac has: both cured the same day; the second cure was seen there (its step, a tail of the file launchd writes that run into, typed as printed: the run's own words), with the script sha256 c216b325d9d2fa2b, and no word of a systemd machine was left in that census. Log sha256 3993890205d50a2a, lines 882 to 991 and 1027 to 1067.",
    "windows_test": "ONLY LINUX OR MAC: it is about launchd, osascript, Homebrew or a Mac's process list",
-   "proof_owed": "the census after a restart that follows a setup launchd stopped part way, with the reason as it reads now (held by a test, not yet seen on a Mac).",
+   "proof_owed": "",
    "issue": 90,
    "moved_why": "",
    "moved_by_person": ""
@@ -4956,6 +4956,22 @@
    "moved_why": "",
    "moved_by_person": "",
    "windows_test": "NOT ON WINDOWS: \"is not tried again by itself on Windows\""
+  },
+  {
+   "id": "T367",
+   "seen": "2026-12-22, in a macOS virtual machine: a setup that launchd had stopped part way, then a restart. The login at the Mac's screen loaded both jobs and the sessions came back. The census before the next setup named the right step with a wrong reason, \"this setup was made by an older version\". The reason was cured the same day; the cured line has been read by a test alone. Three tries to see it on a Mac did not begin, each because that Mac was not quiet. Split off T83 on 2026-12-24.",
+   "promise": "On a Mac, after a restart that follows a setup which launchd stopped part way, the census says that this setup kept no record of the start lines it wrote, names both ways that can happen (it stopped before its end, or an older version made it) and gives the one step, setup again. After that step it says that sessions come back.",
+   "codon": "G5.17",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.13",
+   "ship_in": "0.1.13",
+   "test": "test_G5_17_on_a_mac_setup_asks_launchd_before_its_first_write_and_names_what_a_refused_job_left",
+   "proven": "",
+   "windows_test": "ONLY LINUX OR MAC: it is about launchd, osascript, Homebrew or a Mac's process list",
+   "proof_owed": "the census after such a restart, on a Mac: not seen in three tries",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
