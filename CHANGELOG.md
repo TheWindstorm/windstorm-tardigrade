@@ -25,6 +25,14 @@
   Tardigrade's own files open at the moment it is written, the restore after a restart can stop early, and some sessions
   stay down. Nothing is lost. `tardigrade census` shows which; `tardigrade revive` brings back the rest and leaves the
   running ones alone. Seen with a planted program that held the file, never by itself.
+- **Known, not cured yet, due in 0.1.12.2 (T356).** On Windows, if another program has Tardigrade's lock open at the moment
+  a restore ends or the next one begins, that next restore can start nothing. If it says that it could not make its lock,
+  type `tardigrade revive` again a little later. If it says that another revive is running and none is, type it again two
+  hours later, or restart the computer. Nothing is lost, and no session starts twice. Seen with a stand-in for Windows,
+  never by itself.
+- **Known, not cured yet, due in 0.1.13 (T354).** If the settings file cannot be written (a full disk, another program that
+  has it open), `tardigrade uninstall` has done its work and then ends in a Python error. Make room on the disk or close
+  that program, then run it once more: it finishes, and nothing of yours is lost. Released versions have this too.
 - **Known, not cured yet, a fix is due in 0.1.12.2 (T345).** If the record job looks at your sessions while one is
   still closing after your /exit, that session can be listed as gone instead of ended by you, and a revive can start
   it again. If it comes back, close it again. Every released version has this. Seen only in our own tests: on a very

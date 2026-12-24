@@ -300,6 +300,12 @@ the others were coming back. A fix is due in 0.1.13 (T264, T346).
 Known edge until 0.1.12.2 (T352): on Windows, if another program has one of Tardigrade's own files open at the moment it
 is written, the restore after a restart can stop early, and some sessions stay down. Nothing is lost. Type
 `tardigrade census` to see which, then `tardigrade revive`: it brings back the rest and leaves the running ones alone.
+Known edge until 0.1.12.2 (T356): on Windows, if another program has Tardigrade's lock open at the moment a restore ends
+or the next one begins, that next restore can start nothing. If it says that it could not make its lock, type `tardigrade
+revive` again a little later. If it says that another revive is running and none is, type it again two hours later, or
+restart the computer. Nothing is lost, and no session starts twice.
+Known edge until 0.1.13 (T354): if `tardigrade uninstall` ends in a Python error, make room on the disk or close the
+program that has the settings file open, then run it once more: it finishes, and nothing of yours is lost.
 Known edge until 0.1.12.2 (T339): `tardigrade report` can say that nothing needs a person although a session was not
 started; its line "counted" gives the number. `tardigrade census` names that session under DOWN.
 Known edge until 0.1.12.2 (T343): the log and the census name only Tardigrade's own wait of 45 s as the reason a restore
