@@ -13,7 +13,14 @@ session installing it for someone else.
 A tardigrade is a tiny animal that dries out, stops, and carries on when the water returns. This plugin is
 modeled on it. When your machine restarts, crashes or loses power, every Claude Code session on its record comes
 back by itself: the same conversation, the name you gave it, the same folder, the same model and permission mode. A
-session you never named may show another name after each start (seen on Claude Code 2.1.336). One exception until
+session you never named may show another name after each start (seen on Claude Code 2.1.336).
+
+**When it begins.** On a Mac: once you are logged in at the Mac's own screen, within 40 minutes of its start (later than
+that, type `tardigrade revive`). A login over ssh does not count, and with FileVault on nothing at all runs until the
+disk is unlocked. On Linux: before you log in where lingering is on (setup prints the one line for it), else at your
+login. On Windows: when you sign in at its desktop.
+
+One exception until
 0.1.12.2, for `--permission-mode default`, stands under Safety. Each one is told what
 happened, so it can pick up where it left off.
 
