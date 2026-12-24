@@ -134,8 +134,10 @@ be doing exactly what its owner wants.
 `revive` starts every recorded session that is not running. It never starts a session that is already running, so
 it is safe to run twice. Always show `revive --dry-run` first when the person did not name one session.
 
-A session comes back with the permission mode it had, word for word. If it ran with permission checks switched
-off, it comes back that way and takes one turn by itself to read the wake-up message. Say this when the dry run
+A session comes back with the permission mode it was started with. A mode changed while it ran (shift+tab, or by
+Claude Code itself) is not kept until 0.1.12.2: it can come back in a looser one. Tell the person to look at the mode
+under its input box; the wake-up message's own turn already runs in it. If it was started with permission checks
+switched off, it comes back that way and takes one turn by itself to read the wake-up message. Say this when the dry run
 lists such sessions (`bypass` in the line). For silent returns, the person sets `"wake": "idle"` in
 `~/.config/windstorm-tardigrade/config.json`.
 

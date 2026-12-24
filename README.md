@@ -13,7 +13,9 @@ session installing it for someone else.
 A tardigrade is a tiny animal that dries out, stops, and carries on when the water returns. This plugin is
 modeled on it. When your machine restarts, crashes or loses power, every Claude Code session on its record comes
 back by itself: the same conversation, the name you gave it, the same folder, the same model and permission mode. A
-session you never named may show another name after each start (seen on Claude Code 2.1.336).
+session you never named may show another name after each start (seen on Claude Code 2.1.336). The permission mode is
+the one the session was started with: if you switched it to a stricter one with shift+tab, it comes back in the looser
+one it started in. The next version, 0.1.12.2, cures this (T374, see Safety).
 
 **When it begins.** On a Mac: once you are logged in at the Mac's own screen, within 40 minutes of its start (later than
 that, type `tardigrade revive`). A login over ssh does not count, and with FileVault on nothing at all runs until the
@@ -651,16 +653,16 @@ silently. A first message is never written down.
 
 Up to 0.1.11.1 the permission mode, the model, the effort and an added folder came back only when written with a space
 (`--permission-mode plan`). Written with an equals sign (`--permission-mode=plan`) they were lost and nothing said so:
-such a session was recorded and started as "default" (seen once, with plan mode: Claude Code itself kept the mode of
-the conversation it resumed, and the added folder was gone). From 0.1.12 both forms come back, and every `--add-dir`
-does.
+such a session was recorded and started as "default" (seen once, with plan mode: Claude Code 2.1.355 itself kept the mode
+of the conversation it resumed, and the added folder was gone; do not count on that, 2.1.356 was seen not to keep it).
+From 0.1.12 both forms come back, and every `--add-dir` does.
 
 `--remote-control` is carried. A session started with it comes back with Remote Control on, which 0.1.7 did not
 do, and the log says so the first time a record sees it.
 
 Known edge until 0.1.13 (T70): the permission mode that the dry run and `census --json` show is the start flag. A session
-that Claude Code runs in another mode was shown as "default" (seen once, with auto mode), and it came back in the
-mode Claude Code kept for it.
+that Claude Code runs in another mode was shown as "default" (seen once, with auto mode, on Claude Code 2.1.330), and it
+came back in the mode Claude Code kept for it. Claude Code 2.1.356 was seen not to keep it (T374, see Safety).
 
 The record, the table at `tsv_path`, the progress file and the log are readable by your account and this
 computer's administrators only (0600), in folders open to your account and this computer's administrators only
@@ -838,10 +840,10 @@ Setup tells you this for your machine. It never changes it for you.
   runs under node's name at first, then renames itself and drops its start arguments. A restore can start a second
   copy of such a session. Update Claude Code (2.1.113 and later ship the native program, through npm too), and start
   nothing by hand while a restore runs.
-- **A session comes back with the permission mode it had** (one exception until 0.1.12.2, `--permission-mode default`,
-  below). If it ran with permission checks switched off, it comes
-  back that way, with nobody watching, and the opening message gives it one turn. You chose that mode when you
-  started it; Tardigrade does not widen it. If you do not want sessions to act by themselves after a restart, use
+- **A session comes back with the permission mode it was started with** (one exception until 0.1.12.2,
+  `--permission-mode default`, below). If it was started with permission checks switched off, it comes
+  back that way, with nobody watching, and the opening message gives it one turn, also where you had switched it to a
+  stricter mode since (T374, below). If you do not want sessions to act by themselves after a restart, use
   `"wake": "idle"`.
 - It never ends a session of yours and never answers a dialog for you. The only tmux sessions it ends are ones it
   made itself in the same run: a waiting screen, and the one it makes to ask tmux one thing (T119 above). If a
@@ -855,10 +857,16 @@ Setup tells you this for your machine. It never changes it for you.
   machine, so the message is typed, and a session's settings are in a start file that only your account and
   this computer's administrators can read. Claude Code's
   own command line is what you would have typed: its flags and `--resume`.
-- **A permission mode comes back word for word.** It is never made looser, with one exception. Known until 0.1.12.2
-  (T335): a session started with `--permission-mode default` comes back without that flag. If your Claude Code settings
-  name another mode as the default, it comes back in that mode, which can be a looser one. Look at the mode under its
-  input box before you go on in it.
+- **The permission mode that comes back is the one a session was started with.** A mode changed while it ran (with
+  shift+tab, or by Claude Code itself) is not kept: the session can come back in a looser one. Known until 0.1.12.2
+  (T374). Look at the mode under its input box before you go on. The wake-up message's own turn already runs in that
+  mode; `"wake": "idle"` in the settings leaves that message out.
+  Seen on Claude Code 2.1.356. On Linux, with a stand-in for the model: sessions switched by hand to plan mode or manual
+  mode came back in accept edits or auto mode, as they had started. On a Windows 10 laptop, after a real restart:
+  sessions nobody had written in, which Claude Code itself had put in manual mode, came back in auto mode.
+- **The flag `--permission-mode default` is not carried.** Known until 0.1.12.2 (T335): a session started
+  with it comes back without it. If your Claude Code settings name another mode as the default, it comes back in that
+  mode, which can be a looser one. Look at the mode under its input box before you go on in it.
   Seen on Claude Code 2.1.356: with another permission mode named in your settings, Claude Code may ask at its start
   whether to make auto mode the default. A session that comes back to that question waits for you; Tardigrade does not
   answer it.

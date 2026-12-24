@@ -7,6 +7,11 @@
   them LOADED. Meanwhile, on a Mac run revive at the screen, or let the boot agent bring them back after you log
   in.
 
+- **Known, not cured yet, due in 0.1.12.2 (T374).** If you switched a session to a stricter permission mode while it ran
+  (with shift+tab), it comes back in the mode it was started with, which can be a looser one, and the wake-up message's
+  own turn already runs in that mode. Look at the mode under its input box before you go on; `"wake": "idle"` in the
+  settings leaves that message out. The README said a mode is never made looser: that was not so. Every released version
+  has the fault.
 - **Known, not cured yet, due in 0.1.12.2 (T340).** On a Mac, when macOS sets its clock after a start, the record can
   stop until the next restart; a session started after that does not come back by itself. `tardigrade census` says so
   and prints the line that ends it. While sessions are coming back after a restart, wait until that is finished before

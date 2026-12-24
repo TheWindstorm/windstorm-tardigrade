@@ -4986,6 +4986,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T374",
+   "seen": "2026-12-24, a Windows 10 laptop (test account, 0.1.12, Claude Code 2.1.356, a real restart and sign-in): three sessions started with no mode flag, none with a conversation, stood in manual mode, where Claude Code itself had put them because its settings had not loaded; all three came back in auto mode. Same day, on Linux, with the real Claude Code 2.1.356 (no account: a stand-in for the model on the same machine; the restart was the end of the tmux server), one session in each case, each with a conversation: started in \"accept edits\" and switched by shift+tab to plan or to manual mode, it came back in \"accept edits\"; started with no flag in auto mode and switched to plan, it came back in auto mode; started with no flag in a folder whose settings name \"accept edits\", and switched to manual, it came back in \"accept edits\". The unchanged control came back as it was. The record holds the start flag alone. The conversation's own file held the last mode in all four, after one more message in it. Not run: a session started with permission checks switched off; its flag is handed on the same way in the code. The README and the skill said a mode comes back word for word and is never made looser. Every released version has it. Kinds RUNS and FALSE.",
+   "promise": "A session comes back in the permission mode it last ran in, read from its conversation's own file; that wins over the flag it was started with. It is never started looser than is known: permission checks are switched off only where the session was started that way, and where they are not, it comes back in the mode it was started in and that is said. Where the last mode cannot be read, it comes back as it was started, census and the log say that its mode at the end is not known, and no wake-up message is typed into it.",
+   "codon": "G2.141",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12.2",
+   "ship_in": "0.1.12.2",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
