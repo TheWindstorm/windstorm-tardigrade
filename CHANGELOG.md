@@ -23,8 +23,12 @@
   program could begin, twice, on one Intel Mac with Xcode installed. Every released version has the fault.
 - **Known, not cured yet, due in 0.1.12.2 (T352).** On Windows, if another program (a virus scan, a backup) has one of
   Tardigrade's own files open at the moment it is written, the restore after a restart can stop early, and some sessions
-  stay down. Nothing is lost. `tardigrade census` shows which; `tardigrade revive` brings back the rest and leaves the
-  running ones alone. Seen with a planted program that held the file, never by itself.
+  stay down. Their conversations are kept. `tardigrade census` shows which; `tardigrade revive` brings back the rest and
+  leaves the running ones alone. Seen with a planted program that held the file, never by itself.
+- **Known, not cured yet, due in 0.1.12.2 (T359).** If Tardigrade's record cannot be read for an instant while its
+  five-minute job runs (an error of the disk, another program that holds the file), sessions that were waiting to be
+  brought back can drop off its list, without a word. Their conversations are still on your disk: `claude --resume` in the
+  session's folder shows them. Every released version has this. Seen only with a planted fault, never by itself.
 - **Known, not cured yet, due in 0.1.12.2 (T356).** On Windows, if another program has Tardigrade's lock open at the moment
   a restore ends or the next one begins, that next restore can start nothing. If it says that it could not make its lock,
   type `tardigrade revive` again a little later. If it says that another revive is running and none is, type it again two

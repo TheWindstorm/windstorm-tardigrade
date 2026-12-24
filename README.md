@@ -298,8 +298,12 @@ revive` again. If it says the same again, open that session: it may be waiting f
 others until you give one or close it. The same holds after a restart, if you opened or closed such a session while
 the others were coming back. A fix is due in 0.1.13 (T264, T346).
 Known edge until 0.1.12.2 (T352): on Windows, if another program has one of Tardigrade's own files open at the moment it
-is written, the restore after a restart can stop early, and some sessions stay down. Nothing is lost. Type
+is written, the restore after a restart can stop early, and some sessions stay down. Their conversations are kept. Type
 `tardigrade census` to see which, then `tardigrade revive`: it brings back the rest and leaves the running ones alone.
+Known edge until 0.1.12.2 (T359): if Tardigrade's record cannot be read for an instant while its five-minute job runs (an
+error of the disk, another program that holds the file), sessions that were waiting to be brought back can drop off its
+list, without a word. Their conversations are still on your disk: `claude --resume` in the session's folder shows them.
+Every released version has this. Seen only with a planted fault.
 Known edge until 0.1.12.2 (T356): on Windows, if another program has Tardigrade's lock open at the moment a restore ends
 or the next one begins, that next restore can start nothing. If it says that it could not make its lock, type `tardigrade
 revive` again a little later. If it says that another revive is running and none is, type it again two hours later, or
