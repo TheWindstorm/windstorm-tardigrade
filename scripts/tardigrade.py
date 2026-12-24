@@ -9028,7 +9028,11 @@ def census_data():
         sids = coming_names.get(r["name"]) or []
         if sids and r["session_id"] not in sids and f"{r.get('tmux_socket')}:{r.get('tmux_session')}" not in places \
                 and r.get("started_at", 0) >= int(pr.get("began") or 0) > 0:
-            r["by_hand"] = sids[0]
+            # G3.79 (T375): Windows has no tmux place. The start marks name the programs the restore started for this name:
+            # one of them is never by hand, and where a mark names none that runs, nothing is said
+            ours = [claude_under(win_mark(k).get("spawned") or -1, PROCS_NOW[0]) for k in sids] if WIN else []
+            if r["pid"] not in ours and None not in ours:
+                r["by_hand"] = sids[0]
     on_record = {r["session_id"] for r in table["lanes"]}
     rec_at = int(table.get("recorded_at") or 0)
     not_kept = []

@@ -19734,6 +19734,36 @@ class WindowsReviveStandIn(WindowsStandIn, Base):
         self.assertEqual(self.starts(fake, "here")[0][0], [self.exe, "--name", "one"])
         self.assertEqual([r["session_id"] for r in jload(self.lanes_file())["lanes"]], [self.SID["9"]], out)
 
+    def test_G3_79_on_windows_the_census_calls_no_session_the_restore_started_new_started_by_hand(self):
+        """T375: seen on a real Windows 10 laptop: each of three sessions nobody had written in came back new, under a new
+        id, and the census said of each that it was started by hand and that one of two should be ended; there was one. The
+        start mark names the program this tool started: that one is never by hand. A copy a person starts under the name of
+        one that is back is still named, and where no mark tells, nothing is said."""
+        tg, fake = self.ready([("1", "one", self.work, {})])
+        shutil.rmtree(os.path.join(self.home, ".claude", "projects"))
+        rc, out = self.revive(tg)
+        self.assertEqual((rc, [r["session_id"] for r in jload(self.lanes_file())["lanes"]]), (0, [self.SID["9"]]), out)
+
+        def census():
+            said = io.StringIO()
+            tg.ARGS[:], tg.DRY = [], False
+            with contextlib.redirect_stdout(said):
+                tg.census()
+            return tg.census_data()["by_hand"], said.getvalue()
+        self.plant(self.next_pid, "9", self.work, time.time(), name="one")       # it was given --name one
+        by, text = census()
+        self.assertEqual(by, [], text)
+        self.assertNotIn("STARTED BY HAND", text)
+        self.assertNotIn("end the one you do not want", text)
+        self.assertNotIn("SAME NAME", text)
+        fake.procs[790] = (4, "claude.exe", "mine", "alive", time.time(), [self.exe, "--name", "one"])
+        self.plant(790, "2", self.work, time.time(), name="one")
+        by, text = census()
+        self.assertEqual(by, [{"name": "one", "session_id": self.SID["2"], "in_place_of": self.SID["1"]}], text)
+        self.assertEqual(text.count("STARTED BY HAND"), 1, text)
+        os.remove(tg.mark_path(self.SID["1"]))
+        self.assertEqual(census()[0], [])
+
     def test_G2_90_on_windows_a_run_with_no_desktop_starts_nothing_and_the_environment_is_the_sessions_own(self):
         """Session 0 (a remote command line, a service) shows its windows to nobody: nothing is started, with the step. The
         session's environment holds no word of a Claude that asked for the revive, and one spelling of each name."""
@@ -21313,6 +21343,22 @@ class WindowsReviveReal(unittest.TestCase):
         for cmd in ("record", "revive"):
             rc, out = self.revive(cmd=cmd)
             self.assertEqual((rc, self.table(), len(self.lines("claude.jsonl"))), (0, ([new], []), 1), out)
+
+    def test_G3_79_on_a_real_windows_the_census_calls_no_session_that_started_new_started_by_hand(self):
+        """T375: the session nobody wrote in comes back new, under another id; the census does not say it was started by hand."""
+        new = "9" * 8 + "-aaaa-4aaa-8aaa-" + "9" * 12
+        said = self.CLAUDE.replace("a[a.index('--resume') + 1]", f"'{new}'").replace(
+            "'status': 'idle'}", "'status': 'idle', 'name': a[a.index('--name') + 1]}")       # as Claude Code writes it
+        self.assertIn("'name': a[", said)
+        self.exe(self.claude, said)
+        self.record(("1", "one", self.tmp))
+        os.remove(os.path.join(self.home, ".claude", "projects", "p", self.SID["1"] + ".jsonl"))
+        rc, out = self.revive()
+        self.assertEqual((rc, self.table()), (0, ([new], [])), out)
+        rc, out = self.revive(cmd="census")
+        self.assertIn("Running: 1", out)
+        self.assertNotIn("STARTED BY HAND", out)
+        self.assertNotIn("started by hand", out)
 
     def test_G5_69_on_a_real_windows_the_run_at_the_sign_in_looks_once_more_at_what_it_held_back(self):
         """The second conversation was written less than ten minutes ago: the run at the sign-in starts the first session,

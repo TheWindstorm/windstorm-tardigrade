@@ -5000,6 +5000,22 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T375",
+   "seen": "2026-12-24, a real Windows 10 laptop (a test account, the 0.1.12 build, Claude Code 2.1.356, a real restart and a sign-in): three sessions nobody had written in came back new, each under a new id, one of each name. The census said of each that it was \"STARTED BY HAND while its session was coming back\", and below: \"Two sessions may now do one job: end the one you do not want.\" There was one, and the restore had started it: a person who follows that line ends their only session. The census knew its own new starts by their tmux place alone, and Windows has none. A resumed session keeps its id and is not touched by this. New in 0.1.12, in no released version. Kind FALSE.",
+   "promise": "On Windows the census says that a session was started by hand only where the start marks show that the restore started another program for that name. A session the restore started new is never called that, and where no mark tells, nothing is said.",
+   "codon": "G3.79",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12",
+   "ship_in": "0.1.12",
+   "test": "test_G3_79_on_windows_the_census_calls_no_session_the_restore_started_new_started_by_hand",
+   "proven": "2026-12-24, on that same laptop, on its three sessions as they still stood 25 minutes after the restart, read only, no file laid down: the census of the 0.1.12 build (script sha256 73416e098c56bef4) said it of all three; seconds later the census of the mended script (sha256 58dbe3293e94c2b8) said it of none, and named the three as running. Log sha256 32157966e57b5567. A copy started by hand beside one that is back was not made there; the stand-in test holds that it is still named.",
+   "windows_test": "WINDOWS: test_G3_79_on_a_real_windows_the_census_calls_no_session_that_started_new_started_by_hand",
+   "proof_owed": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
