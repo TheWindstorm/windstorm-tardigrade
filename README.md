@@ -307,13 +307,15 @@ Every released version has this. Seen only with a planted fault.
 Known edge until 0.1.12.2 (T356): on Windows, if another program has Tardigrade's lock open at the moment a restore ends
 or the next one begins, that next restore can start nothing. If it says that it could not make its lock, type `tardigrade
 revive` again a little later. If it says that another revive is running and none is, type it again two hours later, or
-restart the computer. Nothing is lost, and no session starts twice.
+restart the computer. Nothing is lost, and no session starts twice. Seen on real Windows computers with a planted program
+that held the lock, never by itself.
 Known edge until 0.1.13 (T361): right after a restart, let the restore finish before you type `tardigrade revive --only
 NAME`. A restore that meets another revive at work starts nothing, and it does not look again. If sessions stay down, type
 `tardigrade census`, then `tardigrade revive`.
 Known edge until 0.1.13 (T366), on Windows: if Windows refuses Tardigrade one small write while it starts a session nobody
 has written in yet, `tardigrade census` lists that session as down although its window is open at Claude Code's first
-question. Look for its window before you type `tardigrade revive`.
+question. Look for its window before you type `tardigrade revive`. New in 0.1.12; shown with a stand-in for Windows,
+never seen by itself.
 Known edge until 0.1.13 (T354): if `tardigrade uninstall` ends in a Python error, make room on the disk or close the
 program that has the settings file open, then run it once more: it finishes, and nothing of yours is lost.
 Known edge until 0.1.12.2 (T339): `tardigrade report` can say that nothing needs a person although a session was not
