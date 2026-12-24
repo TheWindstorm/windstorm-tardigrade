@@ -308,6 +308,9 @@ Known edge until 0.1.12.2 (T356): on Windows, if another program has Tardigrade'
 or the next one begins, that next restore can start nothing. If it says that it could not make its lock, type `tardigrade
 revive` again a little later. If it says that another revive is running and none is, type it again two hours later, or
 restart the computer. Nothing is lost, and no session starts twice.
+Known edge until 0.1.13 (T361): right after a restart, let the restore finish before you type `tardigrade revive --only
+NAME`. A restore that meets another revive at work starts nothing, and it does not look again. If sessions stay down, type
+`tardigrade census`, then `tardigrade revive`.
 Known edge until 0.1.13 (T354): if `tardigrade uninstall` ends in a Python error, make room on the disk or close the
 program that has the settings file open, then run it once more: it finishes, and nothing of yours is lost.
 Known edge until 0.1.12.2 (T339): `tardigrade report` can say that nothing needs a person although a session was not
@@ -364,8 +367,12 @@ waits, and the step, `tardigrade revive`.
 **Comes back:** the conversation, the name you gave the session, its folder, its model, effort and permission
 mode, every other start flag it had (see below), and its tmux session under the same tmux name.
 
-**Does not come back:** anything the session had running in the background: timers, watchers, background commands.
-Tardigrade cannot restart those. Instead it tells each revived session, in one message, that they are gone, so the
+**Does not come back:** what the session had running in the background. Background commands and watchers are gone,
+and so are jobs made with systemd-run when the account's service manager ended; jobs with a unit file stay. Timers set
+inside Claude Code come back with the conversation, except recurring ones that have expired, one-time ones whose time
+has passed, and those of a session left with `Exit and stop tasks`. Look at the list before you set one again.
+Tardigrade cannot restart what is gone. Instead it tells each revived session, in one message, what is gone (until
+0.1.12.2 that message calls timers gone too, which they need not be: T365), so the
 session checks its notes and starts again what is still needed. The message is typed into the session once Claude
 Code reports it loaded and idle, and never into one that shows a question. It costs one turn per session. To bring
 sessions back silent instead, put `"wake": "idle"` in `~/.config/windstorm-tardigrade/config.json`.
