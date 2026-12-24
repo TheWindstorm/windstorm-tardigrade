@@ -4972,6 +4972,20 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T368",
+   "seen": "2026-12-24, a Mac (macOS 27.2.1, Apple silicon, FileVault on) with 0.1.11.1 and five real sessions on the record, restarted so that its disk was unlocked but nobody was logged in at its screen. For nine minutes nothing came back, and the person in front of five empty terminal tabs was told nothing: Tardigrade's two jobs are LaunchAgents, which macOS loads only at a login at the screen (`launchctl print gui/<uid>`: 125). A `tardigrade revive` typed over ssh then started all five in 27 s, and each answered the model within 82 s; those sessions had a .credentials.json. The login at the screen came 46 s after that revive began; the boot job ran 48 s later, found that revive at work and started nothing twice. Read afterwards: `launchctl managername` inside the tmux server started over ssh says Background, not Aqua, so what these sessions run may not reach the login keychain (not tried). Not seen: the boot job bringing them back by itself after that login. Kind MISS for the program. The README's first screen said \"comes back by itself\" with no word of the login: FALSE, put right in 0.1.12's words.",
+   "promise": "On a Mac where nobody is logged in at the screen, the person is told. (a) census, revive and open say on their first line that this Mac waits for a login at its screen, and what comes back after it. (b) A revive typed over ssh while the account is logged in at the screen has the sessions started inside that login, where the login keychain can be reached; where only a background session is possible, it says so before it starts anything. (c) Setup offers, and never makes without the person's own administrator step, one system job that runs as the person, never as root: it brings back, before any login at the screen, the sessions whose sign-in is a file or a token, holds the others back for the login, and says what a session started that way may lack until it is started again. With FileVault on, nothing runs before the disk is unlocked, and the words say so. `uninstall` takes the job away, or names the one administrator line that does and does not end with success while it stands.",
+   "codon": "G2.140",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12.3",
+   "ship_in": "0.1.12.3",
+   "test": "",
+   "proven": "",
+   "issue": null,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
