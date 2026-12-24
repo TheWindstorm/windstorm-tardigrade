@@ -307,6 +307,11 @@ restart; a session started after that does not come back by itself. `tardigrade 
 ends it. While sessions are coming back after a restart, wait until that is finished before you type `tardigrade revive`.
 Known edge until 0.1.12.2: when tmux itself refuses to start a session, Tardigrade tries again and the session is not
 lost, but it says the session "ended at once" when none was ever made. 0.1.12.2 gives tmux's own reason.
+Known edge until 0.1.12.2 (T110): to report a line that Tardigrade printed or logged, put it in a file and send the file,
+and have your agent do the same, never between quotes in a shell command: some lines hold backticks, a few of them around
+a name or a folder from your computer, and a shell runs what stands between backticks.
+Known edge until 0.1.12.2 (T288): `setup` and `uninstall` call a file of Tardigrade's that your account may not read "a
+file of yours, or one of Tardigrade's that was damaged", although nobody read it; the file is left as it is.
 
 ### The census
 

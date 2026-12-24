@@ -33,6 +33,12 @@
 - **Known, not cured yet, due in 0.1.12.2 (T342).** On Windows the skill tells your Claude that each session has a window,
   so none is hidden. That is not so for one that a task or a service started: it has no window, and `census` does not
   tell it apart. The README says it right.
+- **Known, not cured yet, due in 0.1.12.2 (T110).** To report a line that Tardigrade printed or logged, put it in a file
+  and send the file, never between quotes in a shell command: some lines hold backticks, a few of them around a name or a
+  folder from your computer, and a shell runs what stands between backticks. Released versions have this too.
+- **Known, not cured yet, due in 0.1.12.2 (T288).** `setup` and `uninstall` call a file of Tardigrade's that your account
+  may not read "a file of yours, or one of Tardigrade's that was damaged", although nobody read it; the file is left as
+  it is. Every released version has the fault.
 
 - **A session that comes up late no longer ends the whole restore (T336).** While a restore tried several sessions
   again, one that came up during the wait for another one's start was counted twice, and the run ended in an error: the
