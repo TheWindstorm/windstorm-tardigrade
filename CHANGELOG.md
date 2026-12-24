@@ -51,8 +51,8 @@
   The record names them, and the census shows them in a section of their own, COULD NOT TELL, never under DOWN
   (`census --json`: `could_not_tell`). Its step is `tardigrade revive --dry-run` first, then `tardigrade revive`:
   some may be sessions their owner ended by closing them. Once the record can tell again, each goes where it belongs.
-  One road is left: where an administrator hides processes from you, a record you type yourself can say that the
-  restore after a restart has not finished, although it has. A fix is due in 0.1.13.
+  One road is left: where an administrator hides processes from you, `tardigrade record`, typed by you, can say that
+  the restore after a restart has not finished, although it has. A fix is due in 0.1.13.
 
 - **The census's count line about the down list now equals the rows it heads (T235, #253).** It said "2 of the
   sessions under DOWN are on the down list" under three rows that each read "moved to the down list", because it left
