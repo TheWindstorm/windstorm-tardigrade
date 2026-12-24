@@ -42,6 +42,9 @@
   inside Claude Code come back with the conversation, except recurring ones that have expired, one-time ones whose time
   has passed, and those of a session left with `Exit and stop tasks`. Look at the list before you set one again. Released
   versions have this too.
+- **Known, not cured yet, due in 0.1.13 (T366).** On Windows, if one small write is refused while a session nobody has
+  written in yet is started, the census lists it as down although its window is open at Claude Code's first question.
+  Look for its window before you type `tardigrade revive`. Shown with a stand-in for Windows, never seen by itself.
 - **Known, not cured yet, due in 0.1.13 (T354).** If the settings file cannot be written (a full disk, another program that
   has it open), `tardigrade uninstall` has done its work and then ends in a Python error. Make room on the disk or close
   that program, then run it once more: it finishes, and nothing of yours is lost. Released versions have this too.
