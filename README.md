@@ -1137,9 +1137,10 @@ system, as on Linux: a session inside WSL is counted there.
   If a line prints "Python was not found" and exits 9009, it reached Windows' own stand-in for Python, not Python: run
   the `py -3 -I` line above. If `py` is not recognized, a Python can still be there without it: type
   `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I -V`. If that prints Python 3.9 or newer, use the same lines with
-  `python` in place of `py -3`. Only where neither runs, install Python 3.9 or newer from python.org and open a new
-  terminal. If a Python is on your PATH and `python` still says that, switch off the python entries under Settings,
-  Apps, Advanced app settings, App execution aliases.
+  `python` in place of `py -3`. Where there is no Python at all it prints either "The term 'python' is not recognized as
+  the name of a cmdlet, function, script file, or operable program." or "Python was not found". Only where neither runs,
+  install Python 3.9 or newer from python.org and open a new terminal. If a Python is on your PATH and `python` still
+  says that, switch off the python entries under Settings, Apps, Advanced app settings, App execution aliases.
 
 **Seen so far on Windows,** with the real `claude.exe`, not signed in: `setup`, on a standard account, making its two
 tasks with no administrator rights, the record task writing the record by itself, and the task at the sign-in bringing
