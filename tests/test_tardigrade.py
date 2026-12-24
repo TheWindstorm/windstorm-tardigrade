@@ -21174,6 +21174,229 @@ class WindowsReviveReal(unittest.TestCase):
         self.assertIn("count: started=2 LOADED=2", out)
         self.assertEqual(rc, 0, out)
 
+    def came(self):
+        """the session id of each start the stand-in claude.exe wrote down"""
+        return [x["args"][-1] for x in self.lines("claude.jsonl")]
+
+    def settings(self, **more):
+        p = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        jdump(dict(jload(p), **more), p)
+
+    def table(self):
+        """the record -> (ids a revive reads, ids on the down list)"""
+        t = jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
+        return [r["session_id"] for r in t["lanes"]], [r["session_id"] for r in t["down"]]
+
+    def began(self, *args, cmd="revive", **more):
+        """the command, started and not waited for -> its process; what it says goes to a file"""
+        env = dict({k: v for k, v in os.environ.items() if not k.startswith("TARDIGRADE_")}, USERPROFILE=self.home, HOME=self.home,
+                   LOCALAPPDATA=self.local, TARDIGRADE_TESTING="1", TARDIGRADE_FAKE_WIN_SESSION="1")
+        env.update(more)
+        with open(os.path.join(self.tmp, "began.txt"), "wb") as f:
+            p = subprocess.Popen([sys.executable, "-I", "-B", SCRIPT, cmd, *args], env=env, cwd=self.tmp,
+                                 stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return p
+
+    def cut_off(self, *args):
+        """a revive ended from outside while it waits between its first start and its second (stagger_s); that session came"""
+        p, end = self.began(*args), time.time() + 60
+        while not self.came() and p.poll() is None and time.time() < end:
+            time.sleep(0.1)
+        time.sleep(2)
+        self.assertIsNone(p.poll(), "the run ended before it was cut off")
+        p.kill()
+        p.wait()
+        self.assertEqual(len(self.came()), 1, fread(os.path.join(self.tmp, "began.txt")))
+
+    def test_G2_53_on_a_real_windows_a_revive_ended_part_way_is_followed_by_one_that_starts_each_of_the_rest_once(self):
+        """A revive is ended from outside after its first start, as when its window is closed: the next one starts the other
+        two and not the first again. A tab that Windows Terminal opens again by itself starts nothing, while its session runs
+        and after it ended (G2.90)."""
+        self.settings(stagger_s=8)
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp), ("3", "three", self.tmp))
+        self.cut_off()
+        self.settings(stagger_s=0.2)
+        rc, out = self.revive()
+        every = sorted(self.SID[n] for n in "123")
+        self.assertEqual((rc, sorted(self.came())), (0, every), out)
+        self.assertIn("revive: 2 started, 1 already running, 0 failed", out)
+        for ended in (False, True):
+            if ended:
+                self.stop()
+                os.remove(os.path.join(self.home, "stop"))
+            rc, out = self.revive(self.SID["1"], cmd="launch")
+            self.assertIn("No revive is waiting for this tab, so nothing was started.", out)
+            time.sleep(1)
+            self.assertEqual(sorted(self.came()), every, out)
+
+    def test_G2_55_on_a_real_windows_let_go_keeps_both_on_the_down_list_and_only_brings_one_back(self):
+        """A record that holds one id twice starts neither (G2.34). let-go moves both sessions to the down list and drops
+        none (G1.21); a plain revive then starts nothing; --only brings back the one that is named, with its mode, and leaves
+        the other where it is (G2.10)."""
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        one, two = self.SID["1"], self.SID["2"]
+        self.record(("1", "one", self.tmp))
+        t = jload(lanes)
+        t["lanes"].append(dict(t["lanes"][0], name="its copy"))
+        jdump(t, lanes)
+        rc, out = self.revive()
+        self.assertIn("the record holds 2 rows with this session id; started none of them", out)
+        self.assertEqual(self.came(), [], out)
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp))
+        rc, out = self.revive(cmd="let-go")
+        self.assertEqual((rc, self.table()), (0, ([], [one, two])), out)
+        rc, out = self.revive()
+        self.assertEqual((rc, self.came()), (0, []), out)
+        rc, out = self.revive("--only", "one")
+        self.assertEqual((rc, self.came(), self.table()), (0, [one], ([one], [two])), out)
+        self.assertEqual(self.lines("claude.jsonl")[0]["args"][:2], ["--permission-mode", "plan"])
+
+    def test_G2_5_on_a_real_windows_the_run_at_the_sign_in_runs_once_and_an_older_exit_ends_nothing(self):
+        """The run at the sign-in brings both sessions back, also the one whose owner typed /exit before the record last saw
+        it running (G2.36): it was opened again after that. Both end; the same run asked for once more in this sign-in does
+        nothing."""
+        self.settings(auto_revive=True, boot_wait_s=0, boot_window_min=99999)
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp))
+        with open(os.path.join(self.home, ".claude", "history.jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"display": "/exit", "timestamp": int((time.time() - 4000) * 1000), "project": self.tmp,
+                                "sessionId": self.SID["2"]}) + "\n")
+        rc, out = self.revive("--boot")
+        both = sorted(self.SID[n] for n in "12")
+        self.assertEqual((rc, sorted(self.came())), (0, both), out)
+        self.stop()
+        os.remove(os.path.join(self.home, "stop"))
+        rc, out = self.revive("--boot")
+        self.assertIn("already ran; nothing done", out)
+        time.sleep(1)
+        self.assertEqual(sorted(self.came()), both, out)
+
+    def runs(self, n, *words):
+        """a claude.exe a person started with these words, and its own session file for the n-th session -> its process"""
+        p = self.by_hand(*words)
+        d = os.path.join(self.home, ".claude", "sessions")
+        os.makedirs(d, exist_ok=True)
+        jdump({"pid": p.pid, "sessionId": self.SID[n], "cwd": self.tmp, "startedAt": int(time.time() * 1000), "kind": "interactive",
+               "entrypoint": "cli", "status": "idle"}, os.path.join(d, f"{p.pid}.json"))
+        return p
+
+    def test_G2_14_on_a_real_windows_each_session_comes_back_in_the_mode_its_own_command_line_had(self):
+        """Three running sessions: one with every permission check off, one with acceptEdits, one with no mode given. The record
+        reads each from its command line; after they ended each comes back with its own words, and no other gets them."""
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp), ("3", "three", self.tmp))
+        ran = [self.runs("1", "--dangerously-skip-permissions"), self.runs("2", "--permission-mode", "acceptEdits"), self.runs("3")]
+        rc, out = self.revive(cmd="record")
+        self.assertEqual((rc, sorted(self.table()[0]), self.table()[1]), (0, sorted(self.SID[n] for n in "123"), []), out)
+        with open(os.path.join(self.home, "stop-hand"), "w"):
+            pass
+        for p in ran:
+            p.wait(timeout=30)
+        rc, out = self.revive()
+        self.assertEqual((rc, sorted(self.came())), (0, sorted(self.SID[n] for n in "123")), out)
+        words = {x["args"][-1]: [w for w in x["args"] if w in ("--dangerously-skip-permissions", "--permission-mode", "acceptEdits",
+                                                               "plan", "bypassPermissions")] for x in self.lines("claude.jsonl")}
+        self.assertEqual(words, {self.SID["1"]: ["--dangerously-skip-permissions"],
+                                 self.SID["2"]: ["--permission-mode", "acceptEdits"], self.SID["3"]: []}, out)
+
+    def test_G3_16_on_a_real_windows_a_session_that_starts_new_is_on_the_record_under_its_new_id(self):
+        """Nobody ever wrote in this session, so it starts new and has another id: its row follows it, and the next revive
+        starts nothing beside it."""
+        new = "9" * 8 + "-aaaa-4aaa-8aaa-" + "9" * 12
+        self.exe(self.claude, self.CLAUDE.replace("a[a.index('--resume') + 1]", f"'{new}'"))
+        self.record(("1", "one", self.tmp))
+        os.remove(os.path.join(self.home, ".claude", "projects", "p", self.SID["1"] + ".jsonl"))
+        rc, out = self.revive()
+        self.assertEqual((rc, self.table()), (0, ([new], [])), out)
+        self.assertEqual([x["args"] for x in self.lines("claude.jsonl")],
+                         [["--permission-mode", "plan", "--model", "opus", "--name", "one"]], out)
+        for cmd in ("record", "revive"):
+            rc, out = self.revive(cmd=cmd)
+            self.assertEqual((rc, self.table(), len(self.lines("claude.jsonl"))), (0, ([new], []), 1), out)
+
+    def test_G5_69_on_a_real_windows_the_run_at_the_sign_in_looks_once_more_at_what_it_held_back(self):
+        """The second conversation was written less than ten minutes ago: the run at the sign-in starts the first session,
+        holds the second back, and starts it by itself once the ten minutes are over, each once."""
+        self.settings(auto_revive=True, boot_wait_s=0, boot_window_min=99999)
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp))
+        os.utime(os.path.join(self.home, ".claude", "projects", "p", self.SID["2"] + ".jsonl"), (time.time() - 560,) * 2)
+        rc, out = self.revive("--boot")
+        self.assertRegex(out, r"1 not started: it may be in use; this run looks at it once more at \d\d:\d\d, nothing to do until then")
+        self.assertIn("the second look is done: 1 back, 0 still held back", out)
+        self.assertEqual((rc, self.came()), (0, [self.SID["1"], self.SID["2"]]), out)
+
+    def test_G3_6_on_a_real_windows_the_record_waits_for_a_revive_and_one_with_no_desktop_starts_nothing(self):
+        """A run with no desktop (planted: a session number of 0, as a service has) opens nothing and says so (G2.90). While a
+        revive is starting sessions the record job leaves the record as it is, though two of them do not run yet; after it, it
+        writes again and has all three."""
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp), ("3", "three", self.tmp))
+        said = os.path.join(self.tmp, "began.txt")
+        self.assertEqual(self.began(TARDIGRADE_FAKE_WIN_SESSION="0").wait(timeout=60), 1, fread(said))
+        self.assertIn("revive: started nothing: this run has no desktop", fread(said))
+        self.assertEqual(self.lines("wt.jsonl"), [])
+        self.settings(stagger_s=8)
+        p, end = self.began(), time.time() + 60
+        while not self.came() and p.poll() is None and time.time() < end:
+            time.sleep(0.1)
+        every = [self.SID[n] for n in "123"]
+        rc, out = self.revive(cmd="record")
+        self.assertIsNone(p.poll(), "the revive ended before the record looked")
+        self.assertIn("record: skipped (a revive is starting sessions", out)
+        self.assertEqual((rc, self.table()), (0, (every, [])), out)
+        self.assertEqual(p.wait(timeout=120), 0, fread(said))
+        rc, out = self.revive(cmd="record")
+        self.assertEqual((rc, sorted(self.table()[0]), self.table()[1], sorted(self.came())), (0, every, [], every), out)
+
+    def test_G1_17_on_a_real_windows_a_session_whose_own_file_cannot_be_read_keeps_its_row_and_gets_no_second_copy(self):
+        """A claude.exe that runs, and its own session file cut short, with an id that is none, gone (it is still loading,
+        G1.8), and closed to this account: the record keeps the row each time, never on the down list, and no revive starts
+        the session beside it."""
+        self.record(("1", "one", self.tmp))
+        p = self.by_hand("--resume", self.SID["1"])
+        own = os.path.join(self.home, ".claude", "sessions", f"{p.pid}.json")
+        os.makedirs(os.path.dirname(own), exist_ok=True)
+        good = {"pid": p.pid, "sessionId": self.SID["1"], "cwd": self.tmp, "startedAt": int(time.time() * 1000),
+                "kind": "interactive", "entrypoint": "cli", "status": "idle"}
+        for how in ("whole", "cut short", "no id", "gone", "closed"):
+            with self.subTest(how=how):
+                jdump(dict(good, sessionId=7) if how == "no id" else good, own)
+                if how == "cut short":
+                    with open(own, "w") as f:
+                        f.write(json.dumps(good)[:40])
+                if how == "gone":
+                    os.remove(own)
+                if how == "closed":
+                    win_deny(self, own, "RD")
+                rc, out = self.revive(cmd="record")
+                self.assertNotIn("Traceback", out)
+                self.assertEqual(self.table(), ([self.SID["1"]], []), out)
+                rc, out = self.revive()
+                self.assertIn("revive: 0 started", out)
+                time.sleep(0.5)
+                self.assertEqual((self.lines("wt.jsonl"), self.came()), ([], []), out)
+
+    def test_G1_27_on_a_real_windows_two_writes_of_the_record_never_cross(self):
+        """The record has read its table and is held there; a revive by name takes a session from the down list in that very
+        window. It waits for the record's lock, so what the record writes does not put the session back."""
+        one, two = self.SID["1"], self.SID["2"]
+        self.record(("1", "one", self.tmp), ("2", "two", self.tmp), ("3", "three", self.tmp))
+        self.assertEqual(self.revive(cmd="let-go")[0], 0)
+        p = self.by_hand("--resume", self.SID["3"])
+        d = os.path.join(self.home, ".claude", "sessions")
+        os.makedirs(d, exist_ok=True)
+        jdump({"pid": p.pid, "sessionId": self.SID["3"], "cwd": self.tmp, "startedAt": int(time.time() * 1000),
+               "kind": "interactive", "entrypoint": "cli", "status": "idle"}, os.path.join(d, f"{p.pid}.json"))
+        there, end = os.path.join(self.home, "paused-record_read"), time.time() + 60
+        rec = self.began(cmd="record", TARDIGRADE_FAKE_PAUSE_AT="record_read:8")
+        while not os.path.exists(there) and rec.poll() is None and time.time() < end:
+            time.sleep(0.1)
+        said = os.path.join(self.tmp, "began.txt")
+        self.assertTrue(os.path.exists(there), fread(said))
+        rc, out = self.revive("--only", "one")
+        self.assertEqual((rec.wait(timeout=60), rc), (0, 0), out + fread(said))
+        lanes, down = self.table()
+        self.assertEqual((sorted(lanes), down, self.came()), (sorted([one, self.SID["3"]]), [two], [one]), out + fread(said))
+
     def test_G1_15_on_a_real_windows_no_revive_starts_a_session_whose_folder_is_in_a_skip_folder(self):
         """A session on the record whose folder lies in a skip_cwd_prefix folder is never started, on a real Windows, where a
         path is written with its own separator and names one folder in any case (G1.15). The one beside it comes back."""
@@ -21188,6 +21411,17 @@ class WindowsReviveReal(unittest.TestCase):
                       "started", out)
         self.assertEqual([os.path.basename(x["cwd"]) for x in self.lines("claude.jsonl")], ["agents-of-mine"], out)
         self.assertIn("count: started=1 LOADED=1", out)
+        # T290: with a skip folder no Claude Code is read here, and the one this revive started is still never started twice
+        rc, out = self.revive()
+        time.sleep(1)
+        self.assertEqual(len(self.lines("claude.jsonl")), 1, out)
+        self.stop()
+        os.remove(os.path.join(self.home, "stop"))
+        p = self.by_hand()
+        rc, out = self.revive()
+        self.assertIsNone(p.poll())
+        time.sleep(1)
+        self.assertEqual(len(self.lines("claude.jsonl")), 1, "started beside a Claude Code that nobody read\n" + out)
 
     def test_G2_68_on_a_real_windows_a_file_it_cannot_use_is_said_first_and_costs_no_session(self):
         """What is wrong beside the sessions, on a real Windows: a word a command does not read stops it (G2.72); a bad row
@@ -21365,6 +21599,94 @@ class WindowsSetupReal(unittest.TestCase):
                 p = os.path.join(d, n)
                 got[os.path.relpath(p, self.home)] = fread(p) if n in fs else None
         return got
+
+    def test_G3_28_on_a_real_windows_setup_and_uninstall_touch_only_what_tardigrade_wrote(self):
+        """A person's own tardigrade.py where the copy goes, then a person's own task under one of the two names (G5.69):
+        setup stops before it makes anything, and uninstall leaves both. After a setup, uninstall leaves a person's file in
+        each folder of Tardigrade's and names it."""
+        share = os.path.join(self.home, ".local", "share", "windstorm-tardigrade")
+        own = os.path.join(share, "tardigrade.py")
+        os.makedirs(share)
+        with open(own, "w") as f:
+            f.write("# my own script\nprint('hi')\n")
+        was = self.tree()
+        try:
+            rc, out = self.setup_run()
+            self.assertEqual((rc, self.tree(), self.mine()), (1, was, []), out)
+            self.assertIn("NOT set up", out)
+            self.assertIn(own, out)
+            out = self.setup_run(cmd="uninstall")[1]
+            self.assertEqual(fread(own), was[os.path.relpath(own, self.home)], out)
+            os.remove(own)
+            rc, out = self.setup_run()
+            self.assertEqual(rc, 0, out)
+            names = self.mine()
+            self.assertEqual(len(names), 2, out)
+            self.assertEqual(self.setup_run(cmd="uninstall")[0], 0)
+            self.assertEqual(self.mine(), [])
+            xml = os.path.join(self.tmp, "o.xml")
+            with open(xml, "wb") as f:
+                f.write(("<Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers/><Actions><Exec>"
+                         "<Command>whoami.exe</Command></Exec></Actions></Task>").encode("utf-16"))
+            for name in names:
+                with self.subTest(name=name.split(" S-1-")[0]):
+                    rc, out = self.ask("/Create", "/TN", name, "/XML", xml)
+                    self.assertEqual(rc, 0, out)
+                    laid, was = self.ask("/Query", "/TN", name, "/XML"), self.tree()
+                    rc, out = self.setup_run()
+                    self.assertEqual((rc, self.tree(), self.mine()), (1, was, [name]), out)
+                    self.assertIn("that Tardigrade does not know as its own, and setup does not write over it", out)
+                    out = self.setup_run(cmd="uninstall")[1]
+                    self.assertEqual((self.ask("/Query", "/TN", name, "/XML"), self.mine()), (laid, [name]), out)
+                    self.assertIn(name, out)
+                    self.assertEqual(self.ask("/Delete", "/TN", name, "/F")[0], 0)
+            rc, out = self.setup_run()
+            self.assertEqual(rc, 0, out)
+            theirs = [os.path.join(share, "my-notes.txt"), os.path.join(share, "__pycache__", "mine.txt"),
+                      os.path.join(self.home, ".config", "windstorm-tardigrade", "my-settings.txt"),
+                      os.path.join(self.home, ".local", "state", "windstorm-tardigrade", "mine-too.txt")]
+            for f in theirs:
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                with open(f, "w") as g:
+                    g.write("mine\n")
+            rc, out = self.setup_run(cmd="uninstall")
+            self.assertEqual((rc, self.mine(), [fread(f) for f in theirs], os.path.exists(own)), (0, [], ["mine\n"] * 4, False), out)
+            for f in theirs[:2]:
+                self.assertIn(os.path.basename(f), out)
+        finally:
+            for n in self.mine():
+                self.ask("/Delete", "/TN", n, "/F")
+
+    def test_G5_36_on_a_real_windows_a_settings_file_it_cannot_read_stays_as_it_is_through_setup_and_uninstall(self):
+        """A comma too many, and a file that Windows PowerShell 5.1 saved as UTF-16 (G5.77): setup says so and changes nothing,
+        no task is made, and uninstall leaves the file byte for byte."""
+        cfg = os.path.join(self.home, ".config", "windstorm-tardigrade", "config.json")
+        os.makedirs(os.path.dirname(cfg))
+        text = '{"wake": "idle", "auto_revive": true}'
+        try:
+            for how, laid in (("comma", (text[:-1] + ",}").encode()), ("utf-16", text.encode("utf-16"))):
+                for first in (True, False):                 # with no copy of settings read before, then after a good setup
+                    with self.subTest(how=how, first=first):
+                        if not first:
+                            with open(cfg, "w") as f:
+                                f.write(text)
+                            rc, out = self.setup_run()
+                            self.assertEqual(rc, 0, out)
+                        tasks = self.mine()
+                        with open(cfg, "wb") as f:
+                            f.write(laid)
+                        for cmd in ("setup", "census", "uninstall"):
+                            rc, out = self.setup_run(cmd=cmd)
+                            self.assertNotIn("Traceback", out)
+                            with open(cfg, "rb") as f:
+                                self.assertEqual(f.read(), laid, (cmd, out))
+                            self.assertIn(f"Your settings file {cfg} could not be read: ", out)
+                            self.assertEqual(self.mine(), tasks if cmd != "uninstall" else [], out)
+                            if cmd == "setup":
+                                self.assertEqual(rc, 4, out)
+        finally:
+            for n in self.mine():
+                self.ask("/Delete", "/TN", n, "/F")
 
     def test_G3_31_on_a_real_windows_setup_and_uninstall_leave_the_home_as_it_was_and_name_what_stays(self):
         """One life of the tool on a real Windows. What only reads makes nothing (G3.30); setup keeps a person's settings
@@ -21765,6 +22087,7 @@ class WindowsRecordReal(unittest.TestCase):
         """T326, on a real Windows: a program that runs has the number a left lock names. With the time that program was
         made the lock is held; with another time it is one left behind and is taken over; with none it could not be told.
         Once the program has ended it is left behind. This run's own lock carries its own time."""
+        from unittest import mock
         self.cfg()
         tg = self.tool()
         tg.load_cfg()
@@ -21788,6 +22111,11 @@ class WindowsRecordReal(unittest.TestCase):
         going, took, said = take(f" {made!r}")
         self.assertEqual((going, took), (True, 0), said)
         self.assertIn("another revive is running (lock); nothing done", said)
+        was = tg.boot_id()                      # the clock is set right meanwhile: this start reads 90 s off, and is the same one
+        ticks = tg.WinApi.ticks_s
+        with mock.patch.object(tg.WinApi, "ticks_s", lambda api: ticks(api) - 90):
+            self.assertEqual(tg.boot_id(), was)
+            self.assertEqual((tg.run_going(), tg.take_lock(lock, owner)), (True, 0))
         going, took, said = take(f" {made - 60!r}")
         self.assertEqual((going, took), (False, True), said)
         self.assertEqual(fread(owner).split()[-1], repr(tg.winapi().state(os.getpid())[1]))
@@ -21888,8 +22216,16 @@ class WindowsRecordReal(unittest.TestCase):
         self.assertRegex(out, r"(?m)^Running: 1   down: 0\r?$")
         self.assertRegex(out.split("\nRUNNING")[1], "(?m)^  first one +idle .*" + re.escape(work))
         self.assertIn("Comes back after a reboot: NO: ", out)
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        rc, out = tg("let-go")              # G1.21: while a session runs nothing is let go
+        self.assertEqual((rc, [r["session_id"] for r in jload(lanes)["lanes"]]), (1, [sid]), out)
+        self.assertIn("nothing was let go", out)
         a.kill()
         a.wait()
+        rc, out = tg("record")              # G1.4: a record that sees none running keeps the one there is
+        t = jload(lanes)
+        self.assertEqual((rc, [r["session_id"] for r in t["lanes"]], t["down"]), (0, [sid], []), out)
+        self.assertIn("kept the previous record (1 session)", out)
         for word in ("census", "status"):
             rc, out = tg(word)
             self.assertEqual(rc, 0, out)
@@ -21897,7 +22233,111 @@ class WindowsRecordReal(unittest.TestCase):
             self.assertRegex(out.split("\nDOWN: on the record, not running now")[1], "(?m)^  first one +last seen .*" + re.escape(work))
             self.assertNotIn("hidden", out)
         rc, out = tg("let-go")
-        self.assertEqual((rc, jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))["lanes"]), (0, []), out)
+        t = jload(lanes)
+        self.assertEqual((rc, t["lanes"], [r["session_id"] for r in t["down"]]), (0, [], [sid]), out)
+
+    def test_G2_50_on_a_real_windows_a_process_list_that_goes_unread_after_the_first_look_opens_no_window(self):
+        """The revive reads the process list once, and from then on Windows gives none (planted): it opens no window, says why
+        for each session, and both stay on the list."""
+        import io
+        from unittest import mock
+        self.cfg()
+        self.SID = WindowsReviveReal.SID
+        os.makedirs(os.path.join(self.home, ".claude", "projects", "p"))
+        WindowsReviveReal.record(self, ("1", "one", self.tmp), ("2", "two", self.tmp))
+        tg = self.tool()
+        real, reads, opened, text = tg.WinApi.snapshot, [], [], io.StringIO()
+
+        def snapshot(api):
+            reads.append(1)
+            return real(api) if len(reads) == 1 else (None, "planted")
+        tg.load_cfg()
+        tg.CFG.update(retry_min=0.02, retry_gap_s=0.2, settle_s=1, stagger_s=0)
+        tg.ARGS[:], tg.DRY = [], False
+        with mock.patch.dict(os.environ, TARDIGRADE_FAKE_WIN_SESSION="1"), mock.patch.object(tg.WinApi, "snapshot", snapshot), \
+                mock.patch.object(tg, "win_open", lambda r, how: opened.append(r["session_id"]) or how), \
+                contextlib.redirect_stdout(text):
+            rc = tg.revive()
+        self.assertEqual(opened, [], text.getvalue())
+        self.assertGreater(len(reads), 1)
+        self.assertNotEqual(rc, 0, text.getvalue())
+        self.assertIn("could not tell whether it runs (the process list could not be read (planted", text.getvalue())
+        lanes = jload(os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json"))
+        self.assertEqual([r["session_id"] for r in lanes["lanes"]], [self.SID["1"], self.SID["2"]])
+
+    def test_G5_9_on_a_real_windows_setup_keeps_sessions_that_vanished_together_on_the_record(self):
+        """T35 on a real Windows: three of four recorded sessions end in one moment, then setup is run. All four stay on the
+        list a revive reads, and setup says that three are not running."""
+        self.cfg()
+        tag = "test " + uuid.uuid4().hex[:12]
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        sids = [n * 8 + "-aaaa-4aaa-8aaa-" + n * 12 for n in "1234"]
+        ran = [self.start_claude() for _ in sids]
+        for sid, p in zip(sids, ran):
+            self.plant(p.pid, sid, self.tmp, time.time(), name="s" + sid[0])
+        self.assertEqual(self.run_tool("record")[0], 0)
+        for p in ran[1:]:
+            p.kill()
+        for p in ran[1:]:
+            p.wait()
+        try:
+            rc, out = self.run_tool("setup", TARDIGRADE_FAKE_TASK_TAG=tag)
+            t = jload(lanes)
+            self.assertEqual((rc, sorted(r["session_id"] for r in t["lanes"]), t["down"]), (0, sids, []), out)
+            self.assertIn("3 session(s) on the record are not running. Setup leaves them as they are: run tardigrade revive.", out)
+        finally:
+            rc, out = self.run_tool("uninstall", TARDIGRADE_FAKE_TASK_TAG=tag)
+        self.assertEqual(rc, 0, out)
+        r = subprocess.run([os.path.join(os.environ["SystemRoot"], "System32", "schtasks.exe"), "/Query", "/FO", "CSV", "/NH"],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        self.assertNotIn(tag.encode(), r.stdout)
+
+    def test_G1_11_on_a_real_windows_sessions_that_vanish_together_stay_and_a_command_line_unread_keeps_its_mode(self):
+        """Three of four running sessions end in one moment: they stay on the list a revive reads. Claude Code under node.exe
+        (an npm install) is said and gets no row (G1.38). Where Windows does not give a command line (planted), the row keeps
+        the mode it had, marked, and a session not yet on the record is written with none."""
+        from unittest import mock
+        self.cfg()
+        lanes = os.path.join(self.home, ".config", "windstorm-tardigrade", "lanes.json")
+        sids = [n * 8 + "-aaaa-4aaa-8aaa-" + n * 12 for n in "123456"]
+        ran = [self.start_claude("--permission-mode", "plan") for _ in range(4)]
+        for n, p in enumerate(ran):
+            self.plant(p.pid, sids[n], self.tmp, time.time(), name=f"s{n}")
+        d = os.path.dirname(self.claude_exe())
+        for f in os.listdir(d):
+            if f.startswith("claude."):
+                shutil.copy2(os.path.join(d, f), os.path.join(d, "node" + f[6:]))
+        npm = subprocess.Popen([os.path.join(d, "node.exe"), os.path.join(d, "sleeper.py")], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, PYTHONHOME=sys.base_prefix))
+        self.addCleanup(npm.wait)
+        self.addCleanup(npm.kill)
+        time.sleep(1)
+        self.assertIsNone(npm.poll(), "the stand-in node.exe did not start")
+        self.plant(npm.pid, sids[5], self.tmp, time.time(), name="npm")
+        rc, out = self.run_tool("record")
+        self.assertIn("record: 1 Claude Code session(s) run under node.exe (an npm install): not on the record", out)
+        self.assertEqual((rc, sorted(r["session_id"] for r in jload(lanes)["lanes"])), (0, sids[:4]), out)
+        for p in ran[1:]:
+            p.kill()
+        for p in ran[1:]:
+            p.wait()
+        rc, out = self.run_tool("record")
+        t = jload(lanes)
+        self.assertEqual((rc, sorted(r["session_id"] for r in t["lanes"]), t["down"]), (0, sids[:4], []), out)
+        self.assertEqual(sorted(r["session_id"] for r in t["lanes"] if r.get("lost_since")), sids[1:4], out)
+        self.assertIn("vanished together", out)
+        was = jload(lanes + ".prev")["lanes"]           # G1.5: the record as it was before this write
+        self.assertEqual((sorted(r["session_id"] for r in was), any(r.get("lost_since") for r in was)), (sids[:4], False))
+        new = self.start_claude("--dangerously-skip-permissions")
+        self.plant(new.pid, sids[4], self.tmp, time.time(), name="new")
+        tg = self.tool()
+        tg.ARGS[:], tg.DRY = [], False
+        tg.load_cfg()
+        with mock.patch.object(tg.WinApi, "argv", lambda api, pid: (None, "planted")):
+            self.assertEqual(tg.record(), 0)
+        rows = {r["session_id"]: r for r in jload(lanes)["lanes"]}
+        self.assertEqual((rows[sids[0]]["mode"], rows[sids[4]]["mode"]), ("plan", ""))
+        self.assertTrue("planted" in rows[sids[0]]["flags_unread"] and "planted" in rows[sids[4]]["flags_unread"], rows)
 
     def test_G3_72_on_a_real_windows_the_census_holds_a_session_back_only_while_the_run_that_does_so_runs(self):
         """T325 on a real Windows, the commands themselves: a recorded session that ended, and a run's own progress file
