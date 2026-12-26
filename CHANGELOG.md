@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.12 (2026-12-28)
+## 0.1.12 (2026-12-29)
 
 - **Known, not built yet, due in 0.1.12.2, no later than Mon 2027-01-04 (T294, #348).** On a Mac, a revive typed
   over ssh can start sessions that cannot sign in (Claude Code says Not logged in), and the count can still call
