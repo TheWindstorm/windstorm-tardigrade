@@ -35,6 +35,25 @@ jobs:
       # G7.12: green is decided outside the test process (a run that ends early with exit 0 is not green). -B: no
       # __pycache__ beside the code, as every local whole run is started (the same line, copied from here)
       - run: python -B tests/run_whole.py
+  # G7.24 (T243): the suite on Windows, with native Pythons: the floor and the newest released. UTF-8 mode is not
+  # forced (neither setting is there when the suite starts), as on a person's Windows. A test that cannot run there
+  # is marked with its reason, and the gate counts what ran, what was marked and what failed.
+  windows:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - shell: pwsh
+        run: |
+          Remove-Item Env:PYTHONUTF8, Env:PYTHONIOENCODING -ErrorAction SilentlyContinue
+          python -B tests/run_whole.py
   skill-spec:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04

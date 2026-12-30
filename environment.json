@@ -10,6 +10,26 @@
    "name": "TMUX_TMPDIR",
    "read_about": "README, the tmux_tmpdir setting",
    "said": "census says \"tmux sockets are looked for in <folder> (from TMUX_TMPDIR ...)\" when it chose the folder"
+  },
+  {
+   "name": "DISABLE_AUTOUPDATER",
+   "read_about": "README, the step that switches auto-update on",
+   "said": "census: off for every catalog, by DISABLE_AUTOUPDATER (set in this shell)"
+  },
+  {
+   "name": "DISABLE_UPDATES",
+   "read_about": "README, the step that switches auto-update on",
+   "said": "census: the same, with its name"
+  },
+  {
+   "name": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+   "read_about": "README, the step that switches auto-update on",
+   "said": "census: the same, with its name"
+  },
+  {
+   "name": "FORCE_AUTOUPDATE_PLUGINS",
+   "read_about": "README, the step that switches auto-update on",
+   "said": "census: nothing of its own: with it set, none of the three settings that switch updates off is said to do so"
   }
  ],
  "host": [
@@ -72,6 +92,12 @@
    "read": "the same, for a Wayland desktop",
    "not_there": "as DISPLAY",
    "could_not_be_read": "the tool's own environment is always readable"
+  },
+  {
+   "name": "LOCALAPPDATA",
+   "read": "on Windows, where Windows Terminal's wt.exe is",
+   "not_there": "each session gets a console window",
+   "could_not_be_read": "the tool's own environment is always readable"
   }
  ],
  "markers": [],
@@ -130,6 +156,10 @@
    "note": "read only with both keys; holds a revive before a retry replaces a pane until a file the test names is there, for the test of a shell of an earlier start that writes after the retry"
   },
   {
+   "name": "TARDIGRADE_FAKE_WINDOWS",
+   "note": "read only with both keys; names a file of planted paths that read as a path under a folder link read on Windows 11 over an ssh logon (errno 22, winerror 448; False with no error), or as a junction, for the tests of a read that could not be made"
+  },
+  {
    "name": "TARDIGRADE_FAKE_LOCK_WAIT_S",
    "note": "read only with both keys; a shorter wait for the record lock, for the test of a lock held by another writer"
   },
@@ -144,6 +174,22 @@
   {
    "name": "TARDIGRADE_FAKE_ACCOUNT",
    "note": "read only with both keys"
+  },
+  {
+   "name": "TARDIGRADE_FAKE_WIN_SESSION",
+   "note": "read only with both keys"
+  },
+  {
+   "name": "TARDIGRADE_FAKE_MANAGED_DIR",
+   "note": "read only with both keys; stands for the system folder of a company's managed settings"
+  },
+  {
+   "name": "TARDIGRADE_FAKE_TASK_TAG",
+   "note": "read only with both keys"
+  },
+  {
+   "name": "TARDIGRADE_FAKE_BEGAN_UNREAD",
+   "note": "read only with both keys; the begin of the listed pids reads as unknown, for the test of a Claude Code whose begin cannot be read"
   }
  ]
 }
