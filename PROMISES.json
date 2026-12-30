@@ -5016,6 +5016,22 @@
    "issue": null,
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "T383",
+   "seen": "2026-12-30, on a Linux machine of ours, read by another session of ours: two sessions that were answering on claude-sonnet-5-6 were recorded on claude-opus-5-6, the model they were started with. The record reads the model from the last 600,000 bytes of a conversation; in these two, single rows of 270,553 and 292,303 bytes left no answer in that stretch, so a restart would bring them back on the older, dearer model. No restart was made. Same day, the 0.1.12 script given a made-up conversation (an answer, then rows of those two sizes) read no model at all. Every released version reads the same stretch. Kinds RUNS and FALSE: the README says a session comes back on the model that last answered in it.",
+   "promise": "A session comes back on the model that last answered in it, or the one a /model typed after that names, however large the rows after it are: the conversation is read back from its end, row by row, to the first answer, up to a limit in bytes measured on large real conversations. Where the file ends or the limit is reached with no answer in it, the model the last record had is kept, where that record read it from an answer; else the session is started as it was started, and census and the revive line say \"model not read from the conversation, started as ...\". A model from the start words is never written into the record as if it had been read.",
+   "codon": "G2.144",
+   "owner": "maintainer",
+   "first_ship_in": "0.1.12.4",
+   "ship_in": "0.1.12.4",
+   "test": "",
+   "proven": "",
+   "windows_test": "",
+   "proof_owed": "after the release is out: the records of those two sessions read the model they answer on, by themselves.",
+   "issue": 364,
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": [
